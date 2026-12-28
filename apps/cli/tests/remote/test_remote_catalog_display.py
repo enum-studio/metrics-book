@@ -175,14 +175,17 @@ def test_a_dataset_shows_what_tells_its_fields_apart() -> None:
         for kind in ("metric", "dimension")
     )
     dataset.update(
-        metrics=[metric | {"use_instead": "[[two]] adds VAT."}, metric],
+        metrics=[
+            metric | {"use_instead": "[Two](/catalog/metrics/sales/two) adds VAT."},
+            metric,
+        ],
         dimensions=[dimension | {"details": "Null in a shop."}],
     )
 
     lines = dataset_text(dataset).splitlines()
 
     plain = "  metric | metric:sales.one | one | One. | false"
-    assert f"{plain} | use_instead=[[two]] adds VAT." in lines
+    assert f"{plain} | use_instead=[Two](/catalog/metrics/sales/two) adds VAT." in lines
     assert plain in lines
     assert (
         "  dimension | dimension:sales.one | one | One. | false | "
@@ -345,9 +348,12 @@ def test_metric_documents_precede_aql_in_order() -> None:
     assert positions == sorted(positions)
 
 
-def test_metric_links_render_labels_and_dependency_lists() -> None:
+@pytest.mark.parametrize(
+    "link", ["[Net sales](/catalog/metrics/sales/revenue)", "[[revenue]]"]
+)
+def test_metric_links_render_labels_and_dependency_lists(link: str) -> None:
     metric = copy.deepcopy(METRIC)
-    metric["formula"] = "Sum [[revenue]]."
+    metric["formula"] = f"Sum {link}."
     text = metric_text(metric)
     assert "Sum Net sales (revenue)." in text
     assert "Net sales (revenue)" in text.split("Built from:", 1)[1]

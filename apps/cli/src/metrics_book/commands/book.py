@@ -34,7 +34,7 @@ def _root() -> Path:
 
 def named_metrics(value: object) -> set[str]:
     """Metric names a block's inputs give, as a `metric` or `metrics` entry, and
-    the ones a prose text links as [[name]]. A dataset prefix is dropped, and a
+    the ones a prose text links. A dataset prefix is dropped, and a
     custom block's settings are its script's own words."""
     found: set[str] = set()
     if isinstance(value, dict):
@@ -148,7 +148,7 @@ def coverage(json_output: JsonOption = False) -> None:
     """List the metrics no guide of the book names, by area, most important first.
 
     A guide names a metric through a block input (metric, metrics, columns) or a
-    [[metric]] link in prose. An equation, bridge or drivers block also names
+    link to its page in prose. An equation, bridge or drivers block also names
     every metric it shows: the terms of an equation's sum, a bridge's terms and
     the first positive term it opens down the tree, the product terms and
     influences of drivers, expanded through the metric_tree.yml edges. Cards of

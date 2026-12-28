@@ -414,9 +414,14 @@ def test_a_custom_block_reads_only_record_types_on_an_entity(
             "partners.partner",
         ),
         (
-            {"prose": {"text": "Read [[number_of_partner]]."}},
+            {"prose": {"text": "Read [it](/catalog/metrics/sales/number_of_partner)."}},
             "pages.unknown_metric",
             "number_of_partners",
+        ),
+        (
+            {"prose": {"text": "Read [[number_of_partners]]."}},
+            "pages.link_spelling",
+            "(/catalog/metrics/sales/number_of_partners)",
         ),
         (
             {"table": {"rows": "partners.partner", "columns": ["countri"]}},

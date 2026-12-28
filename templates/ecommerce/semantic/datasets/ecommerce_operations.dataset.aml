@@ -42,10 +42,10 @@ Dataset ecommerce_operations {
       - Waiting orders are not in it. It can look good while slow orders still sit.
       - Complaint filters do not change it.
       **Use instead:**
-      - [[median_time_to_deliver_in_days]]: the whole wait until arrival
-      - [[on_time_delivery_rate]]: arrival against the promised day
+      - [Days to deliver](/catalog/metrics/ecommerce_operations/median_time_to_deliver_in_days): the whole wait until arrival
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): arrival against the promised day
       **When it moves:** Check which orders have shipped, then channel and country.
-      - [[median_time_to_deliver_in_days]]: same way, later dispatch lengthens the whole wait
+      - [Days to deliver](/catalog/metrics/ecommerce_operations/median_time_to_deliver_in_days): same way, later dispatch lengthens the whole wait
       **Short name:** Hours to ship
       **Also called:** time to ship, fulfillment time, handling time, dispatch time
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
@@ -78,10 +78,10 @@ Dataset ecommerce_operations {
       - Recent days read low. Slower orders are still on their way.
       - Complaint filters do not change it.
       **Use instead:**
-      - [[median_time_to_ship_in_hours]]: the warehouse part of the wait
-      - [[on_time_delivery_rate]]: arrival against the promised day
+      - [Hours to ship](/catalog/metrics/ecommerce_operations/median_time_to_ship_in_hours): the warehouse part of the wait
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): arrival against the promised day
       **When it moves:** Check how many orders have arrived, then time to ship.
-      - [[on_time_delivery_rate]]: either way, a longer wait can still meet a longer promise
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): either way, a longer wait can still meet a longer promise
       **Short name:** Days to deliver
       **Also called:** time to deliver, delivery time, order to delivery time, lead time
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
@@ -113,11 +113,11 @@ Dataset ecommerce_operations {
       - A good rate can hide lost parcels. Read failed deliveries beside it.
       - Complaint filters do not change it.
       **Use instead:**
-      - [[failed_delivery_rate]]: parcels that could not be delivered
-      - [[median_time_to_ship_in_hours]]: warehouse speed
-      - [[complaint_rate]]: service cases per order
+      - [Failed delivery rate](/catalog/metrics/ecommerce_operations/failed_delivery_rate): parcels that could not be delivered
+      - [Hours to ship](/catalog/metrics/ecommerce_operations/median_time_to_ship_in_hours): warehouse speed
+      - [Complaint rate](/catalog/metrics/ecommerce_operations/complaint_rate): service cases per order
       **When it moves:** Check how many orders have arrived, then country and dispatch time.
-      - [[complaint_rate]]: either way, late parcels are only one cause of complaints
+      - [Complaint rate](/catalog/metrics/ecommerce_operations/complaint_rate): either way, late parcels are only one cause of complaints
       **Also called:** OTD, on-time delivery, delivery reliability
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
@@ -148,10 +148,10 @@ Dataset ecommerce_operations {
       - Recent days read low. Slower parcels have not arrived yet.
       - Small cities jump. One late parcel moves a city with few orders a lot.
       **Use instead:**
-      - [[on_time_delivery_rate]]: orders that kept the promise
-      - [[failed_delivery_rate]]: parcels that could not be delivered
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): orders that kept the promise
+      - [Failed delivery rate](/catalog/metrics/ecommerce_operations/failed_delivery_rate): parcels that could not be delivered
       **When it moves:** Check how many orders have arrived, then city and dispatch time.
-      - [[median_time_to_deliver_in_days]]: same way, slower delivery misses more promised days
+      - [Days to deliver](/catalog/metrics/ecommerce_operations/median_time_to_deliver_in_days): same way, slower delivery misses more promised days
       **Also called:** late rate, late orders, delayed deliveries
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_orders_base__shipping_cities.shipping_city, fct_orders_base__orders.shipping_country_code
     '''
@@ -181,10 +181,10 @@ Dataset ecommerce_operations {
       **Watch out:**
       - One failed parcel fails the whole order, even if the others arrive.
       **Use instead:**
-      - [[on_time_delivery_rate]]: delivered orders against the promised day
-      - [[complaint_rate]]: service cases, whatever the cause
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): delivered orders against the promised day
+      - [Complaint rate](/catalog/metrics/ecommerce_operations/complaint_rate): service cases, whatever the cause
       **When it moves:** Check failed and shipped order counts, then country.
-      - [[complaint_rate]]: either way, customers complain about other things too
+      - [Complaint rate](/catalog/metrics/ecommerce_operations/complaint_rate): either way, customers complain about other things too
       **Also called:** delivery failure rate, failed delivery attempts, undelivered rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
@@ -217,11 +217,11 @@ Dataset ecommerce_operations {
       - Recent orders read low. Their cases are still to come.
       - Category and contact filters narrow the cases only. The orders stay the same.
       **Use instead:**
-      - [[on_time_delivery_rate]]: whether parcels arrive as promised
-      - [[return_rate_items]]: items sent back
-      - [[median_time_to_resolve_complaint_in_hours]]: how long cases take to settle
+      - [On time delivery rate](/catalog/metrics/ecommerce_operations/on_time_delivery_rate): whether parcels arrive as promised
+      - [Return rate](/catalog/metrics/ecommerce_returns/return_rate_items): items sent back
+      - [Hours to resolve](/catalog/metrics/ecommerce_operations/median_time_to_resolve_complaint_in_hours): how long cases take to settle
       **When it moves:** Check complaint category first, then contact channel and delivery problems.
-      - [[median_time_to_resolve_complaint_in_hours]]: either way, the number of cases does not set how long they take
+      - [Hours to resolve](/catalog/metrics/ecommerce_operations/median_time_to_resolve_complaint_in_hours): either way, the number of cases does not set how long they take
       **Also called:** complaints per order, case rate, contact rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code, complaint_category, contact_channel
     '''
@@ -258,9 +258,9 @@ Dataset ecommerce_operations {
       - Unanswered cases are missing. The figure can look good while customers still wait.
       - A quick reply is not a quick fix.
       **Use instead:**
-      - [[median_time_to_resolve_complaint_in_hours]]: the wait until the case is settled
+      - [Hours to resolve](/catalog/metrics/ecommerce_operations/median_time_to_resolve_complaint_in_hours): the wait until the case is settled
       **When it moves:** Check how many cases have been answered, then channel and category.
-      - [[median_time_to_resolve_complaint_in_hours]]: either way, a faster reply need not settle cases sooner
+      - [Hours to resolve](/catalog/metrics/ecommerce_operations/median_time_to_resolve_complaint_in_hours): either way, a faster reply need not settle cases sooner
       **Short name:** Hours to first reply
       **Also called:** first response time, FRT, time to first reply
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code, contact_channel, complaint_category
@@ -292,7 +292,7 @@ Dataset ecommerce_operations {
       **Watch out:**
       - Recent periods read short. Only their quickest cases have been settled.
       **Use instead:**
-      - [[median_time_to_first_response_in_hours]]: how fast the first reply comes
+      - [Hours to first reply](/catalog/metrics/ecommerce_operations/median_time_to_first_response_in_hours): how fast the first reply comes
       **When it moves:** Check how many cases are settled, then category and channel on older orders.
       **Short name:** Hours to resolve
       **Also called:** resolution time, time to resolve, case resolution time

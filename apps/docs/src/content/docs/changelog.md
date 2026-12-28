@@ -7,8 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- **A link to a term says what the term means.** Point at one in a metric's description, a guide or another term and a small box shows its name and the first sentence of its definition, as a metric's name on a page already does. [How to link a term](/docs/guides/catalog/)
-- **`mb check` warns of metric texts that read badly.** A Question that opens with "Use it to", and "Not for" in Use instead or Watch out, say what the section's name already says. `mb upgrade` to format 6 leaves such words behind, because it moves text by rule. A Formula that links a metric of another dataset is warned about too, unless its AQL names that metric: a reader who may not see it loses Formula and AQL. These are warnings, so a project that passed still passes.
+Project format 7. This is a breaking change.
+
+- **A link to a metric is a normal Markdown link.** Write `[net sales](/catalog/metrics/orders/net_sales)` in a metric's or a field's description, a term, a guide or a hint, as you link a term or a page. `[[net_sales]]` is refused, with the link to write as the suggestion, and so is an address that names no metric or the wrong dataset. [How to link](/docs/guides/catalog/)
+- **Upgrade notes.** `mb upgrade` rewrites every `[[net_sales]]` in `semantic/`, `terms/`, `pages/` and `blocks/`, with the metric's short name as the words. It lists what it could not move. The words stay as written when a metric gets a new name. [Upgrading to format 7](/docs/guides/upgrading/#upgrading-to-format-7) has the rest.
+- **A link to a term or a metric says what it means.** Point at one in a metric's description, a guide or another term and a small box shows its name and the first sentence of its definition, as a metric's name on a page already does. [How to link a term](/docs/guides/catalog/)
+- **`mb check` warns of metric texts that read badly.** A Question that opens with "Use it to", and "Not for" in Use instead or Watch out, say what the section's name already says. `mb upgrade` to format 6 leaves such words behind, because it moves text by rule. A Formula that links a metric of another dataset is warned about too, unless its AQL names that metric: a reader who may not see it loses Formula and AQL. So are a bracket that nothing closes, because the catalog leaves out what follows it, and a link to a metric in the description of a stored value, which is plain text. These are warnings, so a project that passed still passes.
 
 ## 0.7.0 (2026-12-28)
 

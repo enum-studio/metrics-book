@@ -22,8 +22,10 @@ from metrics_book.project.value_descriptions import (
     collisions,
     meta_value_descriptions,
     problems,
+    usable,
 )
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
+from metrics_book.semantic_rules.links import BRACKET_LINK, holds_metric_address
 from metrics_book.semantic_rules.tagged_fields import TaggedFields
 from metrics_book.semantic_rules.value_descriptions import inherited, inherited_raw
 
@@ -58,6 +60,20 @@ def _finding(
 def _shape(
     root: Path, file: str, line: int | None, where: str, declared: object
 ) -> Iterator[Finding]:
+    for value, said in usable(declared).items():
+        if holds_metric_address(said) or BRACKET_LINK.search(said):
+            yield _finding(
+                root,
+                file,
+                line,
+                codes.VALUE_DESCRIPTIONS_LINK,
+                f"{where} links a metric in the description of {value!r}",
+                f"{file}:{where}.{value}",
+                value,
+                "A value's description is plain text, so no link is drawn. A reader "
+                "who may not see the metric does not get the text.",
+                "Name the metric in words.",
+            ) | {"severity": "warning"}
     for key, kind, reason in problems(declared):
         text = kind == "text"
         unquoted = kind == "unquoted"
@@ -219,7 +235,7 @@ def main() -> int:
         try:
             for finding in findings(root):
                 print(json.dumps(finding))
-                refused = True
+                refused |= finding.get("severity") != "warning"
         except (ProjectError, OSError, ValueError) as error:
             print(
                 json.dumps(

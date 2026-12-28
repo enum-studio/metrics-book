@@ -57,6 +57,124 @@ def test_search_text_names_only_same_dataset_links() -> None:
     assert "another metric" in text and "Public sales label" in text
 
 
+def _linking(description: str, kind: str = "metric") -> str:
+    """The search text of sales.a, or of a term, that links finance.b and sales.c."""
+    linking = Node(
+        "metric:sales.a" if kind == "metric" else "term:a",
+        kind,
+        "semantic",
+        "a",
+        dataset="sales" if kind == "metric" else None,
+        description=description,
+    )
+    targets = [
+        Node("metric:finance.b", "metric", "semantic", "b", dataset="finance"),
+        Node("metric:sales.c", "metric", "semantic", "c", dataset="sales"),
+        Node("metric:sales.d", "metric", "semantic", "d", dataset="sales"),
+    ]
+    edges = [
+        Edge(linking.id, target.id, "column", "mentions")
+        for target in targets[:2]
+        if kind == "metric"
+    ]
+    return search_text(Graph([linking, *targets], edges), linking)
+
+
+B, C = "/catalog/metrics/finance/b", "/catalog/metrics/sales/c"
+
+
+def test_search_text_shows_the_words_of_same_dataset_links_alone() -> None:
+    text = _linking(f"Use [secret words]({B}), or [open words]({C}).")
+    assert text == "a\nUse another metric, or open words.\nAliases: none"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        # No such metric, a metric under another dataset's address, and one of the
+        # same dataset that the text does not link in the graph.
+        "[secret words](/catalog/metrics/finance/gone)",
+        "[secret words](/catalog/metrics/sales/b)",
+        "[secret words](/catalog/metrics/sales/d)",
+    ],
+)
+def test_search_text_hides_a_link_the_graph_does_not_hold(link: str) -> None:
+    assert _linking(f"Use {link}.") == "a\nUse another metric.\nAliases: none"
+
+
+def test_search_text_of_a_term_shows_no_metric_link() -> None:
+    text = _linking(f"Use [secret words]({B}) or [open words]({C}).", "term")
+    assert text == "a\nUse another metric or another metric.\nAliases: none"
+
+
+OTHER_SPELLINGS = [
+    f'[secret words]({B} "title")',
+    f"[secret words](<{B}>)",
+    f"[secret words][b]\n\n[b]: {B}",
+    f"[secret [words]]({B})",
+    f"[secret\nwords]({B})",
+    f"![secret words]({B})",
+    f"`[secret words]({B})`",
+    rf"\[secret words]({B})",
+    "[secret words](/catalog/metrics/finance/%62)",
+    "[secret words](/catalog%2Fmetrics/finance/b)",
+    "[secret words](/catalog/metrics/finance/&#98;)",
+    r"[secret words](/catalog\/metrics/finance/b)",
+    "[secret words](/Catalog/Metrics/finance/b)",
+    "[secret words](/catalog//metrics/finance/b)",
+    "[secret words](/catalog/terms/../metrics/finance/b)",
+    f"[secret words]({B}#aql)",
+    f"[secret words](https://metrics.example.com{B})",
+    f"<a href='{B}'>secret words</a>",
+]
+
+
+@pytest.mark.parametrize("link", OTHER_SPELLINGS)
+def test_search_text_gives_nothing_of_a_link_spelled_another_way(link: str) -> None:
+    """What the build refuses can still stand in a text nobody checked, such as a dbt
+    description."""
+    for kind in ("metric", "term"):
+        text = _linking(f"Use {link}.", kind)
+        assert text == "a\nanother metric\nAliases: none"
+
+
+@pytest.mark.parametrize("link", OTHER_SPELLINGS)
+@pytest.mark.parametrize("owner", ["metric a", "dimension a", "dataset"])
+def test_parser_refuses_another_spelling_before_publishing(
+    tmp_path: Path, link: str, owner: str
+) -> None:
+    folder = tmp_path / "semantic"
+    folder.mkdir()
+    written = link.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+    text = f"description: '{written}'"
+    fields = text if owner == "dataset" else f"{owner} {{ {text} }}"
+    (folder / "sales.dataset.aml").write_text(f"Dataset sales {{ {fields} }}")
+    (folder / "finance.dataset.aml").write_text("Dataset finance { metric b {} }")
+    with pytest.raises(GraphError, match="literally"):
+        read_semantic(tmp_path)
+
+
+def test_parser_refuses_an_address_with_the_wrong_dataset(tmp_path: Path) -> None:
+    folder = tmp_path / "semantic"
+    folder.mkdir()
+    (folder / "sales.dataset.aml").write_text(
+        "Dataset sales { metric a { description: '[x](/catalog/metrics/sales/b)' } }"
+    )
+    (folder / "finance.dataset.aml").write_text("Dataset finance { metric b {} }")
+    with pytest.raises(GraphError, match="unknown metric link sales/b"):
+        read_semantic(tmp_path)
+
+
+def test_a_summary_never_ends_inside_a_link(tmp_path: Path) -> None:
+    from metrics_book_runner.catalog.semantic import description_attrs
+
+    link = f"[Secret vs. plan]({B})"
+    attrs = description_attrs(f"Compare {link} first. Then more.")
+    assert attrs["summary"] == f"Compare {link} first."
+    attrs = description_attrs(f"A band.\n**Aliases:** Tier, [Secret, band]({B}), Level")
+    assert attrs["aliases"] == ["Tier", "Level"]
+
+
 def test_built_from_cannot_cross_datasets() -> None:
     graph = Graph(
         [
@@ -133,8 +251,16 @@ def test_parser_refuses_encoded_links_before_publishing(
             "**Definition:** Sales. Also called obsolete alias.\n\n"
             "**Also called:** AOV, basket size, [[secret_margin]]"
         ),
+        (
+            "**Definition:** Sales. Also called AOV, basket size or "
+            "[secret or margin](/catalog/metrics/finance/secret_margin)."
+        ),
+        (
+            "**Definition:** Sales. Also called obsolete alias.\n\n**Also called:** "
+            "AOV, basket size, [secret, margin](/catalog/metrics/finance/secret_margin)"
+        ),
     ],
-    ids=["legacy_sentence", "explicit_section"],
+    ids=["legacy_sentence", "explicit_section", "sentence_link", "section_link"],
 )
 def test_aliases_never_hold_links(description: str) -> None:
     from metrics_book_runner.catalog.semantic import description_attrs
@@ -145,11 +271,14 @@ def test_aliases_never_hold_links(description: str) -> None:
     ]
 
 
-def test_a_short_name_never_holds_a_link() -> None:
+@pytest.mark.parametrize(
+    "link", ["[[secret_margin]]", "[margin](/catalog/metrics/finance/secret_margin)"]
+)
+def test_a_short_name_never_holds_a_link(link: str) -> None:
     from metrics_book_runner.catalog.semantic import description_attrs
 
     attrs = description_attrs(
-        "**Definition:** Sales.\n**Short name:** [[secret_margin]]", metric=True
+        f"**Definition:** Sales.\n**Short name:** {link}", metric=True
     )
     assert (attrs["short_name"], attrs["aliases"]) == (None, [])
 

@@ -1,17 +1,20 @@
+import { cutOutsideLinks } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
-import { useContext } from "react";
+import { useContext, type ReactNode } from "react";
 import { treeQuery, type Tree } from "../../api/catalog";
-import { HintsDrawn } from "../../pages/hint";
+import { HintsDrawn, plainHint } from "../../pages/hint";
 import { PreviewIdentity } from "../../pages/preview-context";
 import { Explained } from "../../shell/explained";
-import { shortText, treeLabels } from "../short-text";
+import { sentence } from "../../shell/text";
+import { treeLabels } from "../short-text";
 
 type Named = {
   dataset: string;
   metric: string;
   /** Where no link is around it, the name is a button. */
   alone?: boolean;
-  children: string;
+  /** Its name, or the words a text links it by. */
+  children: ReactNode;
 };
 
 /** Whether this is a page somebody can point at, as a (?) asks (hint.tsx). */
@@ -24,10 +27,12 @@ export const useExplains = () =>
  * end in it stops at a whole word.
  */
 export function firstSentence(summary: string) {
-  const text = summary.trim();
-  const end = text.search(/[.!?](?:\s|$)/u);
-  if (end >= 0) return text.slice(0, end + 1);
-  return summary.length < 240 ? text : `${text.replace(/\s+\S*$/u, "")}…`;
+  const whole = summary.length < 240;
+  return cutOutsideLinks(summary.trim(), (text) => {
+    const end = text.search(/[.!?](?:\s|$)/u);
+    if (end >= 0) return text.slice(0, end + 1);
+    return whole ? text : `${text.replace(/\s+\S*$/u, "")}…`;
+  });
 }
 
 /**
@@ -47,7 +52,7 @@ export function MetricName({
         .flatMap((domain) => domain.metrics)
         .find((each) => each.dataset === dataset && each.name === metric)
     : undefined;
-  const text = shortText(firstSentence(found?.summary ?? ""), treeLabels(tree));
+  const text = plainHint(firstSentence(found?.summary ?? ""), treeLabels(tree));
   // Without a sentence there is no box, and a short name still says the full one.
   if (text === "" && found?.label != null && found.label !== children)
     return <span title={found.label}>{children}</span>;
@@ -55,7 +60,14 @@ export function MetricName({
     <Explained
       alone={alone}
       meaning={
-        text === "" ? undefined : { name: found?.label ?? children, text }
+        text === ""
+          ? undefined
+          : {
+              name:
+                found?.label ??
+                (typeof children === "string" ? children : sentence(metric)),
+              text,
+            }
       }
     >
       {children}

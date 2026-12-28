@@ -30,6 +30,13 @@ TEAM_ALERT_POLICY = (
 ) / "team_alert.yaml"
 
 
+def link(key: str, dataset: str = "sales", words: str | None = None) -> str:
+    """The link to a metric, in the words a suggestion gives one without a short
+    name: its label."""
+    words = words or key.replace("_", " ").capitalize()
+    return f"[{words}](/catalog/metrics/{dataset}/{key})"
+
+
 def project_root(root: Path, stack: str = "") -> Path:
     """A project root: stack.yml and the policies every project ships."""
     root.mkdir(parents=True, exist_ok=True)

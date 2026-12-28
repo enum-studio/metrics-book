@@ -65,7 +65,7 @@ warehouse:
 def with_warehouse(root: Path, block: str, number: int = 4) -> str:
     """stack.yml at the format given, holding the warehouse block given."""
     stack = root / "stack.yml"
-    text = stack.read_text().replace("format: 6", f"format: {number}")
+    text = stack.read_text().replace("format: 7", f"format: {number}")
     start = text.index("warehouse:")
     end = next(
         start + match
@@ -92,7 +92,7 @@ def invoke(*arguments: str) -> tuple[int, dict[str, object]]:
 def test_a_duckdb_project_changes_only_its_format(root: Path) -> None:
     stack = root / "stack.yml"
     current = stack.read_text()
-    stack.write_text(current.replace("format: 6", "format: 4"))
+    stack.write_text(current.replace("format: 7", "format: 4"))
 
     assert migrate(root) is None
     assert stack.read_text() == current
@@ -371,7 +371,7 @@ def test_a_postgres_project_reaches_the_current_format_from_every_earlier_one(
 
     code, document = invoke("--dry-run")
     assert code == 0, document
-    assert document["migrations"] == list(range(number, 6))
+    assert document["migrations"] == list(range(number, 7))
     assert snapshot(root) == before
 
     code, document = invoke()
@@ -383,7 +383,7 @@ def test_a_postgres_project_reaches_the_current_format_from_every_earlier_one(
     assert migrated[-1]["warehouse"]["from"] == "postgres"
     assert migrated[-1]["files_removed"] == [OVERLAY]
     stack = yaml.safe_load((root / "stack.yml").read_text())
-    assert stack["format"] == 6
+    assert stack["format"] == 7
     assert stack["warehouse"] == {"type": "duckdb", "settings": {}}
     assert not (root / OVERLAY).exists()
 

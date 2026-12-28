@@ -190,7 +190,8 @@ def hash_inputs(
         # (semantic.py description_attrs) or its search text (search_text.py), so
         # an unchanged project gets both, and its embeddings, rewritten.
         # 2: a metric gives its Question and Use instead.
-        "description_text_rule": b"2",
+        # 3: a link to a metric is a Markdown link.
+        "description_text_rule": b"3",
         # 3: each dbt test also stores its description and SQL.
         # 4: a singular test's comment description is kept only with SQL
         # publication.

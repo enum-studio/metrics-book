@@ -83,12 +83,12 @@ Dataset ecommerce_customers {
       - A drop may be a drop in known buyers. Check the share of orders with a customer before you blame acquisition.
       - A customer is new only once. Tools with a 30 day window for new count differently.
       **Use instead:**
-      - [[number_of_ordering_customers]]: everyone who bought, earlier customers too
-      - [[number_of_active_customers]]: buyers over the past 365 days
-      - [[share_of_orders_with_identified_customer]]: how many orders these counts cover
-      - [[customer_acquisition_cost_excl_vat]]: what it cost to win each one
+      - [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers): everyone who bought, earlier customers too
+      - [Active customers](/catalog/metrics/ecommerce_customers/number_of_active_customers): buyers over the past 365 days
+      - [Orders with a known customer](/catalog/metrics/ecommerce_customers/share_of_orders_with_identified_customer): how many orders these counts cover
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): what it cost to win each one
       **When it moves:** Check sales channels and how many orders have a known customer.
-      - [[number_of_ordering_customers]]: same way, new customers add to all buyers
+      - [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers): same way, new customers add to all buyers
       **Short name:** New customers
       **Also called:** first-time customers, acquired customers
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
@@ -120,12 +120,12 @@ Dataset ecommerce_customers {
       **Watch out:**
       - Do not add up days or months. A customer who bought in two of them would count twice.
       **Use instead:**
-      - [[number_of_new_customers]]: buyers on their first order
-      - [[average_number_of_orders_per_customer]]: how often each buyer orders
-      - [[number_of_orders]]: orders, not people
-      - [[number_of_active_customers]]: buyers over the past 365 days
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): buyers on their first order
+      - [Orders per customer](/catalog/metrics/ecommerce_customers/average_number_of_orders_per_customer): how often each buyer orders
+      - [Orders](/catalog/metrics/ecommerce_sales/number_of_orders): orders, not people
+      - [Active customers](/catalog/metrics/ecommerce_customers/number_of_active_customers): buyers over the past 365 days
       **When it moves:** Check new and returning buyers, then known customers by sales channel.
-      - [[average_number_of_orders_per_customer]]: either way, extra buyers may order less often
+      - [Orders per customer](/catalog/metrics/ecommerce_customers/average_number_of_orders_per_customer): either way, extra buyers may order less often
       **Also called:** buyers, purchasing customers, unique customers
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
@@ -148,7 +148,7 @@ Dataset ecommerce_customers {
     description: '''
       **Definition:** Customers who bought in the period and had also bought before it.
       **Question:** How many earlier customers came back?
-      **Formula:** [[number_of_ordering_customers]] less [[number_of_new_customers]].
+      **Formula:** [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers) less [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers).
       - With no new customers, every buyer is returning.
       **Decision:** Whether the customer team gets enough repeat buying next to new acquisition.
       **Left out:** marketplace buyers, unknown store buyers, cancelled orders, test orders
@@ -156,12 +156,12 @@ Dataset ecommerce_customers {
       - A first order in the period keeps them new. A second order in the same period does not make them returning.
       - Daily counts do not add up to a month. The answer depends on the period you pick.
       **Use instead:**
-      - [[returning_customer_rate]]: the same customers as a share of buyers
-      - [[number_of_new_customers]]: buyers on their first order
-      - [[number_of_active_customers]]: buyers over the past 365 days
-      - [[repeat_purchase_rate_within_90_days]]: how many new customers order again soon
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): the same customers as a share of buyers
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): buyers on their first order
+      - [Active customers](/catalog/metrics/ecommerce_customers/number_of_active_customers): buyers over the past 365 days
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): how many new customers order again soon
       **When it moves:** Check the dates you picked, then all buyers and new buyers.
-      - [[returning_customer_rate]]: same way, more returning buyers lift their share
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): same way, more returning buyers lift their share
       **Short name:** Returning customers
       **Also called:** existing customers
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
@@ -185,7 +185,7 @@ Dataset ecommerce_customers {
     description: '''
       **Definition:** The share of buyers in the period who had also bought before it.
       **Question:** How much of our buying comes from earlier customers?
-      **Formula:** [[number_of_returning_customers]] divided by [[number_of_ordering_customers]].
+      **Formula:** [Returning customers](/catalog/metrics/ecommerce_customers/number_of_returning_customers) divided by [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers).
       - A customer whose first order falls in the period is new for all of it.
       **Decision:** Whether the customer team should change how it keeps customers.
       **Left out:** marketplace buyers, unknown store buyers, cancelled orders, test orders
@@ -193,11 +193,11 @@ Dataset ecommerce_customers {
       - The rate can rise while no more customers come back. Fewer new customers is enough.
       - It does not follow one group of new customers. It only describes who bought in this period.
       **Use instead:**
-      - [[repeat_purchase_rate_within_90_days]]: how many new customers order again soon
-      - [[share_of_net_sales_from_returning_customers]]: the money from earlier customers
-      - [[share_of_orders_with_identified_customer]]: how many orders have a known customer
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): how many new customers order again soon
+      - [Returning customer sales share](/catalog/metrics/ecommerce_sales/share_of_net_sales_from_returning_customers): the money from earlier customers
+      - [Orders with a known customer](/catalog/metrics/ecommerce_customers/share_of_orders_with_identified_customer): how many orders have a known customer
       **When it moves:** Check the counts of new and returning buyers first.
-      - [[number_of_new_customers]]: opposite way, more new buyers thin out the returning share
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): opposite way, more new buyers thin out the returning share
       **Also called:** returning customer share
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
     '''
@@ -220,16 +220,16 @@ Dataset ecommerce_customers {
     description: '''
       **Definition:** How many orders a buyer places in the period, on average.
       **Question:** How often do our customers buy?
-      **Formula:** Orders from known customers divided by [[number_of_ordering_customers]].
+      **Formula:** Orders from known customers divided by [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers).
       - Orders of only gift cards count.
       **Decision:** Whether the customer team should work on getting buyers to order more often.
       **Left out:** marketplace buyers, unknown store buyers, cancelled orders, test orders
       **Watch out:**
       - Compare periods of the same length. A longer period gives customers more time to order again.
       **Use instead:**
-      - [[number_of_ordering_customers]]: how many customers bought
-      - [[average_order_value_excl_vat]]: money per order
-      - [[average_number_of_items_per_order]]: items per order
+      - [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers): how many customers bought
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): money per order
+      - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): items per order
       **When it moves:** Check that the periods you compare are equally long.
       **Short name:** Orders per customer
       **Also called:** purchase frequency, order frequency
@@ -264,12 +264,12 @@ Dataset ecommerce_customers {
       - A blank recent month is not a bad month. Those customers have not had their 90 days yet.
       - Split it only by facts about the customer, such as acquisition channel. Order channels and campaigns repeat the total.
       **Use instead:**
-      - [[returning_customer_rate]]: earlier customers among all buyers in a period
-      - [[repeat_purchase_rate_within_365_days]]: the same over a full year
-      - [[cohort_retention_rate]]: who still orders month by month
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): earlier customers among all buyers in a period
+      - [1-year repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_365_days): the same over a full year
+      - [Cohort retention rate](/catalog/metrics/ecommerce_customers/cohort_retention_rate): who still orders month by month
       **When it moves:** Check which first order dates have finished their 90 days.
-      - [[average_90_day_net_sales_per_new_customer_excl_vat]]: either way, repeat orders can rise while sales per customer fall
-      - [[median_days_to_second_order]]: either way, only this rate counts those who never return
+      - [90-day sales per customer](/catalog/metrics/ecommerce_customers/average_90_day_net_sales_per_new_customer_excl_vat): either way, repeat orders can rise while sales per customer fall
+      - [Days to second order](/catalog/metrics/ecommerce_customers/median_days_to_second_order): either way, only this rate counts those who never return
       **Short name:** 90-day repeat rate
       **Also called:** repeat rate, second purchase rate, repeat customer rate
       **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
@@ -309,10 +309,10 @@ Dataset ecommerce_customers {
       - Do not set it straight against the 90 day rate. The two can cover different customers.
       - Split it only by facts about the customer, such as acquisition channel. Order channels and campaigns repeat the total.
       **Use instead:**
-      - [[repeat_purchase_rate_within_90_days]]: early repeat buying, with newer customers
-      - [[returning_customer_rate]]: earlier customers among all buyers in a period
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): early repeat buying, with newer customers
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): earlier customers among all buyers in a period
       **When it moves:** Check which first order dates have finished a full year.
-      - [[repeat_purchase_rate_within_90_days]]: either way, the two cover different customers
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): either way, the two cover different customers
       **Short name:** 1-year repeat rate
       **Also called:** annual repeat rate, one-year repeat rate
       **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
@@ -351,7 +351,7 @@ Dataset ecommerce_customers {
       - A short wait does not mean many return. Customers who never come back are not in it.
       - Do not average daily values. Split it only by facts about the customer, such as acquisition channel.
       **Use instead:**
-      - [[repeat_purchase_rate_within_90_days]]: how many come back at all
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): how many come back at all
       **When it moves:** Check how old the compared groups of new customers are.
       **Short name:** Days to second order
       **Also called:** time to second order, days between first and second order
@@ -386,11 +386,11 @@ Dataset ecommerce_customers {
       - Always split by months since first order. Without it, all ages are mixed into one number.
       - Do not split by day, channel or campaign. Those repeat the totals.
       **Use instead:**
-      - [[cohort_net_sales_retention_rate]]: sales kept, not customers
-      - [[repeat_purchase_rate_within_90_days]]: one early figure for repeat buying
-      - [[returning_customer_rate]]: earlier customers among all buyers in a period
+      - [Sales kept from cohort](/catalog/metrics/ecommerce_customers/cohort_net_sales_retention_rate): sales kept, not customers
+      - [90-day repeat rate](/catalog/metrics/ecommerce_customers/repeat_purchase_rate_within_90_days): one early figure for repeat buying
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): earlier customers among all buyers in a period
       **When it moves:** Check that you compare the same number of months since first order.
-      - [[cohort_net_sales_retention_rate]]: either way, fewer customers may each spend more
+      - [Sales kept from cohort](/catalog/metrics/ecommerce_customers/cohort_net_sales_retention_rate): either way, fewer customers may each spend more
       **Also called:** retention rate, customer retention
       **Read it by:** fct_ecommerce_high_level__cohort_months.cohort_month_start_date, fct_ecommerce_high_level__cohort_months.months_since_first_order
     '''
@@ -429,8 +429,8 @@ Dataset ecommerce_customers {
       - It can pass 100%. A later month can sell more than the first.
       - Recent sales are not final. Refunds can still lower them.
       **Use instead:**
-      - [[cohort_retention_rate]]: how many customers still order
-      - [[share_of_net_sales_from_returning_customers]]: how much of a period comes from earlier customers
+      - [Cohort retention rate](/catalog/metrics/ecommerce_customers/cohort_retention_rate): how many customers still order
+      - [Returning customer sales share](/catalog/metrics/ecommerce_sales/share_of_net_sales_from_returning_customers): how much of a period comes from earlier customers
       **When it moves:** Check later sales and first month sales separately, at the same age.
       **Short name:** Sales kept from cohort
       **Also called:** net revenue retention by cohort, cohort revenue retention
@@ -473,11 +473,11 @@ Dataset ecommerce_customers {
       - This is sales, not profit. Goods cost is not taken off.
       - Split it only by facts about the customer, such as acquisition channel. Order channels and campaigns repeat the total.
       **Use instead:**
-      - [[average_365_day_net_sales_per_new_customer_excl_vat]]: the same over a full year
-      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: first year sales less goods cost
-      - [[average_order_value_excl_vat]]: money per order
+      - [1-year sales per customer](/catalog/metrics/ecommerce_customers/average_365_day_net_sales_per_new_customer_excl_vat): the same over a full year
+      - [1-year gross profit](/catalog/metrics/ecommerce_customers/average_365_day_gross_profit_per_new_customer_excl_vat): first year sales less goods cost
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): money per order
       **When it moves:** Check how many customers have finished 90 days.
-      - [[average_365_day_net_sales_per_new_customer_excl_vat]]: either way, a year covers other customers and later orders
+      - [1-year sales per customer](/catalog/metrics/ecommerce_customers/average_365_day_net_sales_per_new_customer_excl_vat): either way, a year covers other customers and later orders
       **Short name:** 90-day sales per customer
       **Also called:** 90 day customer value, 90 day LTV, early customer value
       **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
@@ -516,10 +516,10 @@ Dataset ecommerce_customers {
       - High sales can hide low margin. Use gross profit to judge what a customer may cost to win.
       - Split it only by facts about the customer, such as acquisition channel. Order channels and campaigns repeat the total.
       **Use instead:**
-      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: the same after goods cost
-      - [[average_90_day_net_sales_per_new_customer_excl_vat]]: the first 90 days only
+      - [1-year gross profit](/catalog/metrics/ecommerce_customers/average_365_day_gross_profit_per_new_customer_excl_vat): the same after goods cost
+      - [90-day sales per customer](/catalog/metrics/ecommerce_customers/average_90_day_net_sales_per_new_customer_excl_vat): the first 90 days only
       **When it moves:** Check how many customers have finished a full year.
-      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: either way, goods cost can offset higher sales
+      - [1-year gross profit](/catalog/metrics/ecommerce_customers/average_365_day_gross_profit_per_new_customer_excl_vat): either way, goods cost can offset higher sales
       **Short name:** 1-year sales per customer
       **Also called:** 365 day customer value, 12 month revenue per customer, annual customer revenue
       **Read it by:** fct_ecommerce_high_level__customer_lifetimes.customer_first_order_date, acquisition_channel, first_order_main_product_category
@@ -559,10 +559,10 @@ Dataset ecommerce_customers {
       - It is one fixed year, not a forecast. Recent figures can still fall while returns come in.
       - Split it only by facts about the customer, such as acquisition channel. Order channels and campaigns repeat the total.
       **Use instead:**
-      - [[customer_acquisition_cost_excl_vat]]: what it costs to win one
-      - [[customer_lifetime_value_to_acquisition_cost_ratio]]: first year profit against that cost
-      - [[average_365_day_net_sales_per_new_customer_excl_vat]]: sales before goods cost
-      - [[average_order_value_excl_vat]]: money per order
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): what it costs to win one
+      - [Lifetime value to cost](/catalog/metrics/ecommerce_marketing/customer_lifetime_value_to_acquisition_cost_ratio): first year profit against that cost
+      - [1-year sales per customer](/catalog/metrics/ecommerce_customers/average_365_day_net_sales_per_new_customer_excl_vat): sales before goods cost
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): money per order
       **When it moves:** Check finished customers and goods costs first.
       **Short name:** 1-year gross profit
       **Also called:** LTV, CLV, customer lifetime value, 365 day LTV
@@ -601,10 +601,10 @@ Dataset ecommerce_customers {
       - A quarter or year is not a sum. It shows the count for its final month.
       - Picking part of a month still gives that month's count.
       **Use instead:**
-      - [[number_of_ordering_customers]]: buyers within the period you pick
-      - [[number_of_new_customers]]: buyers on their first order
+      - [Number of ordering customers](/catalog/metrics/ecommerce_customers/number_of_ordering_customers): buyers within the period you pick
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): buyers on their first order
       **When it moves:** Check which month is shown, then new buyers and those who have gone a year without ordering.
-      - [[number_of_new_customers]]: either way, new buyers add while older ones drop out
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): either way, new buyers add while older ones drop out
       **Short name:** Active customers
       **Also called:** customer base, active buyers
       **Read it by:** fct_orders_base__customer_months.month_start_date
@@ -640,10 +640,10 @@ Dataset ecommerce_customers {
       - Marketplace orders never have a customer. Store orders need a receipt email or loyalty card.
       - It counts orders, not people. One known customer can place many.
       **Use instead:**
-      - [[returning_customer_rate]]: how many known buyers had bought before
-      - [[number_of_new_customers]]: known customers on their first order
+      - [Returning customer rate](/catalog/metrics/ecommerce_customers/returning_customer_rate): how many known buyers had bought before
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): known customers on their first order
       **When it moves:** Check the sales channels first.
-      - [[number_of_new_customers]]: either way, knowing more buyers can show more new ones
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): either way, knowing more buyers can show more new ones
       **Short name:** Orders with a known customer
       **Also called:** identified order share, customer identification rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_orders_base__orders.sales_channel, fct_orders_base__orders.shipping_country_code
@@ -675,8 +675,8 @@ Dataset ecommerce_customers {
       - The daily split is even. It ignores weekdays and seasons.
       - Split it by date only. Other fields repeat the whole plan.
       **Use instead:**
-      - [[number_of_new_customers]]: how many were actually won
-      - [[plan_variance_of_number_of_new_customers]]: how far ahead or behind they are
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): how many were actually won
+      - [New customers vs plan](/catalog/metrics/ecommerce_customers/plan_variance_of_number_of_new_customers): how far ahead or behind they are
       **When it moves:** Check the dates and whether the budget was changed.
       **Short name:** Planned new customers
       **Also called:** new customer budget, new customer target
@@ -701,7 +701,7 @@ Dataset ecommerce_customers {
     description: '''
       **Definition:** How far new customers are ahead of or behind plan, as a share of the plan.
       **Question:** Are we winning new customers as fast as planned?
-      **Formula:** [[number_of_new_customers]] less [[plan_number_of_new_customers]], divided by the plan.
+      **Formula:** [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers) less [Planned new customers](/catalog/metrics/ecommerce_customers/plan_number_of_new_customers), divided by the plan.
       - Above zero is ahead of plan.
       - Blank with a plan of zero, or for a period wholly after the last order day.
       **Decision:** Whether customer and marketing teams need to change how they win customers.
@@ -710,10 +710,10 @@ Dataset ecommerce_customers {
       - Days before the plan starts read high. Their customers count, but no plan stands against them.
       - Split it by date only. Other fields repeat the whole plan.
       **Use instead:**
-      - [[number_of_new_customers]]: how many were won
-      - [[plan_number_of_new_customers]]: the target as a count
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): how many were won
+      - [Planned new customers](/catalog/metrics/ecommerce_customers/plan_number_of_new_customers): the target as a count
       **When it moves:** Check that the plan covers the dates, then how many orders have a known customer.
-      - [[number_of_new_customers]]: same way, more new customers close the gap
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): same way, more new customers close the gap
       **Short name:** New customers vs plan
       **Also called:** new customers plan variance
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date

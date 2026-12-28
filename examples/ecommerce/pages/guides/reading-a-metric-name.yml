@@ -10,7 +10,7 @@ sections:
       - prose:
           text: |
             A metric's key says what kind of number it is, then what it counts, then its qualifiers.
-            So [[total_net_sales_excl_vat]] is a sum of net sales, without VAT.
+            So `total_net_sales_excl_vat` is a sum of [net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat), without VAT.
             Learn the pattern once and you can read every key.
       - naming: {}
   - title: Five rules make every name predictable

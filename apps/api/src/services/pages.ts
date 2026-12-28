@@ -76,6 +76,7 @@ import {
 import { addressKey } from "./space-blocks.js";
 import { createPlacementReader } from "./query-masking.js";
 import { withParameter } from "./page-export-scope.js";
+import { linksOnly } from "./metric-links.js";
 import { readableValueNames } from "./value-names.js";
 import { ServiceError } from "./service-error.js";
 import {
@@ -258,14 +259,16 @@ type Hinted = { hint?: string; hint_metrics?: { dataset: string }[] };
 /**
  * What a page, section or block says behind its (?), for this reader: the text,
  * or nothing when it links a metric of a dataset they may not describe. What it
- * explains stays.
+ * explains stays. The build lists the metrics a hint links; an address in the
+ * text itself says its dataset too, and one in another spelling says none.
  */
 export const visibleHint = (
   { hint, hint_metrics }: Hinted,
   datasets: ReadonlySet<string>,
 ): { hint?: string } =>
   hint !== undefined &&
-  (hint_metrics ?? []).every(({ dataset }) => datasets.has(dataset))
+  (hint_metrics ?? []).every(({ dataset }) => datasets.has(dataset)) &&
+  linksOnly(hint, datasets)
     ? { hint }
     : {};
 
@@ -293,6 +296,8 @@ export const blockVisible = (
       (inputs.datasets ?? []).every(
         (dataset) => datasets.has(dataset) && queryable.has(dataset),
       ) &&
+      // A text's own links to metrics, beside the datasets the build lists.
+      (typeof inputs.text !== "string" || linksOnly(inputs.text, datasets)) &&
       // Every dataset the block names anywhere, nested lines included,
       // so a block shape that nests its metrics cannot slip past.
       pageDatasets(inputs).every(

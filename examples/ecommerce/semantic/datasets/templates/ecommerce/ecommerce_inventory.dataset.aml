@@ -50,11 +50,11 @@ Dataset ecommerce_inventory {
       - This is cost, not selling price.
       - It can differ from what is on the shelves today. Counts are carried forward.
       **Use instead:**
-      - [[latest_total_dead_stock_value_at_cost_excl_vat]]: only the stock that does not move
-      - [[gross_margin_return_on_inventory]]: gross profit set against average stock value
+      - [Dead stock value](/catalog/metrics/ecommerce_inventory/latest_total_dead_stock_value_at_cost_excl_vat): only the stock that does not move
+      - [Profit return on stock](/catalog/metrics/ecommerce_inventory/gross_margin_return_on_inventory): gross profit set against average stock value
       **When it moves:** Check the units, the unit cost and how old the stock counts are.
-      - [[latest_number_of_units_on_hand]]: same way, more units are worth more at the same unit cost
-      - [[gross_margin_return_on_inventory]]: opposite way, more stock on average lowers the return on the same profit
+      - [Units in stock](/catalog/metrics/ecommerce_inventory/latest_number_of_units_on_hand): same way, more units are worth more at the same unit cost
+      - [Profit return on stock](/catalog/metrics/ecommerce_inventory/gross_margin_return_on_inventory): opposite way, more stock on average lowers the return on the same profit
       **Short name:** Stock value
       **Also called:** stock value, inventory value, closing stock value
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -85,10 +85,10 @@ Dataset ecommerce_inventory {
       **Watch out:**
       - This is the last count carried forward. Sales and deliveries since that count do not rebuild it.
       **Use instead:**
-      - [[latest_weeks_of_stock_cover]]: how long the stock lasts
-      - [[opening_number_of_units_on_hand]]: the stock on the first day of the period
+      - [Weeks of stock cover](/catalog/metrics/ecommerce_inventory/latest_weeks_of_stock_cover): how long the stock lasts
+      - [Units at start](/catalog/metrics/ecommerce_inventory/opening_number_of_units_on_hand): the stock on the first day of the period
       **When it moves:** Check when the stock was counted, then deliveries and recent sales.
-      - [[latest_weeks_of_stock_cover]]: same way, more units last longer at the same sales pace
+      - [Weeks of stock cover](/catalog/metrics/ecommerce_inventory/latest_weeks_of_stock_cover): same way, more units last longer at the same sales pace
       **Short name:** Units in stock
       **Also called:** units on hand, stock on hand, closing stock
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -120,9 +120,9 @@ Dataset ecommerce_inventory {
       **Watch out:**
       - It can use a later count. A variant not yet counted in a warehouse takes its first count.
       **Use instead:**
-      - [[latest_number_of_units_on_hand]]: the stock on the last day of the period
+      - [Units in stock](/catalog/metrics/ecommerce_inventory/latest_number_of_units_on_hand): the stock on the last day of the period
       **When it moves:**
-      - [[sell_through_rate]]: opposite way, more stock at the start lowers it if sales and deliveries hold
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): opposite way, more stock at the start lowers it if sales and deliveries hold
       **Short name:** Units at start
       **Also called:** opening stock, starting stock
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -151,10 +151,10 @@ Dataset ecommerce_inventory {
       **Watch out:**
       - This is not the full delivery history. Only deliveries from the first stock count on are counted.
       **Use instead:**
-      - [[latest_number_of_units_on_hand]]: what is in stock after sales and deliveries
-      - [[sell_through_rate]]: how much of the available stock sold
+      - [Units in stock](/catalog/metrics/ecommerce_inventory/latest_number_of_units_on_hand): what is in stock after sales and deliveries
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): how much of the available stock sold
       **When it moves:**
-      - [[sell_through_rate]]: opposite way, more deliveries mean more stock to sell through
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): opposite way, more deliveries mean more stock to sell through
       **Also called:** receipts, inbound units
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
     '''
@@ -186,11 +186,11 @@ Dataset ecommerce_inventory {
       - Returns are not taken off. It is not the number of units customers kept.
       - A longer period does not change the window. It is always the last 28 days.
       **Use instead:**
-      - [[latest_weeks_of_stock_cover]]: how long the stock lasts at this pace
-      - [[sell_through_rate]]: how much of the period's available stock sold
-      - [[average_number_of_items_per_order]]: how many items are in one order
+      - [Weeks of stock cover](/catalog/metrics/ecommerce_inventory/latest_weeks_of_stock_cover): how long the stock lasts at this pace
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): how much of the period's available stock sold
+      - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items are in one order
       **When it moves:**
-      - [[latest_weeks_of_stock_cover]]: opposite way, faster sales use up the stock sooner
+      - [Weeks of stock cover](/catalog/metrics/ecommerce_inventory/latest_weeks_of_stock_cover): opposite way, faster sales use up the stock sooner
       **Short name:** Units sold per week
       **Also called:** weekly sales rate, sales velocity
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -214,7 +214,7 @@ Dataset ecommerce_inventory {
     description: '''
       **Definition:** The share of the available stock that sold and was not returned.
       **Question:** Is the range selling as well as we bought it?
-      **Formula:** Units sold less units returned, divided by [[opening_number_of_units_on_hand]] plus [[number_of_units_received]].
+      **Formula:** Units sold less units returned, divided by [Units at start](/catalog/metrics/ecommerce_inventory/opening_number_of_units_on_hand) plus [Number of units received](/catalog/metrics/ecommerce_inventory/number_of_units_received).
       - Sales and their returns both count on the day the order was placed.
       - Sales count from the first stock count on.
       **Decision:** Operations decides where to change buying, reorder or clear stock.
@@ -222,11 +222,11 @@ Dataset ecommerce_inventory {
       **Watch out:**
       - Past periods can still fall. Returns that arrive later count on the day of the order.
       **Use instead:**
-      - [[full_price_sell_through_rate]]: only the units sold without a markdown
-      - [[inventory_turnover_ratio]]: cost of goods sold set against average stock value
-      - [[latest_total_dead_stock_value_at_cost_excl_vat]]: money in stock that does not move
+      - [Full price sell through rate](/catalog/metrics/ecommerce_inventory/full_price_sell_through_rate): only the units sold without a markdown
+      - [Inventory turnover ratio](/catalog/metrics/ecommerce_inventory/inventory_turnover_ratio): cost of goods sold set against average stock value
+      - [Dead stock value](/catalog/metrics/ecommerce_inventory/latest_total_dead_stock_value_at_cost_excl_vat): money in stock that does not move
       **When it moves:** Check units sold and returned first, then starting stock and deliveries.
-      - [[full_price_sell_through_rate]]: either way, markdown sales can lift the total while full-price sales fall
+      - [Full price sell through rate](/catalog/metrics/ecommerce_inventory/full_price_sell_through_rate): either way, markdown sales can lift the total while full-price sales fall
       **Also called:** sell-through, STR
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
     '''
@@ -249,7 +249,7 @@ Dataset ecommerce_inventory {
     description: '''
       **Definition:** The share of the available stock that sold without a markdown and was not returned.
       **Question:** How much of the stock sells at its intended price?
-      **Formula:** Full-price units sold less those returned, divided by [[opening_number_of_units_on_hand]] plus [[number_of_units_received]].
+      **Formula:** Full-price units sold less those returned, divided by [Units at start](/catalog/metrics/ecommerce_inventory/opening_number_of_units_on_hand) plus [Number of units received](/catalog/metrics/ecommerce_inventory/number_of_units_received).
       - Sales and their returns both count on the day the order was placed.
       - Sales count from the first stock count on.
       **Decision:** Operations and commercial compare it with total sell-through before reviewing orders and markdowns.
@@ -259,8 +259,8 @@ Dataset ecommerce_inventory {
       - It can read low. Returns of orders placed before the first stock count are taken off too.
       - Do not split it by warehouse. Returns are not split that way.
       **Use instead:**
-      - [[sell_through_rate]]: all units sold, marked down or not
-      - [[share_of_net_sales_at_full_price]]: the full-price share of sales money
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): all units sold, marked down or not
+      - [Share sold at full price](/catalog/metrics/ecommerce_sales/share_of_net_sales_at_full_price): the full-price share of sales money
       **When it moves:** Check full-price units sold and returned, then starting stock and deliveries.
       **Also called:** full-price sell-through, FPST
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku
@@ -289,14 +289,14 @@ Dataset ecommerce_inventory {
     description: '''
       **Definition:** How many weeks the stock on hand lasts at the recent sales pace.
       **Question:** When do we run out, and where do we hold too much?
-      **Formula:** [[latest_number_of_units_on_hand]] divided by [[average_number_of_units_sold_per_week]].
+      **Formula:** [Units in stock](/catalog/metrics/ecommerce_inventory/latest_number_of_units_on_hand) divided by [Units sold per week](/catalog/metrics/ecommerce_inventory/average_number_of_units_sold_per_week).
       - It is blank when nothing sold in the last 28 days.
       **Decision:** Operations decides where to reorder and where to cut incoming stock, by SKU and warehouse.
       **Watch out:**
       - This is not a forecast. It assumes sales carry on as in the last 28 days.
       **Use instead:**
-      - [[average_number_of_units_sold_per_week]]: the sales pace it assumes
-      - [[inventory_turnover_ratio]]: how a past period's cost of goods sold compares with stock value
+      - [Units sold per week](/catalog/metrics/ecommerce_inventory/average_number_of_units_sold_per_week): the sales pace it assumes
+      - [Inventory turnover ratio](/catalog/metrics/ecommerce_inventory/inventory_turnover_ratio): how a past period's cost of goods sold compares with stock value
       **When it moves:** Check units in stock and recent sales, then whether the stock counts are current.
       **Short name:** Weeks of stock cover
       **Also called:** weeks of cover, weeks of supply, stock cover
@@ -330,10 +330,10 @@ Dataset ecommerce_inventory {
       - Zero can mean too little history. With less than 91 days of data nothing counts as dead.
       - A slow size is not enough. One variant that moves keeps the whole product alive.
       **Use instead:**
-      - [[latest_total_stock_value_at_cost_excl_vat]]: all stock, moving or not
-      - [[latest_share_of_variants_out_of_stock]]: variants with nothing left
+      - [Stock value](/catalog/metrics/ecommerce_inventory/latest_total_stock_value_at_cost_excl_vat): all stock, moving or not
+      - [Variants out of stock](/catalog/metrics/ecommerce_inventory/latest_share_of_variants_out_of_stock): variants with nothing left
       **When it moves:** Check the product's last sale or delivery in any warehouse.
-      - [[latest_total_stock_value_at_cost_excl_vat]]: either way, dead stock can fall while new orders raise total stock
+      - [Stock value](/catalog/metrics/ecommerce_inventory/latest_total_stock_value_at_cost_excl_vat): either way, dead stock can fall while new orders raise total stock
       **Short name:** Dead stock value
       **Also called:** dead stock value, dead inventory value
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -366,11 +366,11 @@ Dataset ecommerce_inventory {
       - This is not a share of demand. Best and slow sellers weigh the same.
       - It shows one day only. Shortages that ended earlier in the period do not show.
       **Use instead:**
-      - [[number_of_variant_days_out_of_stock]]: how long variants were missing across the period
-      - [[latest_total_dead_stock_value_at_cost_excl_vat]]: stock that is there but does not move
-      - [[sell_through_rate]]: the share of available units that sold
+      - [Days out of stock](/catalog/metrics/ecommerce_inventory/number_of_variant_days_out_of_stock): how long variants were missing across the period
+      - [Dead stock value](/catalog/metrics/ecommerce_inventory/latest_total_dead_stock_value_at_cost_excl_vat): stock that is there but does not move
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): the share of available units that sold
       **When it moves:** Check how old the stock counts are.
-      - [[total_estimated_lost_net_sales_excl_vat]]: either way, it can fall after a long stretch of lost sales
+      - [Estimated lost sales](/catalog/metrics/ecommerce_inventory/total_estimated_lost_net_sales_excl_vat): either way, it can fall after a long stretch of lost sales
       **Short name:** Variants out of stock
       **Also called:** out of stock rate, stockout rate, OOS rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -402,9 +402,9 @@ Dataset ecommerce_inventory {
       **Watch out:**
       - Longer periods and wider ranges read higher. Compare selections of the same size.
       **Use instead:**
-      - [[latest_share_of_variants_out_of_stock]]: what is missing on the last day
+      - [Variants out of stock](/catalog/metrics/ecommerce_inventory/latest_share_of_variants_out_of_stock): what is missing on the last day
       **When it moves:** Check which variants had long runs without stock.
-      - [[total_estimated_lost_net_sales_excl_vat]]: same way, more days without stock lose more sales where there was demand
+      - [Estimated lost sales](/catalog/metrics/ecommerce_inventory/total_estimated_lost_net_sales_excl_vat): same way, more days without stock lose more sales where there was demand
       **Short name:** Days out of stock
       **Also called:** out of stock days, stockout days
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.sku, warehouse_id
@@ -438,8 +438,8 @@ Dataset ecommerce_inventory {
       - Demand is frozen when the shortage starts. A long shortage keeps the same daily figure.
       - Zero does not prove nothing was lost. There may be no sales history to go on.
       **Use instead:**
-      - [[number_of_variant_days_out_of_stock]]: how long variants were missing
-      - [[total_net_sales_excl_vat]]: what was actually sold
+      - [Days out of stock](/catalog/metrics/ecommerce_inventory/number_of_variant_days_out_of_stock): how long variants were missing
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): what was actually sold
       **When it moves:** Check how long the shortages lasted, then sales and prices before each one.
       **Short name:** Estimated lost sales
       **Also called:** lost sales, lost revenue from stockouts, out of stock cost
@@ -474,9 +474,9 @@ Dataset ecommerce_inventory {
       - Recent periods are not final. Refunds and costs move while the 60-day return window is open.
       - Split it by product fields only. A warehouse split repeats the whole gross profit.
       **Use instead:**
-      - [[inventory_turnover_ratio]]: cost of goods sold, not profit, against the same stock
+      - [Inventory turnover ratio](/catalog/metrics/ecommerce_inventory/inventory_turnover_ratio): cost of goods sold, not profit, against the same stock
       **When it moves:** Check gross profit and average stock value, then the product mix.
-      - [[inventory_turnover_ratio]]: either way, stock can turn faster at a lower margin
+      - [Inventory turnover ratio](/catalog/metrics/ecommerce_inventory/inventory_turnover_ratio): either way, stock can turn faster at a lower margin
       **Short name:** Profit return on stock
       **Also called:** GMROI
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku
@@ -516,8 +516,8 @@ Dataset ecommerce_inventory {
       - Recent periods are not final. Kept units move while the 60-day return window is open.
       - Split it by product fields only. A warehouse split repeats the whole cost.
       **Use instead:**
-      - [[gross_margin_return_on_inventory]]: what the same stock earns
-      - [[sell_through_rate]]: units sold against the units available
+      - [Profit return on stock](/catalog/metrics/ecommerce_inventory/gross_margin_return_on_inventory): what the same stock earns
+      - [Sell through rate](/catalog/metrics/ecommerce_inventory/sell_through_rate): units sold against the units available
       **When it moves:** Check the cost of goods sold and the average stock value.
       **Also called:** stock turn, inventory turns, stock turnover
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, dim_products_base__variants.product_category, dim_products_base__variants.brand, dim_products_base__variants.sku

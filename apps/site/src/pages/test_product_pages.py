@@ -262,7 +262,8 @@ def test_read_items_quote_the_project_and_the_code() -> None:
                 "@tag('importance:critical')",
                 "**Definition:** What customers paid for items, after sale prices,"
                 " discounts and refunds.",
-                "- [[total_order_value_incl_vat]]: what customers paid at"
+                "- [Checkout total](/catalog/metrics/ecommerce_sales/"
+                "total_order_value_incl_vat): what customers paid at"
                 " checkout, with shipping and VAT",
             ],
             SAMPLE / "terms/templates/ecommerce/attribution.md": [

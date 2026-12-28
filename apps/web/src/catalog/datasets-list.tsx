@@ -1,3 +1,4 @@
+import { cutOutsideLinks } from "@metrics-book/charts";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { treeQuery } from "../api/catalog";
@@ -11,10 +12,11 @@ import { shortText, treeLabels } from "./short-text";
 const HEAD = ["Dataset", "Models", "Metrics", "What it covers"] as const;
 
 /** A description's first sentence: the list says what a dataset covers, its page says the rest. */
-export function firstSentence(text: string) {
-  const match = /^.*?[.!?](?=\s|$)/su.exec(text.trim());
-  return match?.[0] ?? text.trim();
-}
+export const firstSentence = (text: string) =>
+  cutOutsideLinks(
+    text.trim(),
+    (plain) => /^.*?[.!?](?=\s|$)/su.exec(plain)?.[0] ?? plain,
+  );
 
 /** Every dataset the viewer may describe, with how many models and metrics it holds. */
 export default function DatasetList() {

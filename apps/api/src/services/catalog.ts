@@ -1,3 +1,4 @@
+import { metricLinkWords } from "@metrics-book/charts";
 import type { TableSchema } from "@metrics-book/charts/page-queries";
 import { modelProjectPath, modelSourceUrl } from "../access/project-source.js";
 import { randomUUID } from "node:crypto";
@@ -40,6 +41,7 @@ import {
   uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
+import { readableDescriptions } from "./value-names.js";
 import { appsReading, openApps, servedApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import {
@@ -99,6 +101,7 @@ import {
   type CatalogVisibility,
 } from "./visibility.js";
 import type { ReportVisibility } from "./reports.js";
+import { cutToSummary } from "./metric-links.js";
 import {
   definitionTexts,
   distinctionOf,
@@ -706,7 +709,7 @@ const anchorOf = (
     kind: row.kind,
     id: row.id,
     name: row.name,
-    // A preview people and agents read as words: each [[key]] is its name.
+    // A preview people and agents read as words: a link is its words, a [[key]] its name.
     // short redacts the stored text itself: never hand it redacted text.
     summary: short(summaryOf(row, attrs), row.id, "anchor"),
     aliases: attrs.aliases.map((alias) => text(alias, row.id)),
@@ -722,9 +725,12 @@ const detailsOf = (
 ): { details?: string } => {
   const attrs = nodeAttrs.parse(row.attrs);
   if (isOneDatasetsDimension(row, attrs)) return {};
-  // The summary as stored, before its anchor named its references.
-  const summary = (text(summaryOf(row, attrs), row.id) ?? "").slice(0, 240);
-  const whole = (text(row.description, row.id) ?? "").trim();
+  // The summary as stored, before its anchor named its references. Where the
+  // anchor cut it, both read their links to metrics as words, as the anchor did.
+  const stored = text(summaryOf(row, attrs), row.id) ?? "";
+  const summary = cutToSummary(stored);
+  const described = (text(row.description, row.id) ?? "").trim();
+  const whole = summary === stored ? described : metricLinkWords(described);
   const details = whole.startsWith(summary)
     ? whole.slice(summary.length).trim()
     : whole;
@@ -743,7 +749,7 @@ const termTexts = (
   const summary = text(attrs.summary, row.id);
   if (!isOneDatasetsDimension(row, attrs))
     return { summary, definition: text(row.description, row.id) };
-  const short = summary?.slice(0, 240) ?? null;
+  const short = summary === null ? null : cutToSummary(summary);
   return { summary: short, definition: short };
 };
 
@@ -1598,9 +1604,13 @@ function catalogService(
           // The descriptions come from git, so they go only where the reader
           // may read every value already: a dataset without row rules.
           const describedValues = (field: string, dataset: string) => {
-            const held = deps.pages?.value_names?.find(
-              (each) => each.field === field && each.datasets.includes(dataset),
-            )?.descriptions;
+            const held = readableDescriptions(
+              deps.pages?.value_names?.find(
+                (each) =>
+                  each.field === field && each.datasets.includes(dataset),
+              )?.descriptions,
+              new Set(allowed[0]),
+            );
             return held !== undefined &&
               deps.catalog.rowRules?.(dataset).length === 0
               ? { value_descriptions: held }

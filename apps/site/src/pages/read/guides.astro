@@ -27,6 +27,12 @@ const title = "Guides to how the business works | Metrics Book";
 const description =
   "Explain how the business makes money in plain words, with live numbers in the text: the sum behind the business, where each euro goes, why a number moved and what to read with care.";
 
+// An address may break after a slash, so the samples fit a phone.
+const netSales = "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat".replaceAll(
+  "/",
+  "/<wbr />",
+);
+
 const guide = `page: How the shop makes money
 kind: <b>guide</b>
 audience: everyone
@@ -40,7 +46,8 @@ sections:
         to one sum.
         ...
         The contribution margin rate
-        times [[total_net_sales_excl_vat]]
+        times
+        [net sales](${netSales})
         gives the profit.
   - <b>equation</b>:
       metric: total_expected_contribution_profit_excl_vat`;
@@ -75,7 +82,7 @@ const care = `- title: Read recent weeks with care
         metrics' own definitions.
 
         > - **Recent weeks read high.**
-        >   [[total_net_sales_excl_vat]]
+        >   [Net sales](${netSales})
         >   is not final until refunds
         >   arrive, so wait before you
         >   judge the latest weeks.
@@ -92,7 +99,7 @@ const faq = [
   },
   {
     q: "What does a link in the text open?",
-    a: "<code>[[total_net_sales_excl_vat]]</code> opens that metric's catalog entry, and a term in double brackets opens its glossary entry.",
+    a: "A link is written as in any Markdown text. One to a metric, such as <code>[net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat)</code>, opens its catalog entry, and one to a term opens its glossary entry.",
   },
   {
     q: "Where do readers find guides?",

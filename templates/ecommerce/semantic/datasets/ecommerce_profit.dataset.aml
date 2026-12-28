@@ -56,10 +56,10 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Missing costs make it read low. An item never counted in stock adds nothing.
       **Use instead:**
-      - [[total_gross_profit_excl_vat]]: sales left after goods cost
-      - [[total_order_costs_excl_vat]]: shipping out, packaging and payment fees
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): sales left after goods cost
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): shipping out, packaging and payment fees
       **When it moves:** Check product category first, then whether costs are missing.
-      - [[total_gross_profit_excl_vat]]: opposite way, more goods cost leaves less profit from the same sales
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): opposite way, more goods cost leaves less profit from the same sales
       **Short name:** Cost of goods sold
       **Also called:** COGS, cost of sales, product cost
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
@@ -90,9 +90,9 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Recent weeks read high. A refund counts on the day of the order, so it can still arrive.
       **Use instead:**
-      - [[total_net_sales_excl_vat]]: net sales for sales reporting
-      - [[total_gross_profit_excl_vat]]: what is left after goods cost
-      - [[gross_margin_rate]]: the share of these sales left after goods cost
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): net sales for sales reporting
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): what is left after goods cost
+      - [Gross margin rate](/catalog/metrics/ecommerce_profit/gross_margin_rate): the share of these sales left after goods cost
       **When it moves:** Check product category, sales channel and refunds first.
       **Short name:** Net sales on order lines
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
@@ -116,7 +116,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** Net sales left after the cost of the goods, known as CM1.
       **Question:** How much did the goods earn?
-      **Formula:** [[total_net_sales_on_order_lines_excl_vat]] less [[total_cost_of_goods_sold_excl_vat]].
+      **Formula:** [Net sales on order lines](/catalog/metrics/ecommerce_profit/total_net_sales_on_order_lines_excl_vat) less [Cost of goods sold](/catalog/metrics/ecommerce_profit/total_cost_of_goods_sold_excl_vat).
       - A missing total counts as 0.
       - It counts on the day the order was placed.
       **Decision:** Finance uses it by product category to see what the range earns before delivery and marketing.
@@ -125,11 +125,11 @@ Dataset ecommerce_profit {
       - Missing costs overstate profit. Goods with no recorded cost count as free.
       - Do not add up return rows. Split by return reason, status or resolution, each row repeats the total.
       **Use instead:**
-      - [[gross_margin_rate]]: the same profit as a share of sales
-      - [[total_expected_contribution_before_marketing_excl_vat]]: what is left after delivery and returns too
-      - [[share_of_net_sales_with_cost_recorded]]: how much of the sales has a known cost
+      - [Gross margin rate](/catalog/metrics/ecommerce_profit/gross_margin_rate): the same profit as a share of sales
+      - [Contribution pre-marketing](/catalog/metrics/ecommerce_profit/total_expected_contribution_before_marketing_excl_vat): what is left after delivery and returns too
+      - [Sales with cost recorded](/catalog/metrics/ecommerce_profit/share_of_net_sales_with_cost_recorded): how much of the sales has a known cost
       **When it moves:** Check how much of the sales has a cost recorded first.
-      - [[gross_margin_rate]]: same way, more profit lifts the margin when sales hold
+      - [Gross margin rate](/catalog/metrics/ecommerce_profit/gross_margin_rate): same way, more profit lifts the margin when sales hold
       **Short name:** Gross profit
       **Also called:** CM1, contribution margin 1, product margin
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
@@ -153,15 +153,15 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** The share of net sales left after the cost of the goods.
       **Question:** How much of each euro sold do we keep after buying the goods?
-      **Formula:** [[total_gross_profit_excl_vat]] divided by [[total_net_sales_on_order_lines_excl_vat]].
+      **Formula:** [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat) divided by [Net sales on order lines](/catalog/metrics/ecommerce_profit/total_net_sales_on_order_lines_excl_vat).
       **Decision:** Finance compares product categories and sales channels on what they keep after goods cost.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
       **Watch out:**
       - Missing costs raise the rate. Goods with no recorded cost count as free.
       **Use instead:**
-      - [[total_gross_profit_excl_vat]]: the profit in euros
-      - [[expected_contribution_margin_rate]]: the share left after all selling costs and marketing
-      **When it moves:** Check product mix and missing costs first, then [[markdown_rate]] for the effect of sale prices.
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): the profit in euros
+      - [Contribution margin](/catalog/metrics/ecommerce_profit/expected_contribution_margin_rate): the share left after all selling costs and marketing
+      **When it moves:** Check product mix and missing costs first, then [Markdown rate](/catalog/metrics/ecommerce_sales/markdown_rate) for the effect of sale prices.
       **Also called:** gross margin, gross margin percentage, GM%
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
     '''
@@ -191,10 +191,10 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Product rows add up to too much. Each product on an order shows the whole shipping fee.
       **Use instead:**
-      - [[total_order_costs_excl_vat]]: what sending orders and taking payment cost
-      - [[total_net_sales_excl_vat]]: item sales, without shipping
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): what sending orders and taking payment cost
+      - [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat): item sales, without shipping
       **When it moves:** Check shipping country and sales channel first.
-      - [[total_order_costs_excl_vat]]: either way, both grow with orders but not at the same rate
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): either way, both grow with orders but not at the same rate
       **Short name:** Shipping revenue
       **Also called:** shipping income, delivery fees collected
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
@@ -226,11 +226,11 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Product rows add up to too much. Each product on an order shows the order's whole costs.
       **Use instead:**
-      - [[average_order_costs_per_order_excl_vat]]: the cost of one order
-      - [[total_cost_of_goods_sold_excl_vat]]: what the goods cost
-      - [[total_return_costs_excl_vat]]: what handling returns cost
+      - [Order costs per order](/catalog/metrics/ecommerce_profit/average_order_costs_per_order_excl_vat): the cost of one order
+      - [Cost of goods sold](/catalog/metrics/ecommerce_profit/total_cost_of_goods_sold_excl_vat): what the goods cost
+      - [Return costs](/catalog/metrics/ecommerce_profit/total_return_costs_excl_vat): what handling returns cost
       **When it moves:** Check order cost type first, then shipping country.
-      - [[average_order_costs_per_order_excl_vat]]: same way, more cost on the same orders raises the average
+      - [Order costs per order](/catalog/metrics/ecommerce_profit/average_order_costs_per_order_excl_vat): same way, more cost on the same orders raises the average
       **Short name:** Order costs
       **Also called:** fulfilment costs, cost to serve
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, order_cost_type, sales_channel, shipping_country_code
@@ -254,11 +254,11 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What it costs on average to ship, pack and take payment for one order.
       **Question:** Is each order getting dearer to send?
-      **Formula:** [[total_order_costs_excl_vat]] divided by the number of orders.
+      **Formula:** [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat) divided by the number of orders.
       **Decision:** Finance checks whether shipping, packaging or payment fees grow per order.
       **Left out:** goods cost, return costs, cancelled orders, test orders, VAT
       **Use instead:**
-      - [[total_order_costs_excl_vat]]: the costs of all orders together
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): the costs of all orders together
       **When it moves:** Check shipping country and sales channel first, then which cost type changed.
       **Short name:** Order costs per order
       **Also called:** cost per order, fulfilment cost per order, cost to serve per order
@@ -291,8 +291,8 @@ Dataset ecommerce_profit {
       **Watch out:**
       - The two sides differ on VAT. Fees are without it and checkout value includes it, as providers quote rates.
       **Use instead:**
-      - [[average_order_costs_per_order_excl_vat]]: all order costs for one order
-      - [[total_order_costs_excl_vat]]: fees, shipping and packaging in euros
+      - [Order costs per order](/catalog/metrics/ecommerce_profit/average_order_costs_per_order_excl_vat): all order costs for one order
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): fees, shipping and packaging in euros
       **When it moves:** Check shipping country and sales channel first.
       **Also called:** payment fee percentage, transaction fee rate, payment processing rate
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
@@ -326,10 +326,10 @@ Dataset ecommerce_profit {
       - Rejected returns count too. Their recorded costs are included.
       - Product rows add up to too much. Return costs repeat under every product of the order.
       **Use instead:**
-      - [[total_refunds_excl_vat]]: the money paid back to customers
-      - [[total_order_costs_excl_vat]]: what sending orders out cost
+      - [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat): the money paid back to customers
+      - [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat): what sending orders out cost
       **When it moves:** Check return reason first, to tell more returns from dearer ones.
-      - [[return_rate_items]]: either way, cost also depends on sales volume and cost per return
+      - [Return rate](/catalog/metrics/ecommerce_returns/return_rate_items): either way, cost also depends on sales volume and cost per return
       **Short name:** Return costs
       **Also called:** returns handling cost, reverse logistics cost
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, return_status
@@ -361,10 +361,10 @@ Dataset ecommerce_profit {
       **Decision:** Finance checks it by category and country before counting on recent sales being kept.
       **Left out:** money already refunded, shipping, VAT, gift cards, cancelled orders, test orders
       **Use instead:**
-      - [[total_refunds_excl_vat]]: money already paid back
-      - [[total_expected_return_losses_excl_vat]]: the profit those returns would cost
+      - [Refunds](/catalog/metrics/ecommerce_sales/total_refunds_excl_vat): money already paid back
+      - [Expected return losses](/catalog/metrics/ecommerce_profit/total_expected_return_losses_excl_vat): the profit those returns would cost
       **When it moves:** Check product category and shipping country first.
-      - [[expected_return_rate_value]]: either way, the amount also grows with recent sales while the rate does not
+      - [Expected return rate value](/catalog/metrics/ecommerce_returns/expected_return_rate_value): either way, the amount also grows with recent sales while the rate does not
       **Short name:** Expected returns
       **Also called:** returns provision, returns reserve
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, shipping_country_code
@@ -396,9 +396,9 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Some lines drop out. An open order line with no unit cost or past return rate is not in the sum.
       **Use instead:**
-      - [[total_expected_returns_excl_vat]]: the sales expected back, before goods cost
+      - [Expected returns](/catalog/metrics/ecommerce_profit/total_expected_returns_excl_vat): the sales expected back, before goods cost
       **When it moves:** Check which return windows are open and the product category first.
-      - [[total_expected_contribution_before_marketing_excl_vat]]: opposite way, more expected loss leaves less contribution
+      - [Contribution pre-marketing](/catalog/metrics/ecommerce_profit/total_expected_contribution_before_marketing_excl_vat): opposite way, more expected loss leaves less contribution
       **Short name:** Expected return losses
       **Also called:** expected return margin loss, returns provision on margin
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category
@@ -422,7 +422,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What sales leave to pay for marketing and the rest of the business, known as CM2.
       **Question:** What do sales earn before we pay for marketing?
-      **Formula:** [[total_gross_profit_excl_vat]] plus [[total_shipping_revenue_excl_vat]], less [[total_order_costs_excl_vat]], [[total_return_costs_excl_vat]] and [[total_expected_return_losses_excl_vat]].
+      **Formula:** [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat) plus [Shipping revenue](/catalog/metrics/ecommerce_profit/total_shipping_revenue_excl_vat), less [Order costs](/catalog/metrics/ecommerce_profit/total_order_costs_excl_vat), [Return costs](/catalog/metrics/ecommerce_profit/total_return_costs_excl_vat) and [Expected return losses](/catalog/metrics/ecommerce_profit/total_expected_return_losses_excl_vat).
       - A missing total counts as 0.
       - It counts on the day the order was placed.
       **Decision:** Finance judges whether products and delivery earn enough to carry marketing spend.
@@ -432,8 +432,8 @@ Dataset ecommerce_profit {
       - Missing goods costs raise it. Those goods count as free.
       - Do not split it by cost or return fields. Each row repeats the total, and product rows add up to too much.
       **Use instead:**
-      - [[total_gross_profit_excl_vat]]: sales less goods cost only
-      - [[total_expected_contribution_profit_excl_vat]]: what is left after marketing too
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): sales less goods cost only
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): what is left after marketing too
       **When it moves:** Check order and return costs first, then gross profit.
       **Short name:** Contribution pre-marketing
       **Also called:** contribution before marketing, CM2, contribution margin 2
@@ -459,7 +459,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What sales leave after goods, delivery, returns and marketing, known as CM3.
       **Question:** Does selling earn money?
-      **Formula:** [[total_expected_contribution_before_marketing_excl_vat]] less all marketing spend.
+      **Formula:** [Contribution pre-marketing](/catalog/metrics/ecommerce_profit/total_expected_contribution_before_marketing_excl_vat) less all marketing spend.
       - A missing total counts as 0.
       - Orders count on the day placed, marketing on the day spent.
       **Decision:** Finance holds it against plan as the main answer to whether selling earns money.
@@ -469,10 +469,10 @@ Dataset ecommerce_profit {
       - It is not net profit. Rent and salaries are still to be paid.
       - Recent months still move. Open returns are estimates.
       **Use instead:**
-      - [[total_gross_profit_excl_vat]]: sales less goods cost only
-      - [[total_expected_contribution_before_marketing_excl_vat]]: what is left before marketing
+      - [Gross profit](/catalog/metrics/ecommerce_profit/total_gross_profit_excl_vat): sales less goods cost only
+      - [Contribution pre-marketing](/catalog/metrics/ecommerce_profit/total_expected_contribution_before_marketing_excl_vat): what is left before marketing
       **When it moves:** Check gross profit first, then order, return and marketing costs.
-      - [[expected_contribution_margin_rate]]: same way, more profit lifts the rate when sales hold
+      - [Contribution margin](/catalog/metrics/ecommerce_profit/expected_contribution_margin_rate): same way, more profit lifts the rate when sales hold
       **Short name:** Contribution profit
       **Also called:** contribution profit, contribution margin 3, CM3, profit after marketing
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -496,15 +496,15 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** The share of net sales left after all selling costs and marketing.
       **Question:** How much of each euro sold do we keep in the end?
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by net sales.
+      **Formula:** [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat) divided by net sales.
       **Decision:** Finance compares the share kept from month to month.
       **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
       **Watch out:**
       - Split it by date only. A channel or product row takes all marketing spend.
       - Recent months still move. Open returns are estimates.
       **Use instead:**
-      - [[total_expected_contribution_profit_excl_vat]]: the profit in euros
-      - [[gross_margin_rate]]: the share left after goods cost only
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): the profit in euros
+      - [Gross margin rate](/catalog/metrics/ecommerce_profit/gross_margin_rate): the share left after goods cost only
       **When it moves:** Check gross margin first, then order, return and marketing costs.
       **Short name:** Contribution margin
       **Also called:** contribution margin, contribution margin percentage, CM3%
@@ -529,16 +529,16 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** What one order leaves on average after all selling costs and marketing.
       **Question:** Does each order pay for itself?
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by the number of orders.
+      **Formula:** [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat) divided by the number of orders.
       - All marketing spend of the period is spread over its orders.
       **Decision:** Finance sees whether growth in orders is profitable.
       **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
       **Watch out:**
       - Split it by date only. A channel or product row takes all marketing spend.
       **Use instead:**
-      - [[total_expected_contribution_profit_excl_vat]]: the profit of all orders together
-      - [[average_order_value_excl_vat]]: what customers spend on one order
-      **When it moves:** Check order costs and order value first, then [[total_marketing_spend_excl_vat]].
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): the profit of all orders together
+      - [Average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat): what customers spend on one order
+      **When it moves:** Check order costs and order value first, then [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat).
       **Short name:** Contribution per order
       **Also called:** contribution profit per order, CM3 per order, profit per order
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -572,11 +572,11 @@ Dataset ecommerce_profit {
       - Split it by date only. A channel or product row takes all marketing spend.
       - Recent figures still move. Open returns are estimates.
       **Use instead:**
-      - [[first_order_contribution_to_acquisition_cost_ratio]]: how many times first orders cover the spend
-      - [[total_expected_contribution_profit_excl_vat]]: profit from all orders
-      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: what a new customer earns in a year
-      **When it moves:** Check [[number_of_new_customers]] and [[total_marketing_spend_excl_vat]] first.
-      - [[first_order_contribution_to_acquisition_cost_ratio]]: same way, more contribution raises the cover when spend holds
+      - [First order vs cost to win](/catalog/metrics/ecommerce_profit/first_order_contribution_to_acquisition_cost_ratio): how many times first orders cover the spend
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): profit from all orders
+      - [1-year gross profit](/catalog/metrics/ecommerce_customers/average_365_day_gross_profit_per_new_customer_excl_vat): what a new customer earns in a year
+      **When it moves:** Check [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers) and [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat) first.
+      - [First order vs cost to win](/catalog/metrics/ecommerce_profit/first_order_contribution_to_acquisition_cost_ratio): same way, more contribution raises the cover when spend holds
       **Short name:** First-order contribution
       **Also called:** first order profit, first order contribution, day-one profit, new customer first order profit
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -610,11 +610,11 @@ Dataset ecommerce_profit {
       - First orders carry all marketing. Spend aimed at returning customers is counted against them.
       - Split it by date only. Other splits do not share out the spend.
       **Use instead:**
-      - [[total_first_order_contribution_profit_excl_vat]]: the amount left in euros
-      - [[acquisition_cost_payback_period_in_months]]: how long it takes to earn the cost back
-      - [[customer_lifetime_value_to_acquisition_cost_ratio]]: a year of gross profit against the cost
+      - [First-order contribution](/catalog/metrics/ecommerce_profit/total_first_order_contribution_profit_excl_vat): the amount left in euros
+      - [Payback in months](/catalog/metrics/ecommerce_marketing/acquisition_cost_payback_period_in_months): how long it takes to earn the cost back
+      - [Lifetime value to cost](/catalog/metrics/ecommerce_marketing/customer_lifetime_value_to_acquisition_cost_ratio): a year of gross profit against the cost
       **When it moves:** Check whether spend or first-order earnings changed.
-      - [[acquisition_cost_payback_period_in_months]]: either way, payback also follows what customers buy later
+      - [Payback in months](/catalog/metrics/ecommerce_marketing/acquisition_cost_payback_period_in_months): either way, payback also follows what customers buy later
       **Short name:** First order vs cost to win
       **Also called:** first order payback ratio, first order CM2 to CAC, first order contribution to CAC
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -644,8 +644,8 @@ Dataset ecommerce_profit {
       **Watch out:**
       - Below 100% margins can read too high. The missing share of sales is not the size of the error.
       **Use instead:**
-      - [[gross_margin_rate]]: profit as a share of sales
-      - [[total_cost_of_goods_sold_excl_vat]]: the cost of goods customers kept
+      - [Gross margin rate](/catalog/metrics/ecommerce_profit/gross_margin_rate): profit as a share of sales
+      - [Cost of goods sold](/catalog/metrics/ecommerce_profit/total_cost_of_goods_sold_excl_vat): the cost of goods customers kept
       **When it moves:** Check product category first to find items with no cost, then sales channel.
       **Short name:** Sales with cost recorded
       **Also called:** cost coverage, cost data coverage
@@ -680,10 +680,10 @@ Dataset ecommerce_profit {
       - Single days say little. Even spreading misses weekdays and seasons.
       - Split it by date or plan series only. Fields from other tables repeat the whole plan.
       **Use instead:**
-      - [[total_expected_contribution_profit_excl_vat]]: the profit actually earned
-      - [[plan_variance_of_total_expected_contribution_profit_excl_vat]]: how far profit is from plan
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): the profit actually earned
+      - [Contribution vs plan](/catalog/metrics/ecommerce_profit/plan_variance_of_total_expected_contribution_profit_excl_vat): how far profit is from plan
       **When it moves:** Check the dates and plan series first. Trading does not change the plan.
-      - [[plan_variance_of_total_expected_contribution_profit_excl_vat]]: either way, the plan sets both the target and the scale of the gap
+      - [Contribution vs plan](/catalog/metrics/ecommerce_profit/plan_variance_of_total_expected_contribution_profit_excl_vat): either way, the plan sets both the target and the scale of the gap
       **Short name:** Planned contribution
       **Also called:** profit plan, profit budget
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series
@@ -707,7 +707,7 @@ Dataset ecommerce_profit {
     description: '''
       **Definition:** How far contribution profit is ahead of or behind plan, as a share of the plan.
       **Question:** Is profit on plan?
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] less [[plan_total_expected_contribution_profit_excl_vat]], divided by the size of the plan, ignoring its sign.
+      **Formula:** [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat) less [Planned contribution](/catalog/metrics/ecommerce_profit/plan_total_expected_contribution_profit_excl_vat), divided by the size of the plan, ignoring its sign.
       - Actual profit covers all chosen days, the plan only the days that have one.
       - It is blank when the plan is 0 or the period starts after the last order.
       **Decision:** Finance decides whether to look into what drives a profit gap.
@@ -717,8 +717,8 @@ Dataset ecommerce_profit {
       - Days before the plan starts read high. Their profit counts with no plan against it.
       - Split it by date only. Channel and product rows repeat the whole plan.
       **Use instead:**
-      - [[total_expected_contribution_profit_excl_vat]]: the profit in euros
-      - [[plan_total_expected_contribution_profit_excl_vat]]: the target in euros
+      - [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat): the profit in euros
+      - [Planned contribution](/catalog/metrics/ecommerce_profit/plan_total_expected_contribution_profit_excl_vat): the target in euros
       **When it moves:** Check gross profit first, then order, return and marketing costs, date by date.
       **Short name:** Contribution vs plan
       **Also called:** contribution profit plan variance

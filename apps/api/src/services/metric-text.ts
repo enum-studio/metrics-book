@@ -1,10 +1,22 @@
-import { namedReferences } from "@metrics-book/charts";
+import {
+  cutOutsideLinks,
+  METRIC_LINK,
+  METRIC_PAGES,
+  metricLinkWords,
+  namedReferences,
+} from "@metrics-book/charts";
 import {
   catalogGraph,
   visibilityKey,
   type CatalogGraph,
 } from "./catalog-graph.js";
 import type { Queryable } from "./freshness.js";
+import {
+  definesReference,
+  linkedParts,
+  otherSpelling,
+  SHORT_LIMIT,
+} from "./metric-links.js";
 import type { CatalogVisibility } from "./visibility.js";
 
 export function firstSentence(text: string | null): string {
@@ -31,6 +43,8 @@ const TOKENS =
   /\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?(?:[a-z_]|\\_)(?:\w|\\_)*(?:\.(?:[a-z_]|\\_)(?:\w|\\_)*)*/gi;
 const AQL_TOKENS =
   /'(?:\\[\s\S]|[^'\\])*'?|"(?:\\[\s\S]|[^"\\])*"?|\/\/[^\n]*|\{\{|\}\}|\[\[[^\[\]\n]*\]\]|(?<![\w])(?:template:[\w@.-]+\/)?(?:\/?(?:metric|dataset|model|dimension|dbt_model|dbt_column|raw_table|raw_column):)?[a-z_]\w*(?:\.[a-z_]\w*)*/gi;
+/** A `[[key]]` a cut left open at the very end of a text. */
+const CUT_KEY = /\[\[([\w.:/@-]+)\]?$/u;
 const AQL_WORDS = new Set([
   "true",
   "false",
@@ -208,12 +222,10 @@ function namesFor(graph: CatalogGraph, allowed: CatalogVisibility) {
  */
 export type ShortCut = "sentence" | "anchor" | "whole";
 
-/** The most a summary or an anchor holds, as their schemas allow. */
-const SHORT_LIMIT = 240;
-
 /**
  * Prose for one reader as plain short text: redacted once, on the text as
- * stored, then cut, then each `[[key]]` read as the metric's name. Never pass
+ * stored, then each link to a metric read as its words, then cut, then each
+ * `[[key]]` read as the metric's name. Never pass
  * it text that is already redacted: redacting "another metric" again can tell
  * whether a hidden metric of that name exists. A name longer than its key can
  * pass the limit, so the named text is cut again at a whole word.
@@ -229,10 +241,10 @@ export async function shortTextFor(db: Queryable, allowed: CatalogVisibility) {
     const shown = redact(text, id) ?? "";
     const kept =
       cut === "sentence"
-        ? firstSentence(shown)
+        ? cutOutsideLinks(shown, firstSentence)
         : cut === "anchor"
-          ? shown.slice(0, SHORT_LIMIT)
-          : shown;
+          ? metricLinkWords(shown).slice(0, SHORT_LIMIT)
+          : metricLinkWords(shown);
     const named = namedReferences(kept, (key) => names(key, id));
     return cut === "whole" || named.length <= SHORT_LIMIT
       ? named
@@ -263,7 +275,14 @@ export async function aliasLookup(db: Queryable, allowed: CatalogVisibility) {
   });
 }
 
-function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
+/** The redaction of METRIC_TEXT_PARTS' answers, without a database. */
+export function redactionOf({
+  metrics,
+  fields,
+  models,
+  all,
+  edges,
+}: MetricTextParts) {
   const scopes = new Map<string, Scope>();
   const context = (scope: string) => {
     let value = scopes.get(scope);
@@ -281,8 +300,11 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
     return value;
   };
   const visibleIds = new Set<string>();
+  // An address has one spelling, letter case included.
+  const linkable = new Set<string>();
   for (const metric of metrics) {
     visibleIds.add(metric.id.toLowerCase());
+    linkable.add(metric.id);
     context(scopeOf(metric.id)).keys.add(metric.name.toLowerCase());
   }
   for (const model of models)
@@ -377,8 +399,8 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
           : `${scope === "project" ? "" : `${scope}/`}metric:${canonical}`,
       );
     };
-    return (
-      text?.replace(
+    const named = (part: string) =>
+      part.replace(
         mode === "aql" ? AQL_TOKENS : TOKENS,
         (reference: string, offset: number, input: string) => {
           if (reference === "{{" || reference === "}}") {
@@ -466,24 +488,61 @@ function redactionOf({ metrics, fields, models, all, edges }: MetricTextParts) {
           const [after = ""] = /(?<![_\\])[_\\]+$/u.exec(reference) ?? [];
           return `${before}another metric${after}`;
         },
-      ) ?? null
-    );
+      );
+    if (text === null) return null;
+    if (mode === "aql") return named(text);
+    // A key a cut left open names nothing yet, so it goes where it could still
+    // become a hidden metric's.
+    const ending = (part: string) => {
+      const cut = CUT_KEY.exec(part);
+      const start = cut?.[1]?.replace(/^.*[/:.]/u, "").toLowerCase();
+      return cut === null ||
+        start === undefined ||
+        ![...current.hidden].some((key) => key.startsWith(start))
+        ? named(part)
+        : `${named(part.slice(0, cut.index))}another metric`;
+    };
+    const parts = linkedParts(text);
+    return parts
+      .map((part, index) => {
+        if (part.kind === "withheld") {
+          interpolation = false;
+          return "another metric";
+        }
+        if (part.kind === "text")
+          return index === parts.length - 1
+            ? ending(part.text)
+            : named(part.text);
+        const { words, dataset, metric } = part.link;
+        // Its words can still name a metric other than the one it opens.
+        return linkable.has(
+          `${scope === "project" ? "" : `${scope}/`}metric:${dataset}.${metric}`,
+        )
+          ? `[${named(words)}](${METRIC_PAGES}${dataset}/${metric})`
+          : "another metric";
+      })
+      .join("");
   };
   return redact;
 }
 
+const ONE = String.raw`(?:\[\[[^\]\n]+\]\]|${METRIC_LINK})`;
 /** A line about one linked metric: any mark, the link, then a colon. */
-const ABOUT_ONE =
-  /^(?:\d+[.)]\s|(?!\[\[)[^\p{L}\p{N}])*\[\[[^\]\n]+\]\][^\p{L}\p{N}\s:]*:/u;
-/** Plain words, which carry the line before them on: no mark, number or blank. */
-const CARRIED_ON = /^\s*(?!\d+[.)]\s)(?:[\p{L}\p{N}]|\[\[)/u;
+const ABOUT_ONE = new RegExp(
+  String.raw`^(?:\d+[.)]\s|(?!\[\[|${METRIC_LINK})[^\p{L}\p{N}])*${ONE}[^\p{L}\p{N}\s:]*:`,
+  "u",
+);
+/** Plain words or a link, which carry the line before them on: no mark, number or blank. */
+const CARRIED_ON = /^\s*(?!\d+[.)]\s)[\p{L}\p{N}[]/u;
 const ABOUT_OTHERS = new Set(["use instead", "when it moves"]);
 
 /**
  * A section about other metrics, for one reader. What is said of a hidden
  * metric would tell that it exists, and no layout says safely where that ends.
  * So a section that names one keeps only its lines about one linked metric,
- * `- [[key]]: ...`, that stand alone and name nothing hidden themselves.
+ * `- [words](/catalog/metrics/...): ...` or `- [[key]]: ...`, that stand alone
+ * and name nothing hidden themselves. One with a metric's address in any other
+ * spelling is left out whole: its words can stand on any line.
  */
 function sectionAboutOthers(
   redact: Awaited<ReturnType<typeof metricText>>,
@@ -492,6 +551,7 @@ function sectionAboutOthers(
 ): string {
   // redact only ever replaces what this reader may not see.
   if (redact(text, id) === text) return text;
+  if (otherSpelling(text)) return "";
   return text
     .split(/\r\n|\r|\n/u)
     .filter((line, at, lines) => {
@@ -553,6 +613,14 @@ export function definitionTexts(
   definition_hidden?: true;
   documentation: Record<string, string>;
 } {
+  // A name one section gives a metric's address can link words of any other.
+  if ([formula ?? "", ...Object.values(documentation)].some(definesReference))
+    return {
+      formula: null,
+      aql: null,
+      definition_hidden: true,
+      documentation: {},
+    };
   // redact only ever replaces what this reader may not see.
   const hidden =
     redact(formula, id) !== formula ||
@@ -592,13 +660,16 @@ export function describedMetricTexts(
   description: string | null,
   aql: string | null,
 ): { description: string | null; aql: string | null } {
+  if (description !== null && definesReference(description))
+    return { description: redact(description, id), aql: null };
   // [label, body] pairs follow the text before the first label.
   const parts = (description ?? "").split(SECTION_LABEL);
   const formulas = [];
   for (let i = 1; i < parts.length; i += 2)
     if (isFormula(parts[i] ?? "")) formulas.push(parts[i + 1] ?? "");
-  // A token never spans a line, so the joined sections change only where one does.
-  const shown = definitionTexts(redact, id, formulas.join("\n"), aql);
+  // No token or link spans a blank line, so the joined sections change only
+  // where one does.
+  const shown = definitionTexts(redact, id, formulas.join("\n\n"), aql);
   let kept = redact(parts[0] ?? "", id) ?? "";
   for (let i = 1; i < parts.length; i += 2) {
     const label = parts[i] ?? "";

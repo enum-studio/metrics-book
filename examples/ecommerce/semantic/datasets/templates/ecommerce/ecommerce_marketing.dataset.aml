@@ -65,12 +65,12 @@ Dataset ecommerce_marketing {
       **Watch out:**
       - More is neither good nor bad. Judge it by the sales and profit it brings.
       **Use instead:**
-      - [[plan_total_marketing_spend_excl_vat]]: the budget, not what was spent
-      - [[marketing_efficiency_ratio]]: net sales for each euro spent
-      - [[customer_acquisition_cost_excl_vat]]: spend for each new customer
-      - [[return_on_ad_spend]]: the return on paid ads alone
+      - [Planned marketing spend](/catalog/metrics/ecommerce_marketing/plan_total_marketing_spend_excl_vat): the budget, not what was spent
+      - [All sales per euro](/catalog/metrics/ecommerce_marketing/marketing_efficiency_ratio): net sales for each euro spent
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): spend for each new customer
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): the return on paid ads alone
       **When it moves:** Check which platform and campaign changed.
-      - [[marketing_efficiency_ratio]]: opposite way, more spend lowers it if sales stay the same
+      - [All sales per euro](/catalog/metrics/ecommerce_marketing/marketing_efficiency_ratio): opposite way, more spend lowers it if sales stay the same
       **Short name:** Marketing spend
       **Also called:** ad spend, marketing costs
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
@@ -94,7 +94,7 @@ Dataset ecommerce_marketing {
     description: '''
       **Definition:** The whole shop's net sales for each euro spent on marketing.
       **Question:** Is marketing as a whole paying its way?
-      **Formula:** All net sales after refunds divided by [[total_marketing_spend_excl_vat]] on the same days.
+      **Formula:** All net sales after refunds divided by [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat) on the same days.
       - Sales count on the day the order was placed.
       **Decision:** Marketing judges total spend before comparing single campaigns.
       **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
@@ -103,10 +103,10 @@ Dataset ecommerce_marketing {
       - Read it by date only. Campaign rows repeat the sales and order rows repeat the spend.
       - Some tools show it upside down. Triple Whale's MER is spend over revenue.
       **Use instead:**
-      - [[return_on_ad_spend]]: paid campaigns against their own sales
-      - [[acquisition_marketing_efficiency_ratio]]: only the sales from first orders
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): paid campaigns against their own sales
+      - [New customer sales per euro](/catalog/metrics/ecommerce_marketing/acquisition_marketing_efficiency_ratio): only the sales from first orders
       **When it moves:** Check total spend and net sales on the same dates.
-      - [[acquisition_marketing_efficiency_ratio]]: either way, first orders and repeat orders can change at different rates
+      - [New customer sales per euro](/catalog/metrics/ecommerce_marketing/acquisition_marketing_efficiency_ratio): either way, first orders and repeat orders can change at different rates
       **Short name:** All sales per euro
       **Also called:** MER, blended ROAS
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -130,7 +130,7 @@ Dataset ecommerce_marketing {
     description: '''
       **Definition:** Net sales from new customers' first orders for each euro spent on marketing.
       **Question:** How much new business does marketing bring for its cost?
-      **Formula:** Net sales after refunds on first orders, divided by [[total_marketing_spend_excl_vat]] on the same days.
+      **Formula:** Net sales after refunds on first orders, divided by [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat) on the same days.
       - Sales count on the day the order was placed.
       **Decision:** Marketing reviews what it spends to win new customers.
       **Left out:** shipping, VAT, gift cards, unidentified buyers, cancelled orders, test orders
@@ -138,10 +138,10 @@ Dataset ecommerce_marketing {
       - Unknown buyers make it read low. A change in how buyers are recognised can move it.
       - Read it by date only. Campaign rows repeat the sales and order rows repeat the spend.
       **Use instead:**
-      - [[marketing_efficiency_ratio]]: all sales, repeat orders included
-      - [[customer_acquisition_cost_excl_vat]]: spend for each new customer
+      - [All sales per euro](/catalog/metrics/ecommerce_marketing/marketing_efficiency_ratio): all sales, repeat orders included
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): spend for each new customer
       **When it moves:** Check the number of first orders and their sales, then the spend.
-      - [[customer_acquisition_cost_excl_vat]]: opposite way, cheaper new customers raise it if first orders are the same size
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): opposite way, cheaper new customers raise it if first orders are the same size
       **Short name:** New customer sales per euro
       **Also called:** aMER, new customer MER
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -165,7 +165,7 @@ Dataset ecommerce_marketing {
     description: '''
       **Definition:** What one new customer costs in marketing.
       **Question:** What do we pay to win a new customer?
-      **Formula:** [[total_marketing_spend_excl_vat]] divided by the new customers on the same days.
+      **Formula:** [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat) divided by the new customers on the same days.
       - A new customer is an identified buyer's first order, on the day it was placed.
       - It is blank without new customers.
       **Decision:** Marketing compares it with what a customer earns before changing the spend to win them.
@@ -175,11 +175,11 @@ Dataset ecommerce_marketing {
       - Unknown buyers push it up. Check how many orders have a known customer.
       - Read it by date only. Campaign rows repeat customers and order rows repeat spend.
       **Use instead:**
-      - [[total_marketing_spend_excl_vat]]: the spend itself
-      - [[customer_lifetime_value_to_acquisition_cost_ratio]]: what customers earn back against this cost
-      - [[average_cost_per_click_excl_vat]]: the price of a click, not a customer
-      **When it moves:** Check spend and new customers, then [[share_of_orders_with_identified_customer]].
-      - [[number_of_new_customers]]: opposite way, more new customers for the same spend cost less each
+      - [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat): the spend itself
+      - [Lifetime value to cost](/catalog/metrics/ecommerce_marketing/customer_lifetime_value_to_acquisition_cost_ratio): what customers earn back against this cost
+      - [Cost per click](/catalog/metrics/ecommerce_marketing/average_cost_per_click_excl_vat): the price of a click, not a customer
+      **When it moves:** Check spend and new customers, then [Orders with a known customer](/catalog/metrics/ecommerce_customers/share_of_orders_with_identified_customer).
+      - [New customers](/catalog/metrics/ecommerce_customers/number_of_new_customers): opposite way, more new customers for the same spend cost less each
       **Short name:** Cost per new customer
       **Also called:** CAC, nCAC, cost per acquisition, cost per new customer
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
@@ -212,12 +212,12 @@ Dataset ecommerce_marketing {
       - It can read high. Missing product costs raise profit, and open returns can lower it later.
       - Split it by first-order month only. Other fields repeat the totals.
       **Use instead:**
-      - [[acquisition_cost_payback_period_in_months]]: how soon the cost comes back
-      - [[customer_acquisition_cost_excl_vat]]: the cost alone
-      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: the first-year profit in euros
-      - [[return_on_ad_spend]]: daily sales from paid ads
+      - [Payback in months](/catalog/metrics/ecommerce_marketing/acquisition_cost_payback_period_in_months): how soon the cost comes back
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): the cost alone
+      - [1-year gross profit](/catalog/metrics/ecommerce_customers/average_365_day_gross_profit_per_new_customer_excl_vat): the first-year profit in euros
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): daily sales from paid ads
       **When it moves:** Check which months newly reached 365 days.
-      - [[acquisition_cost_payback_period_in_months]]: either way, a higher first-year return need not arrive sooner
+      - [Payback in months](/catalog/metrics/ecommerce_marketing/acquisition_cost_payback_period_in_months): either way, a higher first-year return need not arrive sooner
       **Short name:** Lifetime value to cost
       **Also called:** LTV to CAC, LTV:CAC, CLV to CAC
       **Read it by:** fct_ecommerce_high_level__acquisition_cohorts.cohort_month_start_date
@@ -256,8 +256,8 @@ Dataset ecommerce_marketing {
       - Recent months read short. Only their fastest results are in yet.
       - Split it by first-order month only. Other fields repeat the totals.
       **Use instead:**
-      - [[customer_lifetime_value_to_acquisition_cost_ratio]]: how many times the first year covers the cost
-      - [[customer_acquisition_cost_excl_vat]]: the cost in euros
+      - [Lifetime value to cost](/catalog/metrics/ecommerce_marketing/customer_lifetime_value_to_acquisition_cost_ratio): how many times the first year covers the cost
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): the cost in euros
       **When it moves:** Check which months are included, then their spend and gross profit.
       **Short name:** Payback in months
       **Also called:** CAC payback, payback period, months to recover CAC
@@ -296,12 +296,12 @@ Dataset ecommerce_marketing {
       - Earlier ads get no credit. Only the last click counts.
       - Some orders are missing. An order counts only if its campaign has spend that day.
       **Use instead:**
-      - [[profit_on_ad_spend]]: what is left after goods, order costs and returns
-      - [[platform_return_on_ad_spend]]: what the platforms claim
-      - [[marketing_efficiency_ratio]]: all sales against all marketing
+      - [Profit on ad spend](/catalog/metrics/ecommerce_marketing/profit_on_ad_spend): what is left after goods, order costs and returns
+      - [Platform return on ad spend](/catalog/metrics/ecommerce_marketing/platform_return_on_ad_spend): what the platforms claim
+      - [All sales per euro](/catalog/metrics/ecommerce_marketing/marketing_efficiency_ratio): all sales against all marketing
       **When it moves:** Check campaign spend and the sales the ads brought.
-      - [[profit_on_ad_spend]]: either way, costs and returns can cancel out higher sales
-      - [[platform_return_on_ad_spend]]: either way, platforms can change their claims on their own
+      - [Profit on ad spend](/catalog/metrics/ecommerce_marketing/profit_on_ad_spend): either way, costs and returns can cancel out higher sales
+      - [Platform return on ad spend](/catalog/metrics/ecommerce_marketing/platform_return_on_ad_spend): either way, platforms can change their claims on their own
       **Also called:** ROAS, last-click ROAS
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
     '''
@@ -334,8 +334,8 @@ Dataset ecommerce_marketing {
       - Missing product costs make it read high.
       - Recent periods are partly estimates. Returns can still come.
       **Use instead:**
-      - [[return_on_ad_spend]]: sales before goods and order costs
-      - [[total_expected_contribution_before_marketing_excl_vat]]: the whole shop, with shipping revenue and return costs
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): sales before goods and order costs
+      - [Contribution pre-marketing](/catalog/metrics/ecommerce_profit/total_expected_contribution_before_marketing_excl_vat): the whole shop, with shipping revenue and return costs
       **When it moves:** Check the sales the ads brought, then goods costs, order costs and returns.
       **Also called:** POAS
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
@@ -368,10 +368,10 @@ Dataset ecommerce_marketing {
       - Platforms can claim the same purchase. Together they can claim more than the shop sold.
       - Each platform uses its own attribution windows.
       **Use instead:**
-      - [[return_on_ad_spend]]: the shop's own last-click sales
-      - [[marketing_efficiency_ratio]]: sales against spend with no attribution
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): the shop's own last-click sales
+      - [All sales per euro](/catalog/metrics/ecommerce_marketing/marketing_efficiency_ratio): sales against spend with no attribution
       **When it moves:** Check the revenue each platform and campaign reports.
-      - [[platform_over_attribution_ratio]]: either way, claimed revenue and claimed purchases can change differently
+      - [Platform over-claim](/catalog/metrics/ecommerce_marketing/platform_over_attribution_ratio): either way, claimed revenue and claimed purchases can change differently
       **Also called:** platform ROAS, reported ROAS, in-platform ROAS
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
     '''
@@ -404,8 +404,8 @@ Dataset ecommerce_marketing {
       - Not every gap is false. Views and switches between devices can be real.
       - Read the trend more than the level.
       **Use instead:**
-      - [[platform_return_on_ad_spend]]: claimed revenue for each euro spent
-      - [[return_on_ad_spend]]: traced sales for each euro spent
+      - [Platform return on ad spend](/catalog/metrics/ecommerce_marketing/platform_return_on_ad_spend): claimed revenue for each euro spent
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): traced sales for each euro spent
       **When it moves:** Check claimed purchases and traced orders separately.
       **Short name:** Platform over-claim
       **Also called:** over-attribution, platform claim ratio, attribution inflation
@@ -437,11 +437,11 @@ Dataset ecommerce_marketing {
       **Watch out:**
       - Cheap clicks are not always good ones. They may bring no purchases or profit.
       **Use instead:**
-      - [[cost_per_thousand_impressions_excl_vat]]: the price of ad views
-      - [[return_on_ad_spend]]: the sales the spend brings
-      - [[customer_acquisition_cost_excl_vat]]: the price of a new customer
+      - [Cost per thousand ad views](/catalog/metrics/ecommerce_marketing/cost_per_thousand_impressions_excl_vat): the price of ad views
+      - [Return on ad spend](/catalog/metrics/ecommerce_marketing/return_on_ad_spend): the sales the spend brings
+      - [Cost per new customer](/catalog/metrics/ecommerce_marketing/customer_acquisition_cost_excl_vat): the price of a new customer
       **When it moves:** Check spend and clicks.
-      - [[click_through_rate]]: opposite way, more clicks from the same views make each cheaper
+      - [Click through rate](/catalog/metrics/ecommerce_marketing/click_through_rate): opposite way, more clicks from the same views make each cheaper
       **Short name:** Cost per click
       **Also called:** CPC, cost per click
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
@@ -472,8 +472,8 @@ Dataset ecommerce_marketing {
       **Watch out:**
       - A click is not a purchase. Nor is it the same count as a visit to the site.
       **Use instead:**
-      - [[average_cost_per_click_excl_vat]]: what a click costs
-      - [[conversion_rate]]: the share of visits with a purchase
+      - [Cost per click](/catalog/metrics/ecommerce_marketing/average_cost_per_click_excl_vat): what a click costs
+      - [Conversion rate](/catalog/metrics/ecommerce_site/conversion_rate): the share of visits with a purchase
       **When it moves:** Check clicks and views by campaign.
       **Also called:** CTR
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
@@ -504,9 +504,9 @@ Dataset ecommerce_marketing {
       **Watch out:**
       - Cheap views are not always good ones. They can bring fewer clicks or purchases.
       **Use instead:**
-      - [[average_cost_per_click_excl_vat]]: the price of a click
-      **When it moves:** Check spend and views, then [[click_through_rate]].
-      - [[average_cost_per_click_excl_vat]]: same way, dearer views raise the click price if as many click
+      - [Cost per click](/catalog/metrics/ecommerce_marketing/average_cost_per_click_excl_vat): the price of a click
+      **When it moves:** Check spend and views, then [Click through rate](/catalog/metrics/ecommerce_marketing/click_through_rate).
+      - [Cost per click](/catalog/metrics/ecommerce_marketing/average_cost_per_click_excl_vat): same way, dearer views raise the click price if as many click
       **Short name:** Cost per thousand ad views
       **Also called:** CPM, cost per mille
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, fct_marketing_base__ad_spend.platform, fct_marketing_base__ad_spend.campaign_name
@@ -540,8 +540,8 @@ Dataset ecommerce_marketing {
       - Split channels with the shared Channel field. A filter on the orders' channel does not cut the plan.
       - Some budget can show as No budget at this level. It was not set by channel.
       **Use instead:**
-      - [[total_marketing_spend_excl_vat]]: what was actually spent
-      - [[plan_variance_of_total_marketing_spend_excl_vat]]: how far spend is from this budget
+      - [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat): what was actually spent
+      - [Spend against plan](/catalog/metrics/ecommerce_marketing/plan_variance_of_total_marketing_spend_excl_vat): how far spend is from this budget
       **When it moves:** Check the dates chosen, then whether the budget was changed.
       **Short name:** Planned marketing spend
       **Also called:** marketing budget, spend plan, ad budget
@@ -566,7 +566,7 @@ Dataset ecommerce_marketing {
     description: '''
       **Definition:** How far marketing spend is above or below budget, as a share of the budget.
       **Question:** Are we spending what we planned?
-      **Formula:** [[total_marketing_spend_excl_vat]] less [[plan_total_marketing_spend_excl_vat]], divided by the plan.
+      **Formula:** [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat) less [Planned marketing spend](/catalog/metrics/ecommerce_marketing/plan_total_marketing_spend_excl_vat), divided by the plan.
       - Above zero means over budget.
       - It is blank when the plan is zero or the whole period is after the last order day.
       **Decision:** Marketing decides whether to change spend, after checking the sales and profit it brought.
@@ -576,10 +576,10 @@ Dataset ecommerce_marketing {
       - Days before the plan starts read high. Their spend counts but has no budget.
       - Split it by date or channel only. Other fields repeat the whole plan.
       **Use instead:**
-      - [[total_marketing_spend_excl_vat]]: the spend in euros
-      - [[plan_total_marketing_spend_excl_vat]]: the budget in euros
+      - [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat): the spend in euros
+      - [Planned marketing spend](/catalog/metrics/ecommerce_marketing/plan_total_marketing_spend_excl_vat): the budget in euros
       **When it moves:** Check that the plan covers the dates shown.
-      - [[total_marketing_spend_excl_vat]]: same way, more spend raises it while the plan holds
+      - [Marketing spend](/catalog/metrics/ecommerce_marketing/total_marketing_spend_excl_vat): same way, more spend raises it while the plan holds
       **Short name:** Spend against plan
       **Also called:** marketing spend plan variance
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, channel

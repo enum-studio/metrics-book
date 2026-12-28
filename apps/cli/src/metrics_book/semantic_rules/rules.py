@@ -4,7 +4,7 @@
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from difflib import get_close_matches
 from pathlib import Path
@@ -19,7 +19,15 @@ from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.output import codes
 from metrics_book.semantic_roots import terms_folder_of
 from metrics_book.semantic_rules.aml import AmlBlock, AmlField, metric_references
-from metrics_book.semantic_rules.links import METRIC_LINK
+from metrics_book.semantic_rules.links import (
+    BRACKET_LINK,
+    METRIC_LINK,
+    METRIC_PREFIX,
+    addressed_metrics,
+    holds_metric_address,
+    metric_link,
+    open_bracket,
+)
 from metrics_book.semantic_rules.number_format import FormatProblem, parse_format
 from metrics_book.templates.library import MANIFEST, load_template
 from metrics_book.templates.lock import read_lock
@@ -50,14 +58,18 @@ OPTIONAL_LINES = (
 SHORT_NAME_MAX = 30
 READING_SECTIONS = ("Decision", "Watch out", "When it moves")
 # One line of Use instead: another metric and when to read that one.
-INSTEAD_LINE = re.compile(r"(?:- )?\[\[([^]\n]+)\]\]: (\S.*)")
+INSTEAD_LINE = re.compile(rf"(?:- )?{METRIC_LINK.pattern}: (?P<reason>\S.*)")
 # One line of When it moves that names a metric. Any other line is prose.
 MOVES_LINE = re.compile(
-    r"(?:- )?\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)"
+    rf"(?:- )?{METRIC_LINK.pattern}: "
+    r"(?P<way>same way|opposite way|either way), (?P<reason>\S.*)"
 )
 MOVES_MEANT = re.compile(
-    r"\s*(?:[-*+] )?\[\[[^]\n]+\]\](?::|.*\b(?:same|opposite|either) way\b)"
+    rf"\s*(?:[-*+] )?{METRIC_LINK.pattern}"
+    r"(?::|.*\b(?:same|opposite|either) way\b)"
 )
+# A link to a metric as a suggestion writes it when no one metric is meant.
+LINK_FORM = f"[words]({METRIC_PREFIX}<dataset>/<metric>)"
 IMPORTANCE = ("critical", "high", "medium", "low")
 ENCODED_BRACKET = re.compile(
     r"\\[\[\]]|%5[bd]|&(#0*9[13]|#x0*5[bd]|lbrack|rbrack|lsqb|rsqb);", re.I
@@ -161,7 +173,44 @@ def check_aml(
             and exceptions.waives(rule_id, f"{item.owner}.{item.name}")
         )
     ]
-    keys = {metric.name for metric in metrics}
+    addresses = metric_addresses(root, blocks, conventions)
+    for item in items:
+        text = item.description or ""
+        # An encoded [[key]] of a metric is refused below, by a code of its own.
+        encoded = item.kind == "metric" and bracket_link_spelling(text) is not None
+        for fault in addresses.problems(text, brackets=not encoded):
+            found.append(
+                Problem(
+                    item.path,
+                    item.start_line,
+                    f"{item.kind} {item.name}: {fault.rule}; use {fault.suggestion}",
+                    codes.SEMANTIC_METRIC_LINK_SPELLING
+                    if fault.spelling
+                    else "unknown_metric_link",
+                    "description",
+                    fault.value,
+                    fault.rule,
+                    fault.suggestion,
+                )
+            )
+        if words := open_bracket(text):
+            rule = (
+                "A bracket closes, or opens a range such as [start, end): the catalog "
+                "leaves out what follows an open one, and a metric's Formula with it"
+            )
+            found.append(
+                Problem(
+                    item.path,
+                    item.start_line,
+                    f"{item.kind} {item.name}: no bracket closes {words!r}",
+                    codes.SEMANTIC_BRACKET_OPEN,
+                    "description",
+                    words,
+                    rule,
+                    "Close the bracket or leave it out",
+                    severity="warning",
+                )
+            )
     for block in blocks:
         for tag in block.tags:
             if block.kind == "dataset" and tag.startswith("domain:") and "." in tag:
@@ -184,43 +233,51 @@ def check_aml(
                 )
     for metric in metrics:
         text = metric.description or ""
-        if spelling := metric_link_spelling(text):
+        if spelling := bracket_link_spelling(text):
             value = next(
                 (
                     m[0]
-                    for m in re.finditer(METRIC_LINK.pattern + r"|<[^>\n]+>|\S+", text)
-                    if metric_link_spelling(m[0])
+                    for m in re.finditer(BRACKET_LINK.pattern + r"|<[^>\n]+>|\S+", text)
+                    if bracket_link_spelling(m[0])
                 ),
                 text,
             )
-            links = [("encoded_metric_link", value, spelling)]
-        else:
-            links = [
-                (
-                    "metric_link_in_alias",
-                    m[0],
-                    'Use plain names without links in "Also called ..."',
-                )
-                for sentence in re.findall(r"Also called ([^.]+)\.", text)
-                for m in METRIC_LINK.finditer(sentence)
-            ]
-        for code, value, sentence in links:
-            decoded = _token_metric_links(value) or set(METRIC_LINK.findall(value))
-            suggestion = f"[[{sorted(decoded)[0]}]]" if decoded else "[[key]]"
-            if code == "encoded_metric_link":
-                suggestion += " or drop the encoded bracket from the URL"
+            decoded = sorted(bracket_links(value) or set(BRACKET_LINK.findall(value)))
             found.append(
                 Problem(
                     metric.path,
                     metric.start_line,
-                    f"metric {metric.name}: {sentence}",
-                    code,
+                    f"metric {metric.name}: {spelling}",
+                    "encoded_metric_link",
                     "description",
                     value,
-                    "Metric links count only when written literally as [[key]]",
-                    suggestion,
+                    LINK_RULE,
+                    (addresses.link(decoded[0]) if decoded else LINK_FORM)
+                    + " or drop the encoded bracket from the URL",
                 )
             )
+        for sentence in re.findall(r"Also called ([^.]+)\.", text):
+            named = [
+                (link[0], link["words"]) for link in METRIC_LINK.finditer(sentence)
+            ]
+            named += [
+                (link[0], link[1].replace("_", " "))
+                for link in BRACKET_LINK.finditer(sentence)
+            ]
+            for value, words in named:
+                plain = 'Use plain names without links in "Also called ..."'
+                found.append(
+                    Problem(
+                        metric.path,
+                        metric.start_line,
+                        f"metric {metric.name}: {plain}",
+                        "metric_link_in_alias",
+                        "description",
+                        value,
+                        "Another name of a metric is plain text",
+                        words,
+                    )
+                )
         if metric.format is not None and isinstance(
             read := parse_format(metric.format), FormatProblem
         ):
@@ -251,23 +308,6 @@ def check_aml(
                     "duplicate_metric_key",
                     "name",
                     metric.name,
-                    rule,
-                    suggestion,
-                )
-            )
-        for key in sorted(metric_links(metric.description or "") - keys):
-            nearest = get_close_matches(key, sorted(keys), n=1, cutoff=0)
-            suggestion = f"[[{nearest[0]}]]" if nearest else "Declare a metric key"
-            rule = "Links must name a metric key in the project"
-            found.append(
-                Problem(
-                    metric.path,
-                    metric.start_line,
-                    f"metric {metric.name}: {rule}; unknown [[{key}]]; "
-                    f"use {suggestion}",
-                    "unknown_metric_link",
-                    "description",
-                    key,
                     rule,
                     suggestion,
                 )
@@ -392,15 +432,18 @@ def metric_sentences(
             "description",
             "the line **Use instead:** must name at least one look-alike "
             "with a link; "
-            f"use - [[{nearest.name}]]: say when to read that one",
+            f"use - {link_to(nearest, conventions.metric_labels)}: "
+            "say when to read that one",
             "semantic.look_alike_links",
         )
-    keys = {other.name for other in metrics}
-    missing = metric_references(metric.definition or "", keys) - set(
-        metric_links(sections.get("Formula", ""))
+    keys = {other.name: other for other in metrics}
+    missing = metric_references(metric.definition or "", set(keys)) - metric_links(
+        sections.get("Formula", "")
     )
     if missing:
-        links = " ".join(f"[[{key}]]" for key in sorted(missing))
+        links = " ".join(
+            link_to(keys[key], conventions.metric_labels) for key in sorted(missing)
+        )
         formula = sections.get("Formula", "").replace("\n", " ")
         yield (
             "description",
@@ -549,9 +592,7 @@ def metric_description_sentences(
         if token.type in suggestions
     ):
         yield "", suggestion, suggestion
-    for sentence in markdown_safety_sentences(
-        text, relative_prefixes=("/catalog/terms/",)
-    ):
+    for sentence in markdown_safety_sentences(text, relative_prefixes=CATALOG_PREFIXES):
         yield "", sentence, sentence
 
 
@@ -594,15 +635,49 @@ def markdown_tokens(text: str, parser: MarkdownIt = MARKDOWN) -> Iterator[Token]
         yield from token.children or ()
 
 
+CATALOG_PREFIXES = ("/catalog/terms/", METRIC_PREFIX)
+LINK_RULE = f"A text links a metric in one spelling, {LINK_FORM}"
+
+
+def metric_link_targets(text: str) -> list[str]:
+    """The `<dataset>/<metric>` of every link to a metric that Markdown reads."""
+    return [
+        href.removeprefix(METRIC_PREFIX)
+        for token in markdown_tokens(text)
+        if token.type == "link_open"
+        and (href := str(token.attrGet("href") or "")).startswith(METRIC_PREFIX)
+    ]
+
+
 def metric_link_spelling(text: str) -> str | None:
-    literal = set(METRIC_LINK.findall(text))
-    if (
-        not _token_metric_links(text) <= literal
-        or ENCODED_BRACKET.search(text)
-        or any("\\" in key for key in METRIC_LINK.findall(text))
+    """The api and the runner take a link to a metric the reader may not see out of
+    the text, words and address together, by this one spelling, so no other may
+    pass, and no address of a metric may stand outside a link."""
+    if not holds_metric_address(text):
+        return None
+    written = [f"{m['dataset']}/{m['metric']}" for m in METRIC_LINK.finditer(text)]
+    if sorted(written) != sorted(metric_link_targets(text)) or holds_metric_address(
+        METRIC_LINK.sub("\n", text)
     ):
         return (
-            "Write metric links literally as [[key]], without bracket escapes "
+            f"Write a link to a metric literally as {LINK_FORM}: some words without "
+            "a bracket or a line break, no title, no reference, no escape or percent "
+            "sign in the address, and not in code"
+        )
+    return None
+
+
+def bracket_link_spelling(text: str) -> str | None:
+    """Whether a text hides a `[[key]]`, the form before project format 7, from the
+    readers that still take it out of a text by its literal brackets."""
+    literal = set(BRACKET_LINK.findall(text))
+    if (
+        not bracket_links(text) <= literal
+        or ENCODED_BRACKET.search(text)
+        or any("\\" in key for key in literal)
+    ):
+        return (
+            "Write metric links literally, without bracket escapes "
             "or character references"
         )
     return None
@@ -634,24 +709,129 @@ def page_link_spelling(text: str) -> str | None:
 
 
 def metric_links(text: str) -> set[str]:
+    """The key of every metric a text links; none when one is spelled another way."""
     if metric_link_spelling(text):
         return set()
-    return _token_metric_links(text)
+    return {m["metric"] for m in METRIC_LINK.finditer(text)}
 
 
-def hint_links(text: str) -> set[str]:
-    """Every `[[key]]` a hint holds, as written or as Markdown reads it, in code
-    too. The api decides who may see a hint by these, so none may be missed."""
-    return _token_metric_links(text) | set(METRIC_LINK.findall(text))
+def linked_metrics(text: str) -> set[str]:
+    """Every metric a page's text links, as `<dataset>.<metric>` or as the key of a
+    `[[key]]`, in any spelling. The api decides who may see the text by these, so none
+    may be missed."""
+    return addressed_metrics(text) | bracket_links(text)
 
 
-def _token_metric_links(text: str) -> set[str]:
+def hint_metrics(text: str) -> set[str]:
+    """What linked_metrics reads, and each `[[key]]` in code too."""
+    return linked_metrics(text) | set(BRACKET_LINK.findall(text))
+
+
+def bracket_links(text: str) -> set[str]:
+    """The key of every `[[key]]` Markdown reads as text, so none in code."""
     return {
         key
         for token in markdown_tokens(text)
         if token.type == "text"
-        for key in METRIC_LINK.findall(token.content)
+        for key in BRACKET_LINK.findall(token.content)
     }
+
+
+def link_to(metric: AmlField, custom_labels: Sequence[str] = ()) -> str:
+    """The link to a metric, in the name the metric goes by: its short name, else
+    its label, else its key in words."""
+    words = metric_short_name(metric.description or "", custom_labels) or metric.label
+    return metric_link(words or "", metric.owner, metric.name)
+
+
+@dataclass(frozen=True)
+class LinkFault:
+    """A link to a metric that mb check refuses, and the link to write instead."""
+
+    value: str
+    rule: str
+    suggestion: str
+    spelling: bool = True
+
+
+class MetricAddresses:
+    """Where each metric of a project is, for the links its texts hold."""
+
+    def __init__(
+        self,
+        metrics: Iterable[AmlField],
+        terms: Collection[str] = (),
+        custom_labels: Sequence[str] = (),
+    ) -> None:
+        self.metrics = {f"{metric.owner}.{metric.name}": metric for metric in metrics}
+        self.terms = terms
+        self.custom_labels = custom_labels
+        self.by_key = {metric.name: metric for metric in self.metrics.values()}
+
+    def find(self, name: str) -> AmlField | None:
+        """The metric of a key or a `<dataset>.<key>`."""
+        return self.metrics.get(name) or self.by_key.get(name)
+
+    def link(self, name: str) -> str:
+        """The link to write for a name someone linked: the metric's, the term's, or
+        that of the metric whose name is nearest. What is no name is a list."""
+        if not re.fullmatch(r"[\w .:/@-]*[^\W\d][\w .:/@-]*", name):
+            return f"`[[{name}]]` in code marks, or a link in the form {LINK_FORM}"
+        key = "_".join(name.strip().lower().split())
+        metric = self.find(name) or self.find(key)
+        if metric is None and key in self.terms:
+            return f"[{key.replace('_', ' ')}](/catalog/terms/term:{key})"
+        metric = metric or self.by_key.get(key.rsplit(".", 1)[-1])
+        if metric is None:
+            names = sorted(self.metrics if "." in key else self.by_key)
+            nearest = get_close_matches(key, names, n=1, cutoff=0)
+            metric = self.find(nearest[0]) if nearest else None
+        if metric is None:
+            return "Declare a metric key"
+        return link_to(metric, self.custom_labels)
+
+    def problems(self, text: str, *, brackets: bool = True) -> Iterator[LinkFault]:
+        """Every link to a metric that is not in the one spelling or names no metric
+        at that address. A `[[key]]` in code is an example, and stays."""
+        for key in sorted(bracket_links(text)) if brackets else ():
+            yield LinkFault(f"[[{key}]]", LINK_RULE, self.link(key))
+        if spelling := metric_link_spelling(text):
+            value = next(
+                (
+                    m[0]
+                    for m in re.finditer(r"!?\[[^\n]*?\]\([^)\n]*\)|\S+", text)
+                    if metric_link_spelling(m[0])
+                ),
+                text,
+            )
+            meant = sorted(addressed_metrics(value))
+            yield LinkFault(
+                value, spelling, self.link(meant[0]) if meant else LINK_FORM
+            )
+            return
+        for match in METRIC_LINK.finditer(text):
+            name = f"{match['dataset']}.{match['metric']}"
+            if name in self.metrics:
+                continue
+            known = self.by_key.get(match["metric"])
+            yield LinkFault(
+                match[0],
+                "A link to a metric names a metric of the project and its own dataset",
+                metric_link(match["words"], known.owner, known.name)
+                if known
+                else self.link(name),
+                spelling=False,
+            )
+
+
+def metric_addresses(
+    root: Path, blocks: Iterable[AmlBlock], conventions: Conventions = DEFAULTS
+) -> MetricAddresses:
+    return MetricAddresses(
+        (f for block in blocks for f in block.fields if f.kind == "metric"),
+        {path.stem for path in terms_folder_of(root).rglob("*.md")},
+        conventions.metric_labels,
+    )
 
 
 def metric_sections(text: str) -> dict[str, str]:
@@ -663,7 +843,8 @@ def metric_aliases(text: str) -> list[str]:
     """The other names a metric's description gives it, as search and the catalog
     read them: its **Also called:** section, else the sentence an older Definition
     holds. A metric link is no name."""
-    sections = metric_sections(text)
+    # A link's words may hold a comma, so it goes before the names are split.
+    sections = metric_sections(BRACKET_LINK.sub("[]", METRIC_LINK.sub("[]", text)))
     names = (
         sections["Also called"].split(",")
         if "Also called" in sections
@@ -675,9 +856,7 @@ def metric_aliases(text: str) -> list[str]:
             for name in re.split(r",\s*|\s+or\s+", sentence)
         ]
     )
-    return [
-        name.strip() for name in names if name.strip() and not METRIC_LINK.search(name)
-    ]
+    return [name.strip() for name in names if name.strip() and "[]" not in name]
 
 
 def metric_short_name(text: str, custom_labels: Sequence[str] = ()) -> str | None:
@@ -721,12 +900,13 @@ def same_short_name(name: str) -> str:
 
 def dimension_aliases(text: str) -> list[str]:
     """The other names a dimension's description gives it on its **Aliases:** line.
-    What stands below the line is prose, and `None` is no name."""
-    line = ALIASES_LINE.search(text)
+    What stands below the line is prose, and neither `None` nor a link to a metric
+    is a name."""
+    line = ALIASES_LINE.search(METRIC_LINK.sub("[]", text))
     return [
         name.strip()
         for name in (line[1] if line else "").split(",")
-        if name.strip().lower() not in ("", "none")
+        if name.strip().lower() not in ("", "none") and "[]" not in name
     ]
 
 
@@ -1195,19 +1375,19 @@ def reading_problems(
             if not line.strip():
                 continue
             match = INSTEAD_LINE.fullmatch(line.strip())
-            if not match or match[1] in instead:
+            if not match or match["metric"] in instead:
                 yield problem(
                     codes.SEMANTIC_SECTION_COMPARISON,
                     "description.Use instead",
                     line,
                     "Each Use instead line names one other metric, once, and says "
                     "when to read that one",
-                    f"Keep one line for [[{match[1]}]]"
+                    f"Keep one line for {match['metric']}"
                     if match
-                    else "- [[metric_key]]: say in a few words what it shows",
+                    else f"- {LINK_FORM}: say in a few words what it shows",
                 )
                 continue
-            instead.add(match[1])
+            instead.add(match["metric"])
         linked: set[str] = set()
         after_metric = right_after = False
         for line in sections.get("When it moves", "").splitlines():
@@ -1228,7 +1408,7 @@ def reading_problems(
                         line,
                         "A When it moves line that starts with a metric needs a "
                         "direction and a reason",
-                        "- [[metric_key]]: same way, explain why",
+                        f"- {LINK_FORM}: same way, explain why",
                     )
                 elif carries_on:
                     yield problem(
@@ -1244,17 +1424,18 @@ def reading_problems(
                     after_metric = False
                 continue
             after_metric = right_after = True
-            pair = frozenset((metric.name, match[1]))
-            if match[1] in linked:
+            key = match["metric"]
+            pair = frozenset((metric.name, key))
+            if key in linked:
                 yield problem(
                     codes.SEMANTIC_MOVES_WITH_REPEATED,
                     "description.When it moves",
-                    match[1],
+                    key,
                     "A When it moves section names each metric once",
-                    f"Keep one line for [[{match[1]}]]",
+                    f"Keep one line for {key}",
                 )
                 continue
-            linked.add(match[1])
+            linked.add(key)
             if pair in pairs:
                 yield problem(
                     codes.SEMANTIC_MOVES_WITH_TWICE,

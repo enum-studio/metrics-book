@@ -1,3 +1,4 @@
+import { METRIC_LINK } from "@metrics-book/charts";
 import type { ReactNode } from "react";
 import { sentence } from "../../shell/text";
 import { words } from "../formula/formula";
@@ -48,6 +49,12 @@ export function sortedMoves(metric: SectionMetric) {
 const present = (text: string | null | undefined) =>
   text !== null && text !== undefined && text.trim() !== "";
 
+/** A line about one metric: its link, then a colon. A build made before project format 7 links it as `[[key]]`. */
+const ABOUT_ONE = new RegExp(
+  String.raw`^\s*(?:[-*+] )?(?:\[\[[^\]]+\]\]|${METRIC_LINK}):`,
+  "u",
+);
+
 /**
  * What is said to check first when the metric moves: the section without its
  * lines about one metric each, which are read as data (`moves_with`).
@@ -55,7 +62,7 @@ const present = (text: string | null | undefined) =>
 export function checkFirst(metric: SectionMetric) {
   const text = (sectionText(metric, "When it moves") ?? "")
     .split("\n")
-    .filter((line) => !/^\s*(?:[-*+] )?\[\[[^\]]+\]\]:/u.test(line))
+    .filter((line) => !ABOUT_ONE.test(line))
     .join("\n")
     .trim();
   return text === "" ? undefined : text;
@@ -78,7 +85,11 @@ export function pointsOf(text: string): string[] {
     .map((point) => point.trim())
     .filter((point) => point !== "")
     .map((point) =>
-      point.replace(/^([^*_`\n]{1,80}?[.!?])(?=\s|$)/u, "**$1**"),
+      point.replace(
+        /^([^*_`\n]{1,80}?[.!?])(?=\s|$)/u,
+        // A full stop inside a link's words ends no sentence.
+        (first) => (/\[[^\]]*$/u.test(first) ? first : `**${first}**`),
+      ),
     );
 }
 

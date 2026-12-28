@@ -17,6 +17,8 @@ from typing import Any
 
 import yaml
 
+from metrics_book.semantic_rules.links import holds_metric_address
+
 # The codes of a refused `jobs:` entry. The compiler runs for the core's own
 # sync_assets.py, never as an mb command, so they are not mb refusal codes.
 APP_GUIDES_JOB_INVALID = "app_guides.job_invalid"
@@ -159,8 +161,8 @@ def _refuse_what_a_guide_cannot_show(name: str, prose: str) -> None:
         raise AppGuideError(f"{name}: has an image, which a guide cannot show")
     if re.search(r"<[A-Za-z/!]", prose):
         raise AppGuideError(f"{name}: has raw HTML")
-    if "[[" in prose:
-        raise AppGuideError(f"{name}: has a [[...]] link; the core knows no metric")
+    if "[[" in prose or holds_metric_address(prose):
+        raise AppGuideError(f"{name}: links a metric; the core knows no metric")
 
 
 def _sections(name: str, body: str) -> list[dict[str, Any]]:

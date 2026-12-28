@@ -1,3 +1,4 @@
+import { metricOfAddress } from "@metrics-book/charts";
 import { queryOptions } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
 import { api, read } from "../../api/client";
@@ -90,9 +91,11 @@ export function labelOf(catalog: Tree) {
   };
 }
 
+/** The page a key, or the address of a metric's page, opens in this reader's catalog. */
 export function lookup(catalog: Tree) {
   const metrics = catalog.domains.flatMap(({ metrics }) => metrics);
   return (key: string) => {
+    const opened = metricOfAddress(key);
     const concept = catalog.terms.find(
       (term) => term.kind === "term" && (term.name === key || term.id === key),
     );
@@ -101,7 +104,11 @@ export function lookup(catalog: Tree) {
         to: "/catalog/terms/$name",
         params: { name: concept.id },
       } satisfies LinkOptions;
-    const metric = metrics.find((metric) => metric.name === key);
+    const metric = metrics.find((metric) =>
+      opened === undefined
+        ? metric.name === key
+        : metric.name === opened.metric && metric.dataset === opened.dataset,
+    );
     if (metric) {
       const link = {
         to: "/catalog/metrics/$dataset/$metric",

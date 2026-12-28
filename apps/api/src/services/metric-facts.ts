@@ -1,3 +1,4 @@
+import { metricLinks } from "@metrics-book/charts";
 import { withHeaderMetrics } from "./page-metric-names.js";
 import type { CatalogPage, PageCatalog } from "../access/page-catalog.js";
 import { pageResourceOf } from "../access/page-catalog.js";
@@ -102,11 +103,12 @@ function strings(value: unknown, found: string[] = []): string[] {
   return found;
 }
 
+/** A link to a metric as a build made before project format 7 holds it. */
 const LINK = /\[\[([^[\]\n]*)\]\]/gu;
 
 /** The metrics a page names, read once for any number of questions. */
 type PageNames = {
-  /** `dataset.metric`, from a block's reference, a column or a full link. */
+  /** `dataset.metric`, from a block's reference, a column or a link's address. */
   full: ReadonlySet<string>;
   /** A bare `[[key]]`, which means the metric of that name in a dataset the page reads. */
   bare: ReadonlySet<string>;
@@ -115,8 +117,8 @@ type PageNames = {
 type NamingPage = Pick<CatalogPage, "sections" | "hint">;
 
 /**
- * The metrics a page names: in a block's metric reference, or in a `[[link]]`
- * of its prose or a hint.
+ * The metrics a page names: in a block's metric reference, or in a link of
+ * its prose or a hint.
  */
 function namesOf(page: NamingPage): PageNames {
   const full = new Set<string>();
@@ -125,6 +127,8 @@ function namesOf(page: NamingPage): PageNames {
   const link = (text: string) => {
     for (const [, key = ""] of text.matchAll(LINK))
       (key.includes(".") ? full : bare).add(key);
+    for (const { dataset, metric } of metricLinks(text))
+      full.add(`${dataset}.${metric}`);
   };
   link(page.hint ?? "");
   for (const { blocks, hint } of page.sections) {
@@ -163,7 +167,7 @@ const namesAny = (names: PageNames, metrics: readonly MetricRef[]) =>
       (names.bare.has(metric) && names.datasets.has(dataset)),
   );
 
-/** Whether a page names the metric in a block's metric reference, or in a `[[link]]` of its prose or a hint. */
+/** Whether a page names the metric in a block's metric reference, or in a link of its prose or a hint. */
 export const pageNames = (
   page: NamingPage,
   dataset: string,

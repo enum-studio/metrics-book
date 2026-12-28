@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { linkOptions } from "@tanstack/react-router";
+import { metricOfAddress } from "@metrics-book/charts";
 import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import type { Tree } from "../../api/catalog";
@@ -30,7 +31,8 @@ export const metricQuery = (dataset: string, metric: string) =>
 type Named = Partial<Pick<Metric, "built_from" | "mentions">>;
 
 /**
- * What a key in a metric's text names, preferring its own dataset. The tree
+ * What a key, or the address of a metric's page, names in a metric's text, a
+ * key preferring its own dataset. The tree
  * lists what has a page. A metric AML hides has none, so only the answer that
  * names it says what it is called, to a reader who may see it: a label and no
  * link.
@@ -48,8 +50,13 @@ export function operands(tree: Tree, dataset: string, named?: Named) {
   return (
     key: string,
   ): (Operand & { short: string; target?: SheetMetric }) | undefined => {
-    const own = metrics.find(
-      (metric) => metric.dataset === dataset && metric.name === key,
+    const opened = metricOfAddress(key);
+    // A template's address names its dataset without the template's own path.
+    const own = metrics.find((metric) =>
+      opened === undefined
+        ? metric.dataset === dataset && metric.name === key
+        : metric.name === opened.metric &&
+          metric.dataset.replace(/^template:.*\//u, "") === opened.dataset,
     );
     const unlisted = (id?: string) =>
       anchors.find(

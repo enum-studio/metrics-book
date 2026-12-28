@@ -18,9 +18,10 @@ sections:
           metric: total_expected_contribution_profit_excl_vat
       - prose:
           text: |
-            Two products tie the sum to net sales. Orders times the [[average_order_value_excl_vat]]
+            Two products tie the sum to net sales. Orders times the
+            [average order value](/catalog/metrics/ecommerce_sales/average_order_value_excl_vat)
             give the sales before refunds. The contribution margin rate times
-            [[total_net_sales_excl_vat]] gives the profit.
+            [net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat) gives the profit.
 
             So profit grows when the shop sells more, when each order is worth more, or when
             more of each sale is kept.
@@ -41,7 +42,7 @@ sections:
       - prose:
           text: |
             Net sales are what customers paid, less discounts and refunds.
-            [[total_net_sales_before_refunds_excl_vat]] comes from two things
+            [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) comes from two things
             you can act on: how many orders arrive and how much each is worth.
       - equation:
           metric: total_net_sales_excl_vat
@@ -62,12 +63,12 @@ sections:
           text: |
             Three cautions from the metrics' own definitions.
 
-            > - **Recent weeks read high.** [[total_net_sales_excl_vat]] is not final until refunds arrive,
+            > - **Recent weeks read high.** [Net sales](/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat) is not final until refunds arrive,
             >   so wait before you judge the latest weeks.
-            > - **Open returns move recent months.** [[total_expected_contribution_profit_excl_vat]] counts returns
+            > - **Open returns move recent months.** [Contribution profit](/catalog/metrics/ecommerce_profit/total_expected_contribution_profit_excl_vat) counts returns
             >   that may still come. Read it by date alone: other rows take all marketing spend,
             >   and product rows repeat order costs.
-            > - **Orders are not all sales.** [[number_of_orders]] leaves out cancelled and test orders,
+            > - **Orders are not all sales.** [Orders](/catalog/metrics/ecommerce_sales/number_of_orders) leaves out cancelled and test orders,
             >   but an order of only gift cards still counts.
   - title: Read the metric names next
     blocks:

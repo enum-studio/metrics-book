@@ -38,12 +38,12 @@ metric average_order_value_excl_vat {
   description: '''
     **Definition:** What customers spend on items in one order, on average, before refunds.
     **Question:** Do customers spend more each time they order?
-    **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+    **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
     **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
     **Watch out:**
     - Refunds are not taken off. It does not fall when an order is sent back.
     **Use instead:**
-    - [[average_number_of_items_per_order]]: how many items customers buy at a time
+    - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
   '''
   definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
 }
@@ -239,6 +239,21 @@ or "or" and ending in a full stop. Relation lists say when their limit cuts them
 Stops being right when links need a namespace beyond globally unique project
 metric keys, or a concrete documentation need requires more Markdown.
 
+On 28 December 2026, project format 7, `[words](/catalog/metrics/<dataset>/<metric>)`
+replaced `[[metric_key]]`. Texts had two ways to link: terms, fields and pages used
+Markdown links, and metrics brackets of our own that no editor, Git host or
+assistant knows. One form for every target is one rule to learn and to check. The
+rest of this section stands, with these changes. The api and the runner take a link
+to a metric the reader may not see out of the text whole, words and address, and find
+it by one spelling, so `mb check` and the catalog build refuse every other
+(`metric_link_spelling`). They still read `[[metric_key]]`, for a catalog built
+before the upgrade. Search text shows the words of a link within the same dataset
+where it showed the metric's label. A link names its dataset, so a metric that moves
+to another dataset breaks the links to it, and `mb check` suggests the new address. A
+label rename leaves old words in the links, which the brackets did not. The design is
+`docs/specs/2026-12-28-markdown-metric-links.md`. It stops being right if old words
+mislead readers often; then let `mb fmt` bring them up to date.
+
 ## Terms
 
 - A term is tagged on one dimension: the mart the Terms table of
@@ -289,7 +304,7 @@ metric keys, or a concrete documentation need requires more Markdown.
 - **The template's own check** proves the metric tree's arithmetic edges and
   the golden queries on the dev build (`docs/design/ecommerce_template.md`).
 - **"Shares a word of its label"**, which requires `Use instead` to name
-  at least one of the other metrics with `[[metric_key]]`,
+  at least one of the other metrics with a link,
   compares a label's words in lowercase with a final `s` dropped, leaving out
   the naming words: total, number, of, average, median, percentile, share,
   rate, ratio, to, latest, opening, per, in, at, after, before, excl, incl,

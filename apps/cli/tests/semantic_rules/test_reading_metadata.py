@@ -10,6 +10,9 @@ from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnin
 
 from .semantic_rules_support import project_root
 
+ORDERS = "[Orders](/catalog/metrics/sales/number_of_orders)"
+RETURNS = "[Returns](/catalog/metrics/sales/number_of_returns)"
+MISSING = "[Missing](/catalog/metrics/sales/missing)"
 SHAPE = (
     "**Definition:** Orders placed.\n**Question:** To see demand.\n"
     "**Formula:** Count orders."
@@ -70,30 +73,45 @@ def test_reading_tags_appear_at_most_once(tmp_path: Path, tag: str) -> None:
         ("\n**Left out:**", "semantic.section_form"),
         ("\n**Also called:** Orders\n**Watch out:** A.", "semantic.section_form"),
         ("\n**Watch out:** A.\n**Watch out:** B.", "semantic.section_form"),
-        ("\n**Left out:** [[number_of_orders]]", "semantic.left_out_form"),
+        (
+            f"\n**Left out:** {ORDERS}",
+            "semantic.left_out_form",
+        ),
         ("\n**Left out:** shipping,\nVAT", "semantic.left_out_form"),
         ("\n**Also called:** Orders,, Purchases", "semantic.section_aliases"),
-        ("\n**Also called:** [[number_of_orders]]", "semantic.section_aliases"),
+        (
+            f"\n**Also called:** {ORDERS}",
+            "semantic.section_aliases",
+        ),
         ("\n**Short name:** ~~Sales~~", "semantic.section_short_name"),
         ("\n**Short name:** ~Sales~", "semantic.section_short_name"),
         ("\n**Short name:** _Sales_", "semantic.section_short_name"),
         ("\n**Short name:** `Sales`", "semantic.section_short_name"),
         ("\n**Short name:** Orders, Buys", "semantic.section_short_name"),
-        ("\n**Short name:** [[number_of_orders]]", "semantic.section_short_name"),
+        (
+            f"\n**Short name:** {ORDERS}",
+            "semantic.section_short_name",
+        ),
         (f"\n**Short name:** {'O' * 31}", "semantic.section_short_name"),
         # The api refuses a label with a character nobody sees.
         ("\n**Short name:** Or\u00adders", "semantic.section_short_name"),
         ("\n**Also called:** Buys\n**Short name:** Orders", "semantic.section_form"),
         ("\n**Use instead:** Something else.", "semantic.section_comparison"),
-        ("\n**Use instead:** [[missing]]", "semantic.section_comparison"),
-        ("\n**When it moves:** [[missing]]: upwards, a", "semantic.moves_with_form"),
+        (
+            f"\n**Use instead:** {MISSING}",
+            "semantic.section_comparison",
+        ),
+        (
+            f"\n**When it moves:** {MISSING}: upwards, a",
+            "semantic.moves_with_form",
+        ),
         # A second line would be cut off from the metric it is about.
         (
-            "\n**When it moves:**\n- [[missing]]: same way, more of them\n  are made",
+            f"\n**When it moves:**\n- {MISSING}: same way, more of them\n  are made",
             "semantic.moves_with_form",
         ),
         (
-            "\n**When it moves:**\n- [[missing]]: same way, more of them\nare made",
+            f"\n**When it moves:**\n- {MISSING}: same way, more of them\nare made",
             "semantic.moves_with_form",
         ),
         ("\n**Read it by:** chanel", "semantic.read_it_by_unknown"),
@@ -163,35 +181,33 @@ def two_metrics(tmp_path: Path, extra: str, other: str = "") -> list[Problem]:
     return check_aml(path.parent, read_repo(path.parent))
 
 
-USE_RETURNS = "\n**Use instead:** [[number_of_returns]]: what came back"
-USE_ORDERS = "\n**Use instead:** [[number_of_orders]]: what was bought"
+USE_RETURNS = f"\n**Use instead:** {RETURNS}: what came back"
+USE_ORDERS = f"\n**Use instead:** {ORDERS}: what was bought"
 
 
 def test_when_it_moves_takes_what_to_check_before_its_lines(tmp_path: Path) -> None:
     moves = (
         "\n**When it moves:** Check the channel first."
-        "\n- [[number_of_returns]]: opposite way, fewer are kept."
+        f"\n- {RETURNS}: opposite way, fewer are kept."
     )
     assert not two_metrics(tmp_path, USE_RETURNS + moves, USE_ORDERS)
 
 
 def test_use_instead_names_each_metric_once(tmp_path: Path) -> None:
     lines = (
-        "\n**Use instead:**"
-        "\n- [[number_of_returns]]: what came back"
-        "\n- [[number_of_returns]]: the same again"
+        f"\n**Use instead:**\n- {RETURNS}: what came back\n- {RETURNS}: the same again"
     )
     (found,) = two_metrics(tmp_path, lines, USE_ORDERS)
 
     assert found.code == "semantic.section_comparison"
-    assert found.suggestion == "Keep one line for [[number_of_returns]]"
+    assert found.suggestion == "Keep one line for number_of_returns"
 
 
 def test_moves_with_pair_is_written_once(tmp_path: Path) -> None:
     found = two_metrics(
         tmp_path,
-        USE_RETURNS + "\n**When it moves:** [[number_of_returns]]: same way, volume",
-        USE_ORDERS + "\n**When it moves:** [[number_of_orders]]: same way, volume",
+        USE_RETURNS + f"\n**When it moves:** {RETURNS}: same way, volume",
+        USE_ORDERS + f"\n**When it moves:** {ORDERS}: same way, volume",
     )
     assert [p.code for p in found] == ["semantic.moves_with_twice"]
 
@@ -219,8 +235,7 @@ def test_section_form_puts_the_fix_in_the_suggestion(tmp_path: Path) -> None:
 def test_moves_with_names_each_metric_once(tmp_path: Path) -> None:
     found = findings(
         tmp_path,
-        "\n**When it moves:** [[number_of_orders]]: same way, volume"
-        "\n[[number_of_orders]]: either way, again",
+        f"\n**When it moves:** {ORDERS}: same way, volume\n{ORDERS}: either way, again",
         "@tag('importance:high') ",
     )
     codes = [p.code for p in found]
@@ -244,7 +259,7 @@ def test_metric_in_a_model_block_does_not_crash_read_it_by(tmp_path: Path) -> No
 WRITTEN = (
     "\n**Decision:** Staffing.\n**Watch out:** Late orders arrive later."
     "\n**When it moves:** After a sale."
-    "\n- [[number_of_orders]]: same way, itself."
+    f"\n- {ORDERS}: same way, itself."
 )
 
 

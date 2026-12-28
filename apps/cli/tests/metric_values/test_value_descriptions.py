@@ -371,3 +371,17 @@ Dataset other {
     held = [each for each in entries if each["field"] == "shop.band"]
     # One entry, for the dataset that wrote it; `other` reads nothing of it.
     assert [each["datasets"] for each in held] == [["shop"]]
+
+
+def test_a_link_to_a_metric_is_warned_about(tmp_path: Path) -> None:
+    root = project(
+        tmp_path,
+        "value_descriptions:\n  orders.size_band:\n"
+        '    big: "See [sales](/catalog/metrics/sales/net_sales)."\n'
+        '    small: "See [[net_sales]]."\n    none: "Plain [1]."\n',
+    )
+    found = [f for f in findings(root) if f["code"] == "value_descriptions.link"]
+    assert [(f["value"], f["severity"]) for f in found] == [
+        ("big", "warning"),
+        ("small", "warning"),
+    ]

@@ -17,14 +17,17 @@ from metrics_book.semantic_rules.aml import (
     files_under,
     metric_references,
 )
+from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import (
     LINE_LABEL,
+    bracket_link_spelling,
+    bracket_links,
     dimension_aliases,
     is_term,
     metric_aliases,
     metric_link_spelling,
-    metric_links,
+    metric_link_targets,
     metric_sections,
     metric_short_name,
     same_name,
@@ -61,7 +64,10 @@ def description_attrs(
     metric: bool = False,
     custom_labels: tuple[str, ...] = (),
 ) -> dict[str, object]:
-    if metric and (suggestion := metric_link_spelling(description or "")):
+    text = description or ""
+    if suggestion := (
+        (metric and bracket_link_spelling(text)) or metric_link_spelling(text)
+    ):
         raise GraphError(suggestion)
     parts = LINE_LABEL.split(description or "")
     sections = {
@@ -96,11 +102,19 @@ def description_attrs(
     result: dict[str, object] = {
         key: sections[key] for key in DESCRIPTION_SECTIONS if key in sections
     }
-    result["summary"] = re.split(r"(?<=[.!?])\s+", parts[0].strip(), maxsplit=1)[0]
+    result["summary"] = _first_sentence(parts[0].strip())
     # As mb check reads them: what stands below the line is prose, and every
     # reader of the model is given the aliases.
     result["aliases"] = dimension_aliases(description or "")
     return result
+
+
+def _first_sentence(text: str) -> str:
+    """A text up to its first full stop outside a link to a metric: half a link holds
+    words that no reader can take out again."""
+    whole = METRIC_LINK.sub(lambda link: "x" * len(link[0]), text)
+    end = re.search(r"(?<=[.!?])\s+", whole)
+    return text[: end.start()] if end else text
 
 
 class References:
@@ -332,17 +346,9 @@ def read_semantic(
                             "built_from",
                         )
                     )
-                for key in sorted(metric_links(field.description or "") - {field.name}):
-                    if key not in by_key:
-                        raise GraphError(f"{field.path}: unknown metric link [[{key}]]")
-                    graph.add_edge(
-                        Edge(
-                            f"metric:{block.name}.{field.name}",
-                            by_key[key],
-                            "column",
-                            "mentions",
-                        )
-                    )
+                own_id = f"metric:{block.name}.{field.name}"
+                for parent in sorted(_linked(field, by_key) - {own_id}):
+                    graph.add_edge(Edge(own_id, parent, "column", "mentions"))
         details = {detail.index: detail for detail in block.join_details}
         for index, (
             left,
@@ -400,6 +406,24 @@ def read_semantic(
                 graph.add_edge(Edge(node.id, parent, "column", "joins"))
     read_tree(folder, graph, warnings)
     return graph
+
+
+def _linked(metric: AmlField, by_key: Mapping[str, str]) -> set[str]:
+    """The metrics a metric's description links, by id. A text from before project
+    format 7 links them as `[[key]]`."""
+    text = metric.description or ""
+    addresses = {
+        f"metric:{target.replace('/', '.')}": target
+        for target in metric_link_targets(text)
+    }
+    keys = bracket_links(text)
+    unknown = [
+        *(addresses[id] for id in sorted(addresses.keys() - set(by_key.values()))),
+        *(f"[[{key}]]" for key in sorted(keys - by_key.keys())),
+    ]
+    if unknown:
+        raise GraphError(f"{metric.path}: unknown metric link {unknown[0]}")
+    return {*addresses, *(by_key[key] for key in keys)}
 
 
 def _uncatalogued_joins(block: AmlBlock) -> dict[str, object]:

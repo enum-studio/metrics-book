@@ -82,8 +82,8 @@ from metrics_book.semantic_rules.pages import (
     where_values,
 )
 from metrics_book.semantic_rules.rules import (
-    hint_links,
-    metric_links,
+    hint_metrics,
+    linked_metrics,
     metric_short_name,
 )
 from metrics_book.semantic_rules.table_breakdowns import TableBreakdowns
@@ -478,7 +478,7 @@ def page_catalog_json(project_root: Path) -> str:
         reader who may not see one of them, and keeps what it explains."""
         if "hint" not in value:
             return {}
-        links = sorted(hint_links(value["hint"]))
+        links = sorted(hint_metrics(value["hint"]))
         return {
             "hint": value["hint"],
             **({"hint_metrics": [metric(name) for name in links]} if links else {}),
@@ -560,7 +560,7 @@ def page_catalog_json(project_root: Path) -> str:
                 ]
             else:
                 resolved[key] = resolve(item)
-        if "text" in value and (links := sorted(metric_links(value["text"]))):
+        if "text" in value and (links := sorted(linked_metrics(value["text"]))):
             resolved["metrics"] = [metric(name) for name in links]
         if isinstance(value.get("hint"), str):
             resolved |= hint_of(value)

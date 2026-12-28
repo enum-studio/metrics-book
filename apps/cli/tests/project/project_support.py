@@ -3,7 +3,7 @@
 from pathlib import Path
 
 STACK = """\
-format: 6
+format: 7
 name: acme
 core: 0.1.0
 warehouse:

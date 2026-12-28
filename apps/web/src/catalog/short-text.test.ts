@@ -38,3 +38,10 @@ it("names a link by its key or by its dataset and key", () => {
     shortText("[[net_sales]] and [[sales.net_sales]].", treeLabels(tree)),
   ).toBe("Net revenue and Net revenue.");
 });
+
+it("reads a link to a metric as its words, whole or cut", () => {
+  const text = "Less [the net](/catalog/metrics/sales/net_sales) by day.";
+  expect(shortText(text, named)).toBe("Less the net by day.");
+  expect(shortText(text.slice(0, 40), named)).toBe("Less the net");
+  expect(shortText(text.slice(0, 11), named)).toBe("Less the n");
+});

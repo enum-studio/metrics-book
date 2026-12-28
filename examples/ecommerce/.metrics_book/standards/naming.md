@@ -163,8 +163,7 @@ in the table's order, each at most once and never empty. A section runs to the
 next label or the end. Text before Definition and unknown labels are refused.
 Every fact has one home: say it in the section the table names and nowhere else.
 When another metric shares a word of its label, `Use instead` must link at
-least one of those metrics with `[[metric_key]]`. The word comparison is in
-`docs/decisions/semantic.md`.
+least one of those metrics. The word comparison is in `docs/decisions/semantic.md`.
 
 | Section | Form |
 |---|---|
@@ -174,8 +173,8 @@ least one of those metrics with `[[metric_key]]`. The word comparison is in
 | `**Decision:**` | Who decides what with it. |
 | `**Left out:**` | What is not in the number, as one comma-separated line without links: `shipping, VAT, test orders`. |
 | `**Watch out:**` | How it can mislead, as a list. Each item opens with the point as a short sentence, then says why. |
-| `**Use instead:**` | The metrics for a nearby question, one line each: `- [[metric_key]]: what that one shows`. Each metric stands once. |
-| `**When it moves:**` | What to check first, in words, then one line for each metric it moves with: `- [[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why, all on that one line. Write each pair once in the project; it counts both ways. |
+| `**Use instead:**` | The metrics for a nearby question, one line each: `- [words](/catalog/metrics/<dataset>/<metric>): what that one shows`. Each metric stands once. |
+| `**When it moves:**` | What to check first, in words, then one line for each metric it moves with: `- [words](/catalog/metrics/<dataset>/<metric>): same way`, `opposite way` or `either way`, then a comma and why, all on that one line. Write each pair once in the project; it counts both ways. |
 | `**Short name:**` | One plain name of at most 30 characters that the metric's page, tiles, chart labels and table headings show in place of the label. No other metric has it as a short name, label, key or alias. A metric without one shows its label. |
 | `**Also called:**` | A comma-separated list of plain names. Search reads these aliases. Each points at one visible metric in the project: no other metric has it as an alias, label or key. The same holds for a field's `**Aliases:**`. Where a field stands on several models, its aliases stand on one of them, usually the dimension table's. |
 | `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. Ask AI splits the metric only by these and its breakdowns. |
@@ -194,28 +193,42 @@ fails `mb check`:
   dataset which its AQL does not name.
 
 `Who may see it` and `Where it sits` are generated and must not be written.
-Dimension and term links use `/catalog/terms/dimension:model.dimension` and
-`/catalog/terms/term:term_key`. Every target must exist in the project.
+Every link is a Markdown link, `[words](address)`, in the words that fit the
+sentence:
+
+| To | Address |
+|---|---|
+| a metric | `/catalog/metrics/<dataset>/<metric>` |
+| a term | `/catalog/terms/term:<term_key>` |
+| a dimension | `/catalog/terms/dimension:<model>.<dimension>` |
+
+Every target must exist in the project. The same links work in a field's
+description, a term's text, and the `prose` and `hint` of a page.
 `mb fmt` moves an existing Definition's "Also called ..." sentence into
 `**Also called:**` without rewriting the rest of the description.
 
 Sections may span lines and contain paragraphs, `- ` lists, `**bold**`,
-inline `code` and `[[metric_key]]` links. Headings, raw HTML and images are
-refused. Ordinary links use http, https or mailto, or a relative # anchor.
-CommonMark text tokens carry metric links; inline code does not.
-Metric keys are unique across the project. Self links are refused.
-Link keys name metrics in the project, never labels, so a label
-rename leaves links intact. An unknown key suggests the nearest existing
-key. Formula must link every metric referenced by bare name in its AQL;
+inline `code` and links. Headings, raw HTML and images are refused. A link to
+another site uses http, https or mailto, and one inside the text a # anchor.
+A link to a metric has one spelling: some words without a bracket or a line
+break, and the address with no title, escape or percent sign, not in code. The
+catalog hides a link to a metric the reader may not see, words and address
+together, by that spelling. `mb check` refuses any other, the `[[metric_key]]` of
+earlier versions among them, and suggests the link to write
+(`semantic.metric_link_spelling`). It refuses an address that names no metric, or
+the wrong dataset, with the nearest right one. Metric keys are unique across the
+project. Self links are refused. A renamed metric leaves the words of its links as
+they were written, so read them again after a rename.
+Formula must link every metric referenced by bare name in its AQL;
 `model.column` references do not require a metric link. Where the AQL needs no
 link, name a metric of another dataset in plain words there: a reader of this
 dataset alone may not see it, and would lose Formula and AQL. Write arithmetic
 between metrics only in Formula: the catalog withholds a Formula that names a
 metric the reader may not see, but other sections keep the per-name
-replacement, so "[[a]] less [[b]]" in Watch out can let a reader subtract a
+replacement, so "a less b", both linked, in Watch out can let a reader subtract a
 hidden value. Use instead and When it moves are stricter: where one names a metric
-the reader may not see, only its `- [[metric_key]]: ...` lines that name no such
-metric stay. So give each metric a line of its own, by its link: a name in plain
+the reader may not see, only its `- [words](/catalog/metrics/<dataset>/<metric>): ...`
+lines that name no such metric stay. So give each metric a line of its own, by its link: a name in plain
 words, such as "net sales", counts as ordinary words.
 
 Tags go before the metric. The description is a `'''` string:
@@ -224,16 +237,16 @@ Tags go before the metric. The description is a `'''` string:
 description: '''
   **Definition:** What customers spend on items in one order, on average, before refunds.
   **Question:** Do customers spend more each time they order?
-  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
   **Decision:** Whether a change to baskets or prices was worth keeping.
   **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
   **Watch out:**
   - Refunds are not taken off. It does not fall when an order is sent back.
   **Use instead:**
-  - [[average_number_of_items_per_order]]: how many items customers buy at a time
-  - [[average_sales_price_excl_vat]]: the price of one item
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
+  - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
   **When it moves:**
-  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+  - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): same way, more items in the basket lift it
   **Short name:** Average order value
   **Also called:** AOV, basket size
 '''
@@ -282,16 +295,16 @@ metric average_order_value_excl_vat {
   description: '''
     **Definition:** What customers spend on items in one order, on average, before refunds.
     **Question:** Do customers spend more each time they order?
-    **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+    **Formula:** [Net sales before refunds](/catalog/metrics/ecommerce_sales/total_net_sales_before_refunds_excl_vat) divided by [Orders](/catalog/metrics/ecommerce_sales/number_of_orders).
     **Decision:** Whether a change to baskets or prices was worth keeping.
     **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
     **Watch out:**
     - Refunds are not taken off. It does not fall when an order is sent back.
     **Use instead:**
-    - [[average_number_of_items_per_order]]: how many items customers buy at a time
-    - [[average_sales_price_excl_vat]]: the price of one item
+    - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): how many items customers buy at a time
+    - [Item price](/catalog/metrics/ecommerce_sales/average_sales_price_excl_vat): the price of one item
     **When it moves:**
-    - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+    - [Items per order](/catalog/metrics/ecommerce_sales/average_number_of_items_per_order): same way, more items in the basket lift it
     **Short name:** Average order value
     **Also called:** AOV, basket size
   '''
@@ -311,8 +324,8 @@ metric average_order_value_excl_vat {
 - **Watch out**: "Recent weeks read high. A refund counts on the day of the
   order, so it can still arrive." The metric's page shows the first sentence in
   bold.
-- **Use instead**: what the other metric shows, not how it differs: "- [[...]]:
-  what customers paid at checkout, with shipping and VAT".
+- **Use instead**: what the other metric shows, not how it differs: "what
+  customers paid at checkout, with shipping and VAT".
 - **When it moves**: name the metrics that explain a change, with why.
 - **Short name**: what people say out loud, such as "Visits" for "Total confirmed
   visits". Add it when the label is too long for a tile. The label keeps saying
@@ -404,12 +417,12 @@ opens from a small (?) beside the title and which an agent reads with the page.
 - Put it on the thing it explains: the page, a section with a title, or a
   `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom`
   block.
-- Write one to three sentences, at most 400 characters. `mb check` refuses a
-  longer one with `pages.hint_too_long`.
+- Write one to three sentences, at most 400 characters without the addresses of
+  its links to metrics. `mb check` refuses a longer one with `pages.hint_too_long`.
 - Say what the numbers cannot: that a recent month reads low until its orders
   have synced, that a filter does not reach this table, what a category holds.
 - Leave out what the page already shows and what a metric's `Definition` says.
-  Link the metric as `[[name]]` instead.
+  Link the metric instead.
 - `prose` belongs on a page of `kind: guide`. `pages: {prose_blocks:
   guides_only}` in `conventions.yml` makes `mb check` hold a project to that.
 

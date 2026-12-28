@@ -20,3 +20,11 @@ it("strips paired emphasis and backticks, nothing else", () => {
     "Fires when AOV > 50 and #1 slips.",
   );
 });
+
+it("reads a link to a metric as its words", () => {
+  expect(
+    firstSentence(
+      "See [the net](/catalog/metrics/shop/net_sales) today. Then.",
+    ),
+  ).toBe("See the net today.");
+});

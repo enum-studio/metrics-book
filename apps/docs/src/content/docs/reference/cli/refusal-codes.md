@@ -347,6 +347,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.formula_other_dataset` | current |
 | `semantic.importance_required` | current |
 | `semantic.left_out_form` | current |
+| `semantic.metric_link_spelling` | current |
 | `semantic.moves_with_form` | current |
 | `semantic.moves_with_repeated` | current |
 | `semantic.moves_with_twice` | current |
@@ -1098,6 +1099,7 @@ and add a line under Changes. Do not delete the row.
 | `entity_keys.worked_out` | current |
 | `value_descriptions.hidden` | current |
 | `value_descriptions.key_collision` | current |
+| `value_descriptions.link` | current |
 | `value_descriptions.not_text` | current |
 | `value_descriptions.shape` | current |
 | `value_descriptions.text` | current |
@@ -1531,6 +1533,13 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-28: `semantic.metric_link_spelling` added, with project format 7: a link to a
+  metric in the description of a metric, field, model or dataset, or in a term, is spelled
+  another way than `[words](/catalog/metrics/<dataset>/<metric>)`. The `[[metric_key]]` of
+  earlier formats is one. `pages.link_spelling` says the same of a `prose` text and a hint.
+- 2026-12-28: `semantic.bracket_open` and `value_descriptions.link` added, both warnings: a
+  description has a bracket that nothing closes, and the description of a stored value links
+  a metric. `mb check` shows them and still passes.
 - 2026-12-28: `semantic.section_wording` and `semantic.formula_other_dataset` added, both
   warnings about a metric's text. `mb check` shows them and still passes.
 - 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
@@ -2178,13 +2187,16 @@ Metric reading metadata refuses these forms:
 | semantic.left_out_form | Write **Left out** as one comma-separated line in plain words, without metric links. |
 | semantic.section_short_name | Write one plain name of at most 30 characters, without a comma or a link. |
 | semantic.name_shared | Give each **Also called** name to one visible metric in the project, and each of the **Aliases** to one visible field. It may not be another one's label or key either. That holds for fields of the same name on two models too: keep the aliases on one of them, usually the dimension table's. Case, character width and outer spaces do not tell names apart. |
-| semantic.section_comparison | Write each **Use instead** line as `- [[metric]]: what it shows`, and name each metric once. |
+| semantic.section_comparison | Write each **Use instead** line as `- [words](/catalog/metrics/<dataset>/<metric>): what it shows`, and name each metric once. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
+| semantic.metric_link_spelling | Write the link to a metric as `[words](/catalog/metrics/<dataset>/<metric>)`, with no title, reference, bracket in the words, line break, escape or percent sign, and not in code. The finding suggests the link to write. |
+| semantic.bracket_open | A warning, not a refusal: close the bracket or leave it out. A range such as `[start, end)` is fine. |
+| value_descriptions.link | A warning, not a refusal: name the metric in words. The description of a value is plain text and draws no link. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
 | semantic.section_wording | A warning, not a refusal: write **Question** as a question instead of "Use it to ...", say what the other metric shows in **Use instead** without "Not for" or a second link to it, and open a **Watch out** item with how the number misleads instead of "Not for:". |
 | semantic.formula_other_dataset | A warning, not a refusal: name the other dataset's metric in plain words in **Formula**. A reader who may not see a linked metric loses Formula and AQL. |
 | semantic.sql_not_kept | A warning, not a refusal: an AML token keeps the api from reusing compiled SQL with a date bound, so every page read compiles each query again. Compute the expression in the dbt mart, or use an allowed function. |
-| semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
+| semantic.moves_with_form | Write `- [words](/catalog/metrics/<dataset>/<metric>): same way`, `opposite way` or `either way`, followed by a comma and a reason. |
 | semantic.moves_with_repeated | Name each metric once in a When it moves section. |
 | semantic.moves_with_twice | Keep the pair on one metric because the link counts both ways. |
 | semantic.raw_sql_reads_beyond_arguments | Read it in a dbt model and expose the result as a column the field reads with {{ #SOURCE.<column> }}. |

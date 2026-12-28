@@ -133,10 +133,14 @@ def check(root: Path, text: str, conventions: Conventions = DEFAULTS) -> list[Pr
             DEFAULTS,
             metric("net_sales") + metric("gross_sales"),
             metric("net_sales").replace(
-                "Sum the rows.", r"Sum the rows.\n**Use instead:** [[gross_sales]]: all"
+                "Sum the rows.",
+                r"Sum the rows.\n**Use instead:** "
+                "[gross sales](/catalog/metrics/sales/gross_sales): all",
             )
             + metric("gross_sales").replace(
-                "Sum the rows.", r"Sum the rows.\n**Use instead:** [[net_sales]]: net"
+                "Sum the rows.",
+                r"Sum the rows.\n**Use instead:** "
+                "[net sales](/catalog/metrics/sales/net_sales): net",
             ),
         ),
     ],

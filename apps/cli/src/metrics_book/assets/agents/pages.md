@@ -41,7 +41,7 @@ page, on a section with a title, or on a `kpi_tiles`, `trend`, `table`, `pivot`,
 `map`, `profit_and_loss` or `custom` block. The reader opens it from a small (?)
 beside the title; `get_page` and the Markdown export print it as a quote, and
 PDF, PowerPoint and previews leave it out. One to three sentences of Markdown with
-`[[metric]]` links, at most 400 characters (`pages.hint_too_long`); on a section
+links to metrics, `[net sales](/catalog/metrics/<dataset>/<metric>)`, at most 400 characters without the addresses (`pages.hint_too_long`); on a section
 it needs a `title` (`pages.hint_needs_title`). `prose` is for `kind: guide`:
 `pages: {prose_blocks: guides_only}` in `conventions.yml` makes `mb check` refuse
 it elsewhere with `pages.prose_block`.

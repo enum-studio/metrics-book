@@ -1,16 +1,20 @@
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
-import { namedReferences } from "@metrics-book/charts";
+import { cutOutsideLinks, namedReferences } from "@metrics-book/charts";
 import type { Metric } from "./queries";
 
 type Label = (key: string) => string | undefined;
 
 /**
  * The first sentence of a section as plain words, for a fold's one-line
- * preview. A `[[key]]` reads as the metric's label, else its key as words.
+ * preview. A link reads as its words, and a `[[key]]` as the
+ * metric's label, else its key as words.
  * Only paired emphasis and backticks go; a lone `_`, `>` or `#` stays.
  */
-export function firstSentence(text: string, label?: Label) {
+export const firstSentence = (text: string, label?: Label) =>
+  cutOutsideLinks(text, (words) => previewOf(words, label));
+
+function previewOf(text: string, label?: Label) {
   const plain = namedReferences(text, label)
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
     .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/gu, "$2")

@@ -15,7 +15,19 @@ import { heldDays } from "./page-filters.js";
 
 export { joinApart } from "./apart.js";
 export { dateTimeFormat, numberFormat } from "./intl.js";
-export { namedReferences, sentence, spelled } from "./references.js";
+export {
+  cutOutsideLinks,
+  HALF_OPEN,
+  METRIC_LINK,
+  METRIC_PAGES,
+  metricLinks,
+  metricLinkWords,
+  metricOfAddress,
+  namedReferences,
+  sentence,
+  spelled,
+  type WrittenMetricLink,
+} from "./references.js";
 export {
   valueDescription,
   valueMatches,
