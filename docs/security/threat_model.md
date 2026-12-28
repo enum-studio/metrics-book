@@ -364,8 +364,8 @@ by what is hidden, so a hidden and a missing metric answer alike
   stays.
 
 `[[key]]` keeps every rule it had: a build made before a project moved to format
-7 still holds it. An open `[[key` at the end of a text is now withheld too when
-a hidden metric's key starts so. Accepted residuals:
+7 still holds it. An open `[[key` at the end of a text is withheld when a
+hidden metric's key starts so. Accepted residuals:
 
 - Words in brackets that a cut parts from their address right at the closing
   bracket read as plain words, unless the text has the 240 characters the build
