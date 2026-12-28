@@ -109,6 +109,14 @@ READS_BEYOND_ARGUMENTS = frozenset(
         "check_peg_parser",
         "enable_peg_parser",
         "disable_peg_parser",
+        "add_grammar_extension",
+        "remove_grammar_extension",
+        "create_external_resource",
+        "destroy_external_resource",
+        "register_external_resource",
+        "deregister_external_resource",
+        "register_external_resource_type",
+        "index_key",
     }
 )
 READS_BEYOND_ARGUMENTS_FORMS = re.compile(

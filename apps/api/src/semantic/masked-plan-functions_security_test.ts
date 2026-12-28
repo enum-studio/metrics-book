@@ -276,6 +276,10 @@ describe("planFunctionOffList refuses each construct that reads more than its ar
       "sql_text('dblink', 'c', 'select 1')",
       "sql_text('glob', '*')",
       "sql_text('columns', '.*')",
+      "sql_text('add_grammar_extension', 'x')",
+      "sql_text('create_external_resource', 'x')",
+      "sql_text('index_key', 'x', 'y', 1)",
+      "sql_text('read_single_parquet_file', 'x')",
       "sql_text('regexp_replace', orders.channel, '-', ' ')",
     ]);
     for (const fn of [
@@ -290,6 +294,11 @@ describe("planFunctionOffList refuses each construct that reads more than its ar
       "dblink",
       "glob",
       "columns",
+      // New in DuckDB 2.0; the last is caught by its name form.
+      "add_grammar_extension",
+      "create_external_resource",
+      "index_key",
+      "read_single_parquet_file",
     ]) {
       expect(governed.has(fn), fn).toBe(true);
       expect(readsBeyondArguments(fn), fn).toBe(true);

@@ -1603,8 +1603,8 @@ export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
  * (security recheck M1, 6 December 2026). A definition that needs such a
  * read gets it from a dbt model instead.
  *
- * Read from DuckDB 1.5's duckdb_functions() (every table function and table
- * macro, and the scalars that read the catalog, settings, variables, the
+ * Read from duckdb_functions() of DuckDB 1.5 and 2.0 (every table function and
+ * table macro, and the scalars that read the catalog, settings, variables, the
  * query or a sequence), DuckDB's core extensions' readers (a function an
  * extension loads on first use is not in that catalog until then, so each
  * such name is added by hand, as the autocomplete extension's are), and PostgreSQL
@@ -1726,6 +1726,17 @@ export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
   "check_peg_parser",
   "enable_peg_parser",
   "disable_peg_parser",
+  // DuckDB 2.0: switches the parser, starts and ends outside resources
+  // through functions named by text, and reads a table and an index named by
+  // text.
+  "add_grammar_extension",
+  "remove_grammar_extension",
+  "create_external_resource",
+  "destroy_external_resource",
+  "register_external_resource",
+  "deregister_external_resource",
+  "register_external_resource_type",
+  "index_key",
 ]);
 
 /**
