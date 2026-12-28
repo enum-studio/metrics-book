@@ -1,0 +1,59 @@
+---
+// A few measured values as bars. Each bar carries its value, so nothing hangs on colour.
+interface Props {
+  caption: string;
+  unit: string;
+  bars: { name: string; value: number; loud?: boolean }[];
+}
+const { caption, unit, bars } = Astro.props;
+const most = Math.max(...bars.map((bar) => bar.value));
+---
+
+<figure class="draw">
+  <dl>
+    {
+      bars.map(({ name, value, loud }) => (
+        <div>
+          <dt>{name}</dt>
+          <dd>
+            <i class:list={{ loud }} style={`width: ${(100 * value) / most}%`} />
+            <span>
+              {value.toLocaleString("en-GB")} {unit}
+            </span>
+          </dd>
+        </div>
+      ))
+    }
+  </dl>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  dl {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+  }
+  dt {
+    font-size: var(--type-ui);
+    color: var(--ink);
+  }
+  dd {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6rem;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 4px 0 0;
+    font-size: var(--type-ui);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  i {
+    height: 20px;
+    border-radius: 4px;
+    background: var(--accent);
+  }
+  i.loud {
+    background: var(--ink-3);
+  }
+</style>

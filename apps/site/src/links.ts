@@ -48,6 +48,7 @@ export const LINKS = {
   comparePowerBi: "/compare/power-bi/",
   compareTableau: "/compare/tableau/",
   compareDataStack: "/compare/data-stack/",
+  // Built once there is a post. The menus link it from then on.
   blog: "/blog/",
   glossary: "/glossary/",
   github: GITHUB,
