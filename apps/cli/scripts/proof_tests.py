@@ -191,6 +191,9 @@ def command_of(
             "loadgroup",
             "-p",
             "no:cacheprovider",
+            # Each test's time, which release_parts.py splits the next release by.
+            "--durations=0",
+            "--durations-min=1",
         ]
         return [*run, *files]
     return ["pnpm", "--dir", root, "exec", "vitest", "run", *files]

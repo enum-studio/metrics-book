@@ -738,6 +738,14 @@ def test_only_groups_that_read_previews_draw_them(tmp_path: Path) -> None:
         assert shown is (name == "reverse_etl_replay"), name
 
 
+def test_modules_that_share_a_stack_are_named_for_the_release_split() -> None:
+    from e2e_selection import SHARED_STACKS
+    from e2e_support import GROUPS
+
+    sharing = {group.modules for group in GROUPS.values() if len(group.modules) > 1}
+    assert sharing == set(SHARED_STACKS)
+
+
 def test_a_run_says_which_kinds_of_step_took_longest() -> None:
     from e2e_support import time_by_kind
 

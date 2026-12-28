@@ -62,6 +62,10 @@ MAIN_GROUPS = {
     "main_semantic": ("test_semantic_filters",),
     "main_conventions": ("test_conventions",),
 }
+SCALE_1_MODULES = ("test_dbt_memory_bound", "volume_previews_security_test")
+# Modules that run on one started stack. Named in one pytest call they share it and
+# its chain; in two calls each starts its own (apps/cli/scripts/release_parts.py).
+SHARED_STACKS = (MAIN_GROUPS["main"], SCALE_1_MODULES)
 
 # Reverse ETL sync cases that run on a second enabled stack of their warehouse,
 # for the same deadline; the rest stay on reverse_etl_sync. Within a stack the

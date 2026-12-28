@@ -84,6 +84,8 @@ A pytest file counts as run when every test that `pytest --collect-only` finds i
 
 **`release.py pytest-runs <version>` does the same comparison for every Python test file, and refuses nothing.** It takes the same `--results` folders. Its list comes from `pytest --collect-only`, one area at a time, not from a file name pattern: on 23 December 2026 a hand-made list held only `test_*.py` and left out `rollback_test.py`. It names the files that failed, ran in part or did not run, and the files that define a test and that pytest cannot collect, such as a site test before the site is built. A release does not need them all green, so the result goes into the release's evidence. It does not cover Vitest files.
 
+**`release_parts.py` splits those files into server runs.** Lists made by hand put files that share a started stack into different runs, and each run then started the stack and ran its chain again; a list also left files out. `uv run --frozen python apps/cli/scripts/release_parts.py <version> --timings <folder>` prints one `test-vm.sh proof` command for each part, the longest first, from the times in earlier result folders. Its files are the Python ones `security-runs` asks for, or with `--every` all that pytest names. The Vitest files are not in it. It runs nothing and decides nothing: `security-runs` still says what ran.
+
 Stops being right when the release workflow runs the security tests itself.
 
 ## No merge queue
