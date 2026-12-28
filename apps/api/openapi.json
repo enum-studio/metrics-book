@@ -32734,11 +32734,11 @@
                           "name": {
                             "type": "string"
                           },
-                          "not_the_same_as": {
-                            "type": "string"
-                          },
                           "summary": {
                             "maxLength": 240,
+                            "type": "string"
+                          },
+                          "use_instead": {
                             "type": "string"
                           }
                         },
@@ -40789,9 +40789,6 @@
                           "documentation": {
                             "additionalProperties": false,
                             "properties": {
-                              "caveats": {
-                                "type": ["string", "null"]
-                              },
                               "definition": {
                                 "type": ["string", "null"]
                               },
@@ -40801,6 +40798,9 @@
                                 },
                                 "type": "array"
                               },
+                              "watch_out": {
+                                "type": ["string", "null"]
+                              },
                               "when_it_moves": {
                                 "type": ["string", "null"]
                               }
@@ -40809,7 +40809,7 @@
                               "definition",
                               "when_it_moves",
                               "moves_with",
-                              "caveats"
+                              "watch_out"
                             ],
                             "type": "object"
                           },
@@ -49730,6 +49730,9 @@
                       },
                       "type": "array"
                     },
+                    "question": {
+                      "type": ["string", "null"]
+                    },
                     "related_terms": {
                       "items": {
                         "additionalProperties": false,
@@ -50008,6 +50011,28 @@
                       "required": ["tests"],
                       "type": "object"
                     },
+                    "use_instead": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dataset": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": ["string", "null"]
+                          },
+                          "metric": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["metric", "dataset", "label", "reason"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "used_by": {
                       "additionalProperties": false,
                       "properties": {
@@ -50190,9 +50215,6 @@
                         }
                       ]
                     },
-                    "when_to_use": {
-                      "type": ["string", "null"]
-                    },
                     "where_it_sits": {
                       "anyOf": [
                         {
@@ -50261,7 +50283,7 @@
                     "label",
                     "summary",
                     "definition",
-                    "when_to_use",
+                    "question",
                     "formula",
                     "aql",
                     "dataset",
@@ -67365,6 +67387,9 @@
                           },
                           "summary": {
                             "maxLength": 240,
+                            "type": "string"
+                          },
+                          "use_instead": {
                             "type": "string"
                           }
                         },

@@ -3,12 +3,18 @@ import { Fragment, useContext, useState } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
 import { arithmetic, Formula } from "../../../catalog/formula/formula";
 import { ReportMarkdown } from "../deferred";
-import { ReadItBy } from "../../../catalog/metric/sections";
+import {
+  checkFirst,
+  ReadItBy,
+  UseInstead,
+} from "../../../catalog/metric/sections";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import {
   metricQuery,
   linked,
+  nameFrom,
   operands,
+  shortly,
   type Metric,
 } from "../../../catalog/metric/queries";
 import {
@@ -35,7 +41,8 @@ export type CardMetric = Pick<
   | "summary"
   | "tags"
   | "formula"
-  | "when_to_use"
+  | "question"
+  | "use_instead"
   | "documentation"
   | "who_may_see"
   | "where_it_sits"
@@ -67,7 +74,7 @@ export function MetricCardContent({
     <ReportMarkdown
       text={text}
       lookup={(key) => linked(resolve(key))}
-      label={(key) => resolve(key)?.label}
+      label={(key) => resolve(key)?.short}
       names
     />
   );
@@ -80,22 +87,20 @@ export function MetricCardContent({
       filled(text) ? [[label, text] as const] : [],
     );
   const summary = filled(metric.summary) ? metric.summary : null;
-  const why = filled(docs["Why it matters"]) ? docs["Why it matters"] : null;
   const who = filled(metric.who_may_see) ? metric.who_may_see : null;
   const formula = filled(metric.formula) ? metric.formula : null;
   const expression = formula === null ? null : arithmetic(formula);
-  const caveats = filled(docs.Caveats) ? docs.Caveats : null;
+  const watchOut = filled(docs["Watch out"]) ? docs["Watch out"] : null;
+  const instead = metric.use_instead ?? [];
   const usage = present([
-    ["Use for", metric.when_to_use],
-    ["Not for", docs["Not for"]],
-    ["Decisions", docs.Decisions],
-    ["When it moves", docs["When it moves"]],
+    ["The question it answers", metric.question],
+    ["What it helps decide", docs.Decision],
+    ["When it moves", checkFirst({ ...metric, definition: null })],
   ]);
   const reference = present([
     ["Read it by", docs["Read it by"]],
     ["Short name", docs["Short name"]],
     ["Also called", docs["Also called"]],
-    ["Not the same as", docs["Not the same as"]],
   ]);
   const owned =
     owners === null
@@ -106,10 +111,10 @@ export function MetricCardContent({
       IMPORTANCE[left.importance] - IMPORTANCE[right.importance] ||
       left.metric.localeCompare(right.metric),
   );
-  // A business reader's order: what it is and why it matters, then how it
-  // is counted and what to watch, then how to use it, then what moves with
-  // it. Names, synonyms and look-alikes are reference, so they sit last and
-  // quieter, with who owns it and who may see it.
+  // A business reader's order: what it is, then how it is counted and what to
+  // watch, then what it is for and what to read instead, then what moves with
+  // it. Names and synonyms are reference, so they sit last and quieter, with
+  // who owns it and who may see it.
   return (
     <article className="@container min-w-0 rounded-card border border-border bg-surface p-4 text-body text-ink md:p-6">
       <h3 className="mb-type-title tracking-tight text-ink" title={metric.name}>
@@ -123,13 +128,7 @@ export function MetricCardContent({
           {markdown(summary)}
         </div>
       )}
-      {why !== null && (
-        <section data-card-why className="mt-5 max-w-(--measure) break-words">
-          <h4 className="mb-type-heading mb-2 text-ink">Why it matters</h4>
-          {markdown(why)}
-        </section>
-      )}
-      {(formula !== null || caveats !== null) && (
+      {(formula !== null || watchOut !== null) && (
         <section
           data-card-group="counted"
           className="mt-6 border-t border-border pt-5 min-w-0 break-words"
@@ -139,15 +138,20 @@ export function MetricCardContent({
             (expression === null ? (
               markdown(formula)
             ) : (
-              <Formula aql={expression} resolve={resolve} />
+              <Formula aql={expression} resolve={shortly(resolve)} />
             ))}
-          {caveats !== null && (
+          {filled(docs["Left out"]) && (
+            <p data-card-left-out className="mt-3 text-ink-secondary">
+              Left out: {docs["Left out"].trim().replace(/\.$/u, "")}.
+            </p>
+          )}
+          {watchOut !== null && (
             <section
-              data-card-caveats
+              data-card-watch-out
               className="mt-4 rounded-card border border-border bg-sunken p-4"
             >
-              <h5 className="section-title mb-1">Caveats</h5>
-              {markdown(caveats)}
+              <h5 className="section-title mb-1">Watch out</h5>
+              {markdown(watchOut)}
             </section>
           )}
         </section>
@@ -168,6 +172,18 @@ export function MetricCardContent({
           </div>
         </section>
       )}
+      {instead.length > 0 && (
+        <section data-card-instead className="mt-6 border-t border-border pt-5">
+          <h4 className="mb-type-heading mb-3 text-ink">
+            Looking for another number?
+          </h4>
+          <UseInstead
+            metric={{ ...metric, definition: null }}
+            markdown={markdown}
+            nameOf={nameFrom(resolve)}
+          />
+        </section>
+      )}
       {moves.length > 0 && (
         <section data-moves-with className="mt-6 border-t border-border pt-5">
           <h4 className="mb-type-heading mb-3 text-ink">Moves with it</h4>
@@ -183,7 +199,7 @@ export function MetricCardContent({
                   title={move.metric}
                   className="link"
                 >
-                  {capitalise(move.label ?? sentence(move.metric))}
+                  {capitalise(nameFrom(resolve)(move))}
                 </MetricLink>
                 <div>
                   <span className="text-meta text-ink-secondary">

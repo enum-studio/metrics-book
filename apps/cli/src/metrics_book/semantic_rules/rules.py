@@ -35,27 +35,28 @@ ONE_OF_TAGS = (
     ("direction", DIRECTIONS),
     ("rollup", ROLLUPS),
 )
-METRIC_LINES = ("Definition", "When to use", "Formula")
+METRIC_LINES = ("Definition", "Question", "Formula")
 OPTIONAL_LINES = (
-    "Why it matters",
-    "Not for",
+    "Decision",
+    "Left out",
+    "Watch out",
+    "Use instead",
+    "When it moves",
     "Short name",
     "Also called",
-    "Not the same as",
-    "Caveats",
-    "Decisions",
-    "When it moves",
-    "Moves with",
     "Read it by",
 )
 # Counted in characters: a tile's label and a table's heading hold it on a phone.
 SHORT_NAME_MAX = 30
-READING_SECTIONS = (
-    "Why it matters",
-    "Caveats",
-    "Decisions",
-    "When it moves",
-    "Moves with",
+READING_SECTIONS = ("Decision", "Watch out", "When it moves")
+# One line of Use instead: another metric and when to read that one.
+INSTEAD_LINE = re.compile(r"(?:- )?\[\[([^]\n]+)\]\]: (\S.*)")
+# One line of When it moves that names a metric. Any other line is prose.
+MOVES_LINE = re.compile(
+    r"(?:- )?\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)"
+)
+MOVES_MEANT = re.compile(
+    r"\s*(?:[-*+] )?\[\[[^]\n]+\]\](?::|.*\b(?:same|opposite|either) way\b)"
 )
 IMPORTANCE = ("critical", "high", "medium", "low")
 ENCODED_BRACKET = re.compile(
@@ -68,6 +69,15 @@ OLD_LINES = {
     "Aliases": "move the content into **Also called:**",
     "Grain and filters": "move the content into Formula",
     "Sample questions": "remove the line",
+    # Project format 5; mb upgrade moves the text (upgrade/format_6.py).
+    "When to use": "move the question into **Question:** and each other metric "
+    "into **Use instead:**",
+    "Why it matters": "move the content into **Decision:**",
+    "Not for": "move the content into **Watch out:**",
+    "Not the same as": "move each metric into **Use instead:**",
+    "Caveats": "move the content into **Watch out:**",
+    "Decisions": "move the content into **Decision:**",
+    "Moves with": "move each line into **When it moves:**",
 }
 SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 # A tag is a key, a colon and a value, in ASCII; `term` is the one tag without a value.
@@ -369,7 +379,7 @@ def metric_sentences(
         and mine & label_words(m.label, conventions=conventions)
     ]
     sections = metric_sections(metric.description or "")
-    use = metric_links(sections.get("When to use", ""))
+    use = metric_links(sections.get("Use instead", ""))
     if (
         "semantic.look_alike_links" not in conventions.off
         and sharing
@@ -380,9 +390,9 @@ def metric_sentences(
         )
         yield (
             "description",
-            "the line **When to use:** must name at least one look-alike "
+            "the line **Use instead:** must name at least one look-alike "
             "with a link; "
-            f"use [[{nearest.name}]]",
+            f"use - [[{nearest.name}]]: say when to read that one",
             "semantic.look_alike_links",
         )
     keys = {other.name for other in metrics}
@@ -504,7 +514,7 @@ def metric_description_sentences(
             yield (
                 label,
                 needs(label),
-                "start with Definition, When to use, Formula in that order",
+                "start with Definition, Question, Formula in that order",
             )
             return
     optional = labels[len(METRIC_LINES) :]
@@ -512,7 +522,7 @@ def metric_description_sentences(
         yield (
             outside,
             f"the line **{outside}:** is not an optional section",
-            "start with Definition, When to use, Formula in that order, then use "
+            "start with Definition, Question, Formula in that order, then use "
             "only the optional sections "
             + ", ".join(f"**{label}:**" for label in optional_lines),
         )
@@ -1170,37 +1180,77 @@ def reading_problems(
                 f"{SHORT_NAME_MAX} characters, without a comma",
                 "Orders",
             )
-        comparison = sections.get("Not the same as", "")
-        for sentence in re.split(r"(?<=[.!?])\s+", comparison):
-            if sentence.strip() and not metric_links(sentence):
+        left_out = sections.get("Left out", "")
+        if "\n" in left_out or METRIC_LINK.search(left_out):
+            yield problem(
+                codes.SEMANTIC_LEFT_OUT_FORM,
+                "description.Left out",
+                left_out,
+                "**Left out:** is one comma-separated line in plain words, "
+                "without metric links",
+                "shipping, VAT, cancelled orders",
+            )
+        instead: set[str] = set()
+        for line in sections.get("Use instead", "").splitlines():
+            if not line.strip():
+                continue
+            match = INSTEAD_LINE.fullmatch(line.strip())
+            if not match or match[1] in instead:
                 yield problem(
                     codes.SEMANTIC_SECTION_COMPARISON,
-                    "description.Not the same as",
-                    sentence,
-                    "Each **Not the same as:** sentence needs a metric link",
-                    "Link the compared metric as [[metric_key]]",
-                )
-        linked: set[str] = set()
-        for line in sections.get("Moves with", "").splitlines():
-            match = re.fullmatch(
-                r"\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)", line
-            )
-            if not match:
-                yield problem(
-                    codes.SEMANTIC_MOVES_WITH_FORM,
-                    "description.Moves with",
+                    "description.Use instead",
                     line,
-                    "Each Moves with line needs a metric, direction and reason",
-                    "[[metric_key]]: same way, explain why",
+                    "Each Use instead line names one other metric, once, and says "
+                    "when to read that one",
+                    f"Keep one line for [[{match[1]}]]"
+                    if match
+                    else "- [[metric_key]]: say in a few words what it shows",
                 )
                 continue
+            instead.add(match[1])
+        linked: set[str] = set()
+        after_metric = right_after = False
+        for line in sections.get("When it moves", "").splitlines():
+            match = MOVES_LINE.fullmatch(line.strip())
+            if not line.strip():
+                right_after = False
+                continue
+            carries_on = after_metric and (
+                line[0].isspace()
+                or (right_after and not re.match(r"(?:[-*+]|\d+[.)]) ", line))
+            )
+            if not match:
+                if MOVES_MEANT.match(line):
+                    after_metric = right_after = True
+                    yield problem(
+                        codes.SEMANTIC_MOVES_WITH_FORM,
+                        "description.When it moves",
+                        line,
+                        "A When it moves line that starts with a metric needs a "
+                        "direction and a reason",
+                        "- [[metric_key]]: same way, explain why",
+                    )
+                elif carries_on:
+                    yield problem(
+                        codes.SEMANTIC_MOVES_WITH_FORM,
+                        "description.When it moves",
+                        line,
+                        "All that a When it moves line says of a metric stands on "
+                        "that one line",
+                        "Join this line to the one above it, or put what to check "
+                        "first above the list",
+                    )
+                else:
+                    after_metric = False
+                continue
+            after_metric = right_after = True
             pair = frozenset((metric.name, match[1]))
             if match[1] in linked:
                 yield problem(
                     codes.SEMANTIC_MOVES_WITH_REPEATED,
-                    "description.Moves with",
+                    "description.When it moves",
                     match[1],
-                    "A Moves with section names each metric once",
+                    "A When it moves section names each metric once",
                     f"Keep one line for [[{match[1]}]]",
                 )
                 continue
@@ -1208,9 +1258,9 @@ def reading_problems(
             if pair in pairs:
                 yield problem(
                     codes.SEMANTIC_MOVES_WITH_TWICE,
-                    "description.Moves with",
+                    "description.When it moves",
                     sorted(pair),
-                    "A Moves with link counts both ways",
+                    "A When it moves link counts both ways",
                     "Keep it on one of the two metrics",
                 )
             pairs.add(pair)

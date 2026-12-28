@@ -642,25 +642,26 @@ metric average_order_value_excl_vat {
   type: 'number'
   format: '#,##0.00'
   description: '''
-    **Definition:** The average net sales of one order, before refunds. Also called AOV or basket size.
-    **When to use:** To see if customers spend more each time.
-    - For how many items they buy, use [[average_number_of_items_per_order]].
-    - For the price of one item, use [[average_sales_price_excl_vat]].
+    **Definition:** What customers spend on items in one order, on average, before refunds.
+    **Question:** Do customers spend more each time they order?
     **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-    - One order per row; cancelled and test orders left out; VAT excluded.
-    - Refunds are not taken off, so the value does not fall as refunds arrive.
+    **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+    **Watch out:**
+    - Refunds are not taken off. It does not fall when an order is sent back.
+    **Use instead:**
+    - [[average_number_of_items_per_order]]: how many items customers buy at a time
+    - [[average_sales_price_excl_vat]]: the price of one item
   '''
   definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
 }
 ```
 
-`mb check` requires exactly three non-empty sections, each once and in order:
-Definition, When to use, Formula. Text before Definition and other labelled lines are refused.
-Definition includes other names as "Also called ...". When to use names the
-question, nearby metrics and reasons not to trust the number. Formula gives
-the calculation, row grain and exclusions in words, even for a dbt column
-reference. When labels share a word, When to use must link at least one of
-those metrics by key. The naming rules and metric tags still apply.
+`mb check` requires three non-empty sections, each once and in order:
+Definition, Question, Formula. Optional sections follow, each with one job
+(`docs/standards/naming.md`). Text before Definition and other labelled lines
+are refused. Formula gives the calculation and row grain in words, even for a
+dbt column reference. When labels share a word, Use instead must link at least
+one of those metrics by key. The naming rules and metric tags still apply.
 
 ### Terms
 
@@ -1548,7 +1549,7 @@ dataset the principal may not describe answers exactly like a missing one.
 | Tool | Input | Answer |
 |---|---|---|
 | `search` | `query`, `kinds?` (metric, dimension, dataset, term, report, model, column, source), `include_templates?`, `limit?` (10, at most 50) | anchors: `kind`, `id`, `name`, `summary` (240 characters), `aliases`, `score`, `from_template` |
-| `get_metric` | `name` (dataset-qualified, or an alias) | label, Definition, When to use, Formula, AQL, dataset, format, owner, tags, related terms, reports using it, a lineage summary (marts, root source columns), freshness |
+| `get_metric` | `name` (dataset-qualified, or an alias) | label, Definition, Question, Formula, the other description sections, AQL, dataset, format, owner, tags, related terms, reports using it, a lineage summary (marts, root source columns), freshness |
 | `get_dataset` | `name` | models, dimensions, metrics (anchors), freshness of each mart |
 | `get_term` | `name` or alias | definition, related metrics |
 | `trace_lineage` | `node`, `direction` (up, down, both), `level` (table, column), `depth?` (3, at most 10) | nodes and typed edges; nodes on one shared path collapsed into groups |
@@ -1706,7 +1707,7 @@ Hybrid, as the planner's search: pgvector by meaning, Postgres full text by
 words, reciprocal rank fusion (k 60, pool 30), exact name, key or alias
 matches first, the permission filter in the same query. Each node's
 `search_text` holds its label, description (including a metric's Definition
-and When to use), dimension and term aliases, and a one-line upstream
+and Question), dimension and term aliases, and a one-line upstream
 summary ("from fct_orders_base__orders.net_sales_excl_vat_eur, from shopify
 orders.total_price"), so a question about where a number comes from lands on
 the right node with its roots.

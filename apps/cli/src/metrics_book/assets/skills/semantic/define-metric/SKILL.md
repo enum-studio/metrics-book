@@ -39,27 +39,41 @@ amql.org is unversioned and does not name anfra; when it disagrees with the pin,
    rollup tags. A format is Excel's: up to 4 `;` sections, each with an optional
    `[>=2]` condition and `[status:better|warning|worse]` chip tag; the fourth
    is for text and takes no condition. See
-   [Format a metric's values](https://metricsbook.io/docs/guides/catalog/#format-a-metrics-values). Use exactly three non-empty description sections, once each,
-   in order: `Definition`, `When to use`, `Formula`, with no text before them.
-   Put other names in Definition as "Also called ..." with a full stop.
-   Each of those names points at one metric: no other visible metric in the
-   project may have it as another name, label or key.
-   When the label is too long for a tile, add one `**Short name:**` line after
-   Formula, such as `**Short name:** Visits`: pages show it and say the label on
-   hover. No other metric may have it as any of its names.
-   Put nearby questions, metric links and caveats in When to use.
-   Put the calculation, row grain and exclusions in Formula, linking every
-   metric the AQL references by bare name. Link a shared-word look-alike in
-   When to use if one exists.
+   [Format a metric's values](https://metricsbook.io/docs/guides/catalog/#format-a-metrics-values). Start the description with three non-empty sections,
+   once each, in order: `Definition` (what the number is, one sentence, two at
+   most), `Question` (as a person asks it) and `Formula` (the calculation in
+   words, what one row is and which day it counts on), with no text before them.
+   Then add the optional sections that have something to say, in this order, and
+   say each fact in one of them only: `Decision`, `Left out` (one
+   comma-separated line, no links), `Watch out` (a list, each item opening with
+   the point as a short sentence), `Use instead` (one
+   `- [[metric_key]]: what that one shows` line per metric), `When it moves`
+   (what to check first, then `- [[metric_key]]: same way`, `opposite way` or
+   `either way`, a comma and why; each pair once in the project), `Short name`,
+   `Also called` and `Read it by`.
+   A critical or high metric is warned about a missing Decision, Watch out or
+   When it moves.
+   `Short name` is at most 30 characters, such as `**Short name:** Visits`: the
+   metric's page and tiles show it. No other metric may have it as any of its
+   names. Each name in `Also called` points at one metric: no other visible
+   metric may have it as an alias, label or key.
+   Link every metric the AQL references by bare name in Formula. When another
+   metric shares a word of the label, link one of them in Use instead.
    Preserve template labels when reusing a template metric.
 
 For `average_order_value_excl_vat`, write:
 
 ```txt
 description: '''
-  **Definition:** The average net sales of one order, before refunds. Also called AOV or basket size.
-  **When to use:** To see if customers spend more each time. For how many items they buy, use [[average_number_of_items_per_order]]. Refunds are not taken off, so the value does not fall as refunds arrive.
-  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]]. One order per row; cancelled and test orders left out; VAT excluded.
+  **Definition:** What customers spend on items in one order, on average, before refunds.
+  **Question:** Do customers spend more each time they order?
+  **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
+  **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+  **Watch out:**
+  - Refunds are not taken off. It does not fall when an order is sent back.
+  **Use instead:**
+  - [[average_number_of_items_per_order]]: how many items customers buy at a time
+  **Also called:** AOV, basket size
 '''
 ```
 

@@ -26,7 +26,7 @@ const metric: Metric = {
   dataset: "shop",
   defined_in: null,
   definition: "A sale.",
-  when_to_use: null,
+  question: null,
   formula: "Sales less refunds.",
   aql: "orders",
   summary: null,
@@ -158,9 +158,14 @@ it("keeps the header and tabs while Values and Quality load, once the metric is 
   ).toBe("Quality");
   headerStays();
   expect(document.body.textContent).toContain("Loading the quality score");
+  // Which sections are written is said here, not on the Overview.
+  expect(document.querySelector("[data-completeness]")?.textContent).toContain(
+    "sections written",
+  );
 
   await click("Overview");
   headerStays();
+  expect(document.querySelector("[data-completeness]")).toBeNull();
 });
 
 it("keeps the header while the catalog tree is still loading", async () => {

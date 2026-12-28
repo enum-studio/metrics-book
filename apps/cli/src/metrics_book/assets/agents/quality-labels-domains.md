@@ -32,7 +32,7 @@ owning team, primary key and schedule are read; `mb quality --json` gives the
 `suggestion` for each gap. The project may add a section,
 for example `documentation: {metric: {sections: [{name: Accounting treatment,
 applies_to: "unit:money"}]}}`, or turn a core section off with
-`off: [Not for]`. Turning off a required section is refused with
+`off: [Watch out]`. Turning off a required section is refused with
 `conventions.required_section_off`. `block` is the sixth type: what a page's data
 blocks write under `about:`, where `applies_to` also takes `block:<kind>`, such
 as `block:table`. `mb conventions show --json` lists every type's sections.

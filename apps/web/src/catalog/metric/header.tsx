@@ -10,7 +10,7 @@ import { words } from "../formula/formula";
 import { BudgetTab } from "./budget/tab-link";
 import { isTemplateLibraryId, qualifiedMetricName } from "./identity";
 import { MetricOwnership } from "./ownership";
-import type { Metric } from "./queries";
+import { metricName, type Metric } from "./queries";
 
 export function MetricHeader({
   metric,
@@ -21,7 +21,12 @@ export function MetricHeader({
 }: {
   metric: Pick<
     Metric,
-    "name" | "label" | "tags" | "from_template" | "demo_business_owner"
+    | "name"
+    | "label"
+    | "tags"
+    | "from_template"
+    | "demo_business_owner"
+    | "documentation"
   >;
   dataset: string;
   datasetLabel?: string | null;
@@ -31,6 +36,8 @@ export function MetricHeader({
   const tier = metric.tags.find((tag) => tag.startsWith("tier:"))?.slice(5);
   const params = { dataset, metric: metric.name };
   const label = metric.label ?? sentence(words(metric.name));
+  // What people say aloud; the full name, which says exactly what it is, below.
+  const title = metricName(metric);
   const ref = {
     kind: "metric",
     target: `${dataset}.${metric.name}`,
@@ -69,8 +76,11 @@ export function MetricHeader({
         ]}
       />
       <h1 className="page-title" data-morph="name">
-        {label}
+        {title}
       </h1>
+      {title !== label && (
+        <p className="mt-1 text-meta text-ink-muted">{label}</p>
+      )}
       <MetricOwnership
         sampleOwner={metric.demo_business_owner}
         team={metric.tags.find((tag) => tag.startsWith("owner:"))?.slice(6)}

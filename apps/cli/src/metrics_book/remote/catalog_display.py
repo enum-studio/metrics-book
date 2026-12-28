@@ -43,7 +43,7 @@ def _anchor(value: JsonValue) -> str:
         cells[2] = f"{cell(item['label'], table=True)} ({cells[2]})"
     cells.extend(
         f"{key}={cell(item[key], table=True)}"
-        for key in ("not_the_same_as", "details")
+        for key in ("use_instead", "not_the_same_as", "details")
         if item.get(key)
     )
     return " | ".join(cells)
@@ -111,7 +111,7 @@ def metric_text(data: JsonValue) -> str:
         for item in [_object(value)]
     }
     answer = dict(answer)
-    for key in ("definition", "when_to_use", "formula"):
+    for key in ("definition", "question", "formula"):
         value = answer[key]
         if isinstance(value, str):
             answer[key] = METRIC_LINK.sub(
@@ -130,7 +130,7 @@ def metric_text(data: JsonValue) -> str:
             ("label", "Label"),
             ("summary", "Summary"),
             ("definition", "Definition"),
-            ("when_to_use", "When to use"),
+            ("question", "Question"),
             ("formula", "Formula"),
             ("aql", "AQL"),
             ("dataset", "Dataset"),

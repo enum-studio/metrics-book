@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[4]
 # Recorded wire answers use the API's spelling, including anfra column keys.
 ANSWERS = json.loads("""{
   "get_metric": {"id":"metric:sales.total","name":"sales.total","label":null,
-    "summary":"Sales","definition":"Sales","when_to_use":null,
+    "summary":"Sales","definition":"Sales","question":null,
     "formula":"Sum order totals.","aql":"sum(total)","dataset":"sales",
     "format":null,"owner":null,
     "tags":[],"built_from":{"anchors":[],"truncated":false},"used_by":{"anchors":[],"truncated":false},"mentions":{"anchors":[],"truncated":false},"mentioned_by":{"anchors":[],"truncated":false},

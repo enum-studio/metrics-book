@@ -31,7 +31,8 @@ import {
   type Metric,
   type Values,
 } from "./queries";
-import MetricValues, { Headline, ValuesFailure } from "./page";
+import { Headline } from "./headline";
+import MetricValues, { ValuesFailure } from "./page";
 import { Breakdown } from "./breakdown";
 import { MetricFailure } from "./page";
 

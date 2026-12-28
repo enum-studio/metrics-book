@@ -7,7 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+Project format 6. To upgrade: install the version that has it and run `mb upgrade <version>`. This is a breaking change.
+
+- **Every metric has one short template.** A description starts with Definition, Question and Formula. Then come Decision, Left out, Watch out, Use instead, When it moves, Short name, Also called and Read it by. Each fact has one place.
+- **A metric's page opens with its number.** It shows the short name, the definition beside the number and a chart against last year, then how the number adds up, what to watch out for and where to look for another number. The side column, the file path and the command are gone from the page.
+- **The API's field names change.** A metric answers `question` where it answered `when_to_use`, and has a new `use_instead` list. In `search` and `get_dataset` a metric has `use_instead` where it had `not_the_same_as`. In the answer of your own metrics, `caveats` is now `watch_out`.
+- **Upgrade notes.** `mb upgrade` moves your text: When to use goes to Question, Use instead and Watch out. Decisions and Why it matters go to Decision. Caveats and Not for go to Watch out. Not the same as goes to Use instead. Moves with joins When it moves. No written text is lost. It moves by rule, so read the moved texts afterwards. [Upgrading to format 6](/docs/guides/upgrading/#upgrading-to-format-6) has the rest.
+- **Two sections are never asked for.** The quality score leaves out Left out and Short name, since many metrics have nothing to say there. A Left out of more than one line, or with a metric link, is refused as `semantic.left_out_form`.
+- **`mb check` lints a project's models on several processors.** SQLFluff took one model after the other. Now up to eight processes share them, fewer where mb runs in a container with a limit on processors or memory. The findings and their order stay the same.
 
 ## 0.6.2 (2026-12-27)
 
@@ -19,7 +26,6 @@ Project format 5. To upgrade: `mb upgrade 0.6.2`. A project on 0.6.1 has nothing
 - **The jobs service names the settings its sender lacks.** It refused to start with `sync.unavailable` and a text about authorization. The refusal now lists the names that have no value.
 - **The [feeds of an app](/docs/guides/apps-with-a-backend/) are proven on BigQuery.** On a real account, new, changed and deleted rows arrived as they do on DuckDB. Until 0.6.1 the guide said that feeds had never been loaded there.
 - **Following columns through a project's models takes about a quarter of the time.** `mb check`'s policy tag check, the check in front of each publish and the catalog of a new image all do it. On a project with about 400 models, reading every model went from 17 to 4 seconds on a laptop, and wide models gain most. Which columns are masked does not change.
-- **`mb check` lints a project's models on several processors.** SQLFluff took one model after the other. Now up to eight processes share them, fewer where mb runs in a container with a limit on processors or memory. The findings and their order stay the same.
 - **A source that has nothing new no longer counts as behind.** A table that seldom changes, such as holidays or prices, put a warning on every Page that reads it 36 hours after its last row. When its source was asked and had nothing new, **Data freshness** now says "No new rows since 16 Dec. Checked 26 Dec, 06:35". A table that never had a row counts as checked too. The Targets tab, a metric's page, the home and the quality score go by the same time, so a score can rise. A resource that asks nobody, one that only reads rows it already had, one that fills several tables, shares its table with another resource or replaces it on each load, a failed load and a table with no load on record still warn. A source's own `warn_after` still goes by loads alone in the quality score. In the API's `data_freshness`, an input has the new `checked_at` where this is so, and `loaded_at` keeps its meaning. The new times come with the first load and build after the upgrade.
 - **A visitor of an open project can open Guides by its address.** With anonymous access on, a shared link to `/guides` or a reload of it asked for a sign-in, while the link in the menu worked. The guides themselves opened, and signed-in people were never affected.
 - **What an assistant asks you for no longer changes under your press.** Other values could arrive while the page was open, for instance after you had looked at another tab, and Approve then stood for those. The page now stays as you read it. If other values do arrive, it says so and holds Approve for half a second, and a double click approves once.

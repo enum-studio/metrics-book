@@ -3232,7 +3232,6 @@ export function createPageMarkdown(deps: Deps) {
             [
               detail.label ?? detail.name,
               detail.definition,
-              detail.when_to_use,
               ...Object.entries(detail.documentation ?? {}).map(
                 ([title, text]) => `### ${title}\n\n${text}`,
               ),

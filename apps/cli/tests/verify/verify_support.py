@@ -24,7 +24,7 @@ DETAIL = dict.fromkeys(
         "label",
         "summary",
         "definition",
-        "when_to_use",
+        "question",
         "formula",
         "aql",
         "dataset",

@@ -148,3 +148,58 @@ it.each(["named", "team", "anonymous", "library"])(
     }
   },
 );
+
+it.each([
+  ["Sales", "Total net sales excl VAT"],
+  [undefined, "Total net sales excl VAT"],
+])(
+  "titles the page with the short name %s and the full one under it",
+  async (shortName, label) => {
+    Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+    const client = new QueryClient({
+      defaultOptions: { queries: { enabled: false, retry: false } },
+    });
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <MetricHeader
+            metric={{
+              name: "total_net_sales",
+              label,
+              tags: [],
+              from_template: false,
+              documentation: shortName ? { "Short name": shortName } : {},
+            }}
+            dataset="template:shop@1.2/dataset:shop"
+            active="about"
+          />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const container = document.createElement("div"),
+      root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={client}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>,
+        );
+        await router.load();
+      });
+      const title = container.querySelector("h1");
+      expect(title?.textContent).toBe(shortName ?? label);
+      // Only a short name leaves the full one to be said, once.
+      expect(container.textContent.split(label)).toHaveLength(2);
+      expect(title?.nextElementSibling?.textContent === label).toBe(
+        shortName !== undefined,
+      );
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      client.clear();
+    }
+  },
+);

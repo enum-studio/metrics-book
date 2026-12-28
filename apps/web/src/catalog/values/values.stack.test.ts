@@ -69,7 +69,7 @@ it("shares the About header and retains the Values search", async () => {
       "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat/values?period=90d&grain=day&breakdown=channel&lines=true",
     );
     await check(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Total net sales excl VAT",
+      "Net sales",
     );
     await check(
       page.getByRole("link", { name: "Sales", exact: true }),
@@ -105,7 +105,7 @@ it("opens validated controls, filters without losing members, shares line mode a
       "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat/values?period=evil&grain=evil&breakdown=evil",
     );
     await check(page.locator("[data-values-chart] svg")).toBeVisible();
-    await check(page.locator("h1")).toHaveText("Total net sales excl VAT");
+    await check(page.locator("h1")).toHaveText("Net sales");
     await check(
       page.getByRole("link", { name: "Values", exact: true }),
     ).toHaveAttribute("aria-current", "page");

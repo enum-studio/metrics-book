@@ -30,7 +30,7 @@ it("loads generated metric documentation without making it policy attributes", a
             siblings: [],
             children: [{ metric: "orders", sign: -1 }],
           },
-          documentation: { "Why it matters": "Pays the bills." },
+          documentation: { Decision: "Pays the bills." },
           moves_with: [],
         },
       },
@@ -38,7 +38,7 @@ it("loads generated metric documentation without making it policy attributes", a
   );
   expect(catalog.metricDocumentation?.("sales", "total_sales")).toMatchObject({
     who_may_see: "Everyone signed in",
-    documentation: { "Why it matters": "Pays the bills." },
+    documentation: { Decision: "Pays the bills." },
   });
   expect(catalog.metricDocumentation?.("other", "total_sales")).toBeNull();
   const copy = catalog.metricDocumentation?.("sales", "total_sales");

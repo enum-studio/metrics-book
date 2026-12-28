@@ -200,7 +200,7 @@ Naming one of these ids as a key, in `off` or in `exceptions` is refused with
 | `tags.families` | `unit`, `tier`, `direction`, `rollup`, one domain tag, tag spelling | The catalog tree, the metric page, the values page and domain viewer roles read them. |
 | `tags.sensitivity` | Every `sensitivity:` tag is refused; a restricted domain closes a dataset | Older policies closed on the tag and current ones ignore it. |
 | `tags.template` | The template tag | Rule 9 in `AGENTS.md` needs it. |
-| `descriptions.lines` | `Definition`, `When to use`, `Formula`, then optionally `Why it matters`, `Not for`, `Short name`, `Also called`, `Not the same as`, `Caveats`, `Decisions`, `When it moves`, `Moves with`, `Read it by` | The runner, the MCP tool `get_metric`, the CLI catalog and the web catalog parse them. |
+| `descriptions.lines` | `Definition`, `Question`, `Formula`, then optionally `Decision`, `Left out`, `Watch out`, `Use instead`, `When it moves`, `Short name`, `Also called`, `Read it by` | The runner, the MCP tool `get_metric`, the CLI catalog and the web catalog parse them. |
 | `descriptions.short_name` | `Short name` | The page catalog, the runner and the home page read the `Short name` section. |
 | `descriptions.aliases_phrase` | `Also called` | The runner, search and the web dataset page read the `Also called` section. |
 | `semantic.serving_table` | `data_source_name: 'serve'` and `table_name: '"marts"."<mart>"'` | Catalog lineage reads `table_name`, and sync checks require the `serve` data source. |
@@ -239,8 +239,9 @@ consuming agent learns meaning from the object and needs no copy of the style.
 
 **Language.** Labels and prose may be in any language. A project keeps ASCII keys
 such as `antal_ordrer` and `er_aktiv`, with real Danish labels and descriptions, and
-`label_folds` connects the two. The markers `Definition`, `When to use`, `Formula`,
-`Aliases`, `Not the same as`, `Values` and `Also called` stay in English, because the
+`label_folds` connects the two. The markers `Definition`, `Question`, `Formula`,
+`Use instead`, `When it moves`, `Also called`, and a term's `Aliases`,
+`Not the same as` and `Values` stay in English, because the
 catalog, API, MCP, CLI and web parse them. Three limits remain:
 
 - Only `, ` and ` or ` separate aliases.

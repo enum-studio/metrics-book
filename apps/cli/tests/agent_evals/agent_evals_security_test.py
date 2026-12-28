@@ -804,7 +804,7 @@ def test_discount_grader_requires_metric_shape_and_reconciliation(
   metric share_of_sales_with_discount_code_excl_vat {
     label: 'Share of sales with discount code excl VAT'
     description: '''**Definition:** Sales with a discount code divided by all sales.
-**When to use:** To see the sales share.
+**Question:** To see the sales share.
 **Formula:** Discounted sales divided by net sales excluding VAT.
 '''
     definition: @aql discounted_sales / total_net_sales_excl_vat ;;

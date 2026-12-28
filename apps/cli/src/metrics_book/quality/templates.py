@@ -57,7 +57,7 @@ class Template:
 
 
 def slug(name: str) -> str:
-    """`When to use` is `when_to_use`: a stable id for a section."""
+    """`Watch out` is `watch_out`: a stable id for a section."""
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
@@ -89,17 +89,16 @@ LAYER_TAGS: Mapping[str, str] = {
 CORE_SECTIONS: Mapping[str, tuple[Section, ...]] = {
     "metric": (
         _core("Definition", required=True),
-        _core("When to use", required=True),
+        _core("Question", required=True),
         _core("Formula", required=True),
-        _core("Why it matters"),
-        _core("Not for"),
-        _core("Not the same as"),
-        _core("Caveats"),
-        _core("Decisions"),
+        _core("Decision"),
+        _core("Left out", asked=False),
+        _core("Watch out"),
+        _core("Use instead"),
         _core("When it moves"),
-        _core("Moves with"),
-        _core("Read it by"),
+        _core("Short name", asked=False),
         _core("Also called"),
+        _core("Read it by"),
     ),
     "model": (
         _core("Grain first", required=True, section_id="grain"),
@@ -288,7 +287,7 @@ def parse_documentation(
                 f"{where}.off",
                 listed,
                 "A list of core section names.",
-                "Use a list such as [Not for].",
+                "Use a list such as [Watch out].",
             )
             listed = []
         turned_off: list[str] = []

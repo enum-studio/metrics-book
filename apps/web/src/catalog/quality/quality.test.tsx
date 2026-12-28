@@ -78,7 +78,7 @@ const gap = (key: string, gain: number): ProjectQuality["gaps"][number] => ({
   checks: [
     {
       dimension: "documentation",
-      check: "Caveats",
+      check: "Watch out",
       missing_points: 5,
       who: "git",
       file: "metrics/shop.yml",
@@ -247,7 +247,7 @@ async function openTab(answer: ResourceQuality | "404") {
 }
 
 const NO_SCORE =
-  "No score yetThe score is computed after the next pipeline run. To score your working tree now, run mb quality --local.";
+  "No score yetThe score is computed after the next pipeline run.";
 
 it("says when the project's score will appear before the first run", async () => {
   await openPage("", EMPTY);
@@ -256,9 +256,8 @@ it("says when the project's score will appear before the first run", async () =>
   );
   expect(document.querySelector("[data-quality-page]")).toBeNull();
   expect(document.querySelector("[data-quality-chart]")).toBeNull();
-  expect(
-    document.querySelector("[data-empty-state] code")?.className,
-  ).toContain("whitespace-nowrap");
+  // The page is for a reader: no command to run.
+  expect(document.querySelector("[data-empty-state] code")).toBeNull();
 });
 
 it("lives in Settings, offers no catalog path, and sits in the Settings frame", async () => {
@@ -429,9 +428,8 @@ it("treats a 404 on the Quality tab as no score for the resource", async () => {
     NO_SCORE,
   );
   expect(document.querySelector('[role="alert"]')).toBeNull();
-  expect(
-    document.querySelector("[data-empty-state] code")?.className,
-  ).toContain("whitespace-nowrap");
+  // The page is for a reader: no command to run.
+  expect(document.querySelector("[data-empty-state] code")).toBeNull();
   expect(
     document.querySelector("[data-quality-tab-empty]")?.className,
   ).toContain("mt-6");
@@ -709,13 +707,14 @@ it("leaves the File cell empty for a check with no file", async () => {
 });
 
 it("names every check id the score defines", () => {
-  expect(CHECK_IDS).toHaveLength(35);
+  expect(CHECK_IDS).toHaveLength(30);
   for (const id of CHECK_IDS) {
     expect(checkName(id)).not.toBe(id);
     expect(checkName(id)).toMatch(/^[A-Z][A-Za-z ]+$/);
   }
   expect(checkName("definition")).toBe("What it measures");
-  expect(checkName("not_for")).toBe("When not to use");
+  expect(checkName("watch_out")).toBe("What to watch out for");
+  expect(checkName("use_instead")).toBe("What to use instead");
   expect(checkName("inputs_fresh")).toBe("Inputs are fresh");
   expect(checkName("a_project_section")).toBe("A project section");
 });

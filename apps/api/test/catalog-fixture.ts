@@ -126,7 +126,7 @@ export async function seedMetricLinks(fixture: Fixture) {
         JSON.stringify({
           summary: text,
           definition_text: text,
-          when_to_use: text,
+          question: text,
           formula: text,
         }),
         own === fixture.id.margin
@@ -320,11 +320,11 @@ export async function seedCatalog(migrator: pg.Pool): Promise<Fixture> {
       {
         dataset: sales,
         description:
-          "**Definition:** Net sales of the shop. Also called revenue.\n**When to use:** Track sales. For checkout totals, use Total order value incl VAT.\n**Formula:** Sum order net amounts, VAT excluded.",
+          "**Definition:** Net sales of the shop. Also called revenue.\n**Question:** Track sales. For checkout totals, use Total order value incl VAT.\n**Formula:** Sum order net amounts, VAT excluded.",
         attrs: {
           summary: "Net sales of the shop. Also called revenue.",
           definition_text: "Net sales of the shop. Also called revenue.",
-          when_to_use:
+          question:
             "Track sales. For checkout totals, use Total order value incl VAT.",
           formula: "Sum order net amounts, VAT excluded.",
           aliases: [`${prefix} revenue`, `${prefix} Turnover`],

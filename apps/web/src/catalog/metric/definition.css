@@ -115,16 +115,16 @@ details[open] > summary .fold-chevron {
 .facts > [data-source] > dt::after {
   @apply opacity-0;
 }
-/* Hovering or tabbing anywhere in the side column shows every mark at once. */
-aside:hover .facts > [data-source] > dt::after,
-aside:focus-within .facts > [data-source] > dt::after {
+/* Hovering or tabbing in a row's facts shows every mark there at once. */
+.facts:hover > [data-source] > dt::after,
+.facts:focus-within > [data-source] > dt::after {
   @apply opacity-100;
 }
 @media (hover: none) {
   .facts > [data-source] > dt::after {
     display: none;
   }
-  aside:focus-within .facts > [data-source] > dt::after {
+  .facts:focus-within > [data-source] > dt::after {
     display: inline;
   }
 }
@@ -132,4 +132,73 @@ aside:focus-within .facts > [data-source] > dt::after {
 .side-fold[open] .facts > [data-source] > dt::after {
   display: inline;
   @apply opacity-100;
+}
+.fact-marks .facts > [data-source] > dt::after {
+  display: inline;
+  @apply opacity-100;
+}
+
+/* The metric page: what it is and its number first, then what it is made of. */
+.metric-hero {
+  @apply mt-6 grid min-w-0 gap-6;
+}
+.metric-lead {
+  @apply max-w-(--measure) min-w-0 text-heading leading-snug text-pretty text-ink;
+}
+.metric-asks {
+  @apply max-w-(--measure) min-w-0 space-y-4 self-start;
+}
+.metric-now {
+  @apply min-w-0;
+}
+@media (width >= 1024px) {
+  .metric-hero[data-number] {
+    grid-template: auto 1fr / minmax(0, 5fr) minmax(0, 7fr);
+    @apply gap-x-14;
+  }
+  .metric-hero[data-number] > .metric-now {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+.metric-sum {
+  @apply mt-8 min-w-0 rounded-card bg-sunken p-4 break-words sm:p-6;
+}
+.metric-left-out {
+  @apply mt-5 border-t border-border pt-4 text-ink-secondary;
+}
+/* One term a row on a phone, its sign before it; side by side where they fit. */
+.metric-equation {
+  @apply mt-0 mb-5 grid list-none gap-3 p-0;
+}
+.metric-term {
+  @apply grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-baseline gap-x-2;
+}
+.metric-term > :first-child {
+  @apply text-heading text-ink-muted;
+}
+.metric-term strong {
+  @apply block text-heading font-semibold tracking-tight text-ink tabular-nums;
+}
+.metric-pair {
+  @apply mt-10 grid min-w-0 gap-10;
+}
+@media (width >= 768px) {
+  .metric-equation {
+    @apply flex flex-wrap items-baseline gap-x-6 gap-y-4;
+  }
+  .metric-term {
+    @apply flex gap-x-6;
+  }
+  .metric-term[data-first] > :first-child {
+    display: none;
+  }
+  .metric-pair {
+    @apply grid-cols-2 gap-12;
+  }
+  .metric-pair > :only-child {
+    @apply col-span-2;
+  }
+  .metric-facts {
+    @apply grid grid-cols-2 gap-x-8 gap-y-4 xl:grid-cols-3;
+  }
 }

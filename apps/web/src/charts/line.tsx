@@ -118,6 +118,9 @@ const DOTTED_SWATCH =
 const PLOT_TOP = 40;
 const LEGEND_ROW = 12 + LEGEND.itemGap;
 
+/** The steps from a category to the end whose values can still change. */
+export type Band = { from: string };
+
 /** One empty list, so a chart without notes keeps its option between renders. */
 const NO_MARKERS: readonly Marker[] = [];
 
@@ -151,6 +154,8 @@ const END_SHARE = 0.35;
  * `dotLonePoints` marks a value with none on either side, which a line without
  * symbols does not draw. `fromZero` starts the value axis at zero instead of
  * near the smallest value.
+ * `band` shades the last steps, whose values can still change; the caller says why.
+ * `short` is a lower chart, beside a number.
  * `onSelect` hears the category of a point a reader clicks; its tooltip says
  * what a click opens.
  */
@@ -172,6 +177,8 @@ export function LineView({
   onSelect,
   dotLonePoints = false,
   fromZero = false,
+  band,
+  short = false,
 }: {
   categories: readonly string[];
   lines: readonly Line[];
@@ -192,6 +199,8 @@ export function LineView({
   onSelect?: (category: string) => void;
   dotLonePoints?: boolean;
   fromZero?: boolean;
+  band?: Band;
+  short?: boolean;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init>>(null);
@@ -247,6 +256,20 @@ export function LineView({
         color: colour(line),
       },
       itemStyle: { color: colour(line) },
+      ...(index === 0 && band !== undefined
+        ? {
+            markArea: {
+              silent: true,
+              itemStyle: { color: theme.band.ground },
+              data: [
+                [{ xAxis: band.from }, { xAxis: categories.at(-1) }] as [
+                  { xAxis: string },
+                  { xAxis: string | undefined },
+                ],
+              ],
+            },
+          }
+        : {}),
       ...(index === 0 && markers.length > 0
         ? {
             markPoint: {
@@ -858,6 +881,7 @@ export function LineView({
     selectable,
     dotLonePoints,
     fromZero,
+    band,
   ]);
   const summary = sparkline
     ? rangeSummary({
@@ -920,7 +944,9 @@ export function LineView({
       }
       onBlur={sparkline && steppable ? hideTip : undefined}
       data-line-chart
-      className={sparkline ? "h-8 min-w-0" : "h-72 min-w-0"}
+      className={
+        sparkline ? "h-8 min-w-0" : short ? "h-56 min-w-0" : "h-72 min-w-0"
+      }
     />
   );
   const summaryLine =

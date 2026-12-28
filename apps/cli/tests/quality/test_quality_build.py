@@ -28,7 +28,7 @@ Dataset shop {
     type: 'number'
     description: '''
       **Definition:** The sum of sales.
-      **When to use:** To see sales.
+      **Question:** To see sales.
       **Formula:** Sum of net sales.
     '''
     definition: @aql 1 ;;
@@ -211,19 +211,48 @@ def test_a_metric_splits_documentation_points_evenly_across_its_sections(
     resource = by_key(quality_document(project, manifest))["metric:shop.total_sales"]
     documentation = [c for c in resource["checks"] if c["dimension"] == "documentation"]
 
-    assert [c["points"] for c in documentation] == [5] * 7 + [4] * 5
+    assert [c["points"] for c in documentation] == [7] + [6] * 8
     assert sum(c["points"] for c in documentation) == 55
     assert {c["check"]: c["earned"] for c in documentation[:4]} == {
         "definition": 1.0,
-        "when_to_use": 1.0,
+        "question": 1.0,
         "formula": 1.0,
-        "why_it_matters": 0.0,
+        "decision": 0.0,
     }
     assert [c["required"] for c in documentation[:4]] == [True, True, True, False]
+    # Left out and Short name are written when they help, so they cost nothing.
+    assert not {"left_out", "short_name"} & {c["check"] for c in documentation}
     assert resource["template_file"] == "docs/standards/naming.md"
     assert check(resource, "owning_team")["earned"] == 1.0
     assert check(resource, "business_owner")["who"] == "app"
     assert check(resource, "tests_pass")["earned"] is None
+
+
+def test_a_project_can_require_the_sections_the_score_does_not_ask_for(
+    project: Path, manifest: dict[str, Any]
+) -> None:
+    (project / "conventions.yml").write_text(
+        yaml.safe_dump(
+            {
+                "format": 1,
+                "documentation": {
+                    "metric": {
+                        "sections": [
+                            {"name": "Left out", "required": True},
+                            {"name": "Short name", "required": True},
+                        ]
+                    }
+                },
+            }
+        )
+    )
+    resource = by_key(quality_document(project, manifest))["metric:shop.total_sales"]
+
+    for name in ("left_out", "short_name"):
+        found = check(resource, name)
+        assert (found["required"], found["earned"], found["points"]) == (True, 0.0, 5)
+    documentation = [c for c in resource["checks"] if c["dimension"] == "documentation"]
+    assert sum(c["points"] for c in documentation) == 55
 
 
 def test_a_project_section_applies_only_to_the_tagged_metrics(
@@ -235,7 +264,7 @@ def test_a_project_section_applies_only_to_the_tagged_metrics(
                 "format": 1,
                 "documentation": {
                     "metric": {
-                        "off": ["Not for", "Moves with"],
+                        "off": ["Watch out", "When it moves"],
                         "sections": [
                             {"name": "Accounting treatment", "applies_to": "unit:money"}
                         ],
@@ -251,10 +280,14 @@ def test_a_project_section_applies_only_to_the_tagged_metrics(
     )
 
     added = check(money, "accounting_treatment")
-    assert (added["origin"], added["earned"], added["points"]) == ("project", 0.0, 5)
+    assert (added["origin"], added["earned"], added["points"]) == ("project", 0.0, 6)
     assert not [c for c in count["checks"] if c["check"] == "accounting_treatment"]
     for resource in (money, count):
-        assert not [c for c in resource["checks"] if c["check"] == "not_for"]
+        assert not [
+            c
+            for c in resource["checks"]
+            if c["check"] in ("watch_out", "when_it_moves")
+        ]
         assert (
             sum(
                 c["points"]
@@ -373,7 +406,7 @@ def test_scores_roll_up_by_type_share_and_gaps_rank_by_gain(
     # three times as much on it as on the plain metric.
     def gain(key: str) -> float:
         row = next(g for g in gaps if g["resource"]["key"] == key)
-        return next(c["gain"] for c in row["checks"] if c["check"] == "why_it_matters")
+        return next(c["gain"] for c in row["checks"] if c["check"] == "decision")
 
     assert gain("shop.total_sales") == pytest.approx(
         3 * gain("shop.number_of_orders"), abs=0.02

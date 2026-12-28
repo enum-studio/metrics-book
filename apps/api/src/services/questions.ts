@@ -1441,7 +1441,7 @@ export function createQuestions(deps: {
           );
           await allow(undefined, rows.length);
           const section: Record<Kind, (key: string) => string> = {
-            metric: (key) => `The Definition or When to use of metric ${key}`,
+            metric: (key) => `The Definition or Watch out of metric ${key}`,
             dataset: (key) => `The description of dataset ${key}`,
             report: (key) =>
               `The description of report ${key} in apps/_meta.yaml`,

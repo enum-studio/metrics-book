@@ -31,23 +31,20 @@ const metric = `metric total_net_sales_excl_vat {
   label: 'Total net sales excl VAT'
   description: '''
     <b>**Definition:**</b> What customers
-    paid for items after sale prices,
+    paid for items, after sale prices,
     discounts and refunds.
-
-    <b>**When to use:**</b> To see sales.
-    - For checkout, use
-      [[total_order_value_incl_vat]].
-    - <b>Recent weeks</b> read high until
-      refunds arrive.
-
-    <b>**Formula:**</b> Sum item sales after
-    discounts less item refunds, on
-    the order's day.
+    <b>**Question:**</b> How much did we
+    sell, once refunds are taken off?
     ...
-    <b>**Not the same as:**</b>
-    [[total_net_sales_before_refunds_excl_vat]]
-    leaves refunds in, so it reads
-    higher until refunds arrive.
+    <b>**Watch out:**</b>
+    - Recent weeks read high. A refund
+      counts on the day of the order,
+      so it can still arrive.
+    ...
+    <b>**Use instead:**</b>
+    - [[total_order_value_incl_vat]]:
+      what customers paid at checkout,
+      with shipping and VAT
   '''
 }`;
 
@@ -77,7 +74,7 @@ const ask = `<span class="p">$</span> mb search "net sales" --kinds metric --jso
 const faq = [
   {
     q: "Who writes the catalog?",
-    a: "Your agent, in the metric's own definition in your project, in sections such as Definition, When to use and Formula. A person reviews it. <code>mb check</code> warns when a critical metric leaves out a section it needs.",
+    a: "Your agent, in the metric's own definition in your project, in sections such as Definition, Question and Watch out. A person reviews it. <code>mb check</code> warns when a critical metric leaves out a section it needs.",
   },
   {
     q: "Who owns a metric?",

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { sentence } from "../../shell/text";
+import { sentence, shownName } from "../../shell/text";
 import { words } from "../formula/formula";
 import type { Metric } from "./queries";
 
@@ -47,7 +47,7 @@ export function TreeFormula({
                     title={child.date ?? child.metric}
                     className="link"
                   >
-                    {child.label ?? sentence(words(child.metric))}
+                    {shownName(child, words(child.metric))}
                   </Link>
                 </span>
               );

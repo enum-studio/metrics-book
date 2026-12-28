@@ -473,7 +473,7 @@ the query runs.
 ## Metric documentation in the catalog
 
 From 2026-10-29, the AML reader stores metric description sections as
-`definition_text`, `when_to_use` and `formula`. The metric summary is the
+`definition_text`, `question`, `use_instead` and `formula`. The metric summary is the
 whole Definition section; anchors cut it at 240 characters. Executable AML
 field definitions are stored as `aql` for metrics and dimensions. Dimensions
 keep their existing aliases, distinction text and first-sentence summary.
@@ -483,8 +483,8 @@ model keeps `measure_reads`, the same for each measure. `null` says that a defin
 holds something not known for certain. Only the plan of the rows behind a number uses
 them. They are not returned, as a definition may name what a reader may not see.
 
-`get_metric` returns `definition` (the prose), `when_to_use`, `formula` and
-`aql`, alongside its identity, dataset, format, owner, tags, terms, reports,
+`get_metric` returns `definition` (the prose), `question`, `use_instead`,
+`formula` and `aql`, alongside its identity, dataset, format, owner, tags, terms, reports,
 lineage, freshness and catalog stamp. Its optional, nullable `defined_in` names
 the AML path recorded on the containing dataset. It is absent on older APIs
 and null when the catalog has no path. The query uses the same visibility
@@ -497,8 +497,8 @@ an anchor, a lineage or page hover sentence and report answers, goes through
 the metric this reader's visibility shows and AML does not hide, else as its
 key in words (`namedReferences` in `@metrics-book/charts`, which the SPA uses
 too). Full descriptions keep their links for a renderer that draws them, and
-`not_the_same_as` keeps its keys for agents. The SPA's renderer links a key that has a
-page. A metric AML hides has none: on a metric's own page, card and sheet its label comes
+`use_instead` and `not_the_same_as` keep their keys for agents. The SPA's renderer
+links a key that has a page. A metric AML hides has none: on a metric's own page, card and sheet its label comes
 from the `built_from` and `mentions` anchors of the same answer, which the reader's
 visibility decided, and stands as plain words. Any other key reads as its words, so an
 unknown metric and one the reader may not see look the same, and no brackets are shown. AQL preserves string literals, functions, named
@@ -522,7 +522,16 @@ hidden metric, so authors should know these definitions are withheld from
 every reader: one naming a model whose name is also a dataset's, one with a
 relationship path of three or more parts, such as `orders.customer.country`,
 and one naming a model the catalog does not hold. Other sections, such
-as Definition and When to use, are prose and keep the per-name replacement.
+as Definition and Watch out, are prose and keep the per-name replacement. Use
+instead and When it moves say things about other metrics, which would tell that a
+hidden one exists. Where such a section names a metric the reader may not see, by
+its link or key, it keeps only its one-line items about one linked metric,
+`- [[key]]: ...`, that name nothing hidden; a section left empty goes. An entry of
+`moves_with` or `use_instead` whose reason names one goes too. An earlier version
+dropped the lines about the hidden metric and kept the rest: every review found one
+more layout, such as a table or a list under its lead-in, where what was said of it
+stayed. A name in plain words, such as "net sales", is not recognised, here or in
+other prose: metrics are named after ordinary words, as in "orders fell".
 
 Metrics, datasets and lineage can also carry `data_freshness` for the serving
 warehouse generation. `transformed_at` is the oldest confirmed build among the
@@ -651,7 +660,7 @@ a page of old data drew no warning at all. A catalog job that cannot read the
 dates says so in its log (`mbr: catalog.freshness_unread`).
 
 Search holds and embeds the description,
-including Definition and When to use, so "Also called Revenue" remains
+including Definition and Question, so "Also called Revenue" remains
 findable. Past a bound, only its start: search holds 100,000 bytes of a
 description and 200,000 of a node's whole text, under Postgres' 1 MiB
 `tsvector` limit, and embeds the first 8,000 bytes of that text. A dimension that a dataset's file declares is the exception: search
@@ -705,16 +714,16 @@ those fields and keep the same API meaning.
 From 2026-12-16. anfra has the AML field `ai_context` for notes to agents. We
 do not read it. anfra 0.26.0 accepts it on datasets, models, dimensions,
 measures and metrics, and returns it from neither `show` nor `search`. The
-description sections already say what such a note would: 115 of the template's
-116 metrics have "Not the same as" and "Caveats". They are checked by `mb
-check`, redacted for each reader and shown to people, so nothing is said to an
-agent that a person cannot read. A second text could disagree with them.
+description sections already say what such a note would, in "Use instead" and
+"Watch out". They are checked by `mb check`, redacted for each reader and shown
+to people, so nothing is said to an agent that a person cannot read. A second
+text could disagree with them.
 
 What was missing is that an agent did not see them when it chose a field:
 
-- `search` and `get_dataset` answer `not_the_same_as` with each metric that has
-  the section, and `search` with each term. The catalog job stores it as its own
-  attribute, as it already did for terms.
+- `search` and `get_dataset` answer `use_instead` with each metric that has the
+  section, and `not_the_same_as` with each term. The catalog job stores each as
+  its own attribute.
 - The REST dataset detail can include `period_dimensions`, the distinct dates
   from the values definitions of its visible metrics. A custom drawing uses
   these dates for the current and comparison periods. An empty list means
@@ -742,8 +751,8 @@ What was missing is that an agent did not see them when it chose a field:
 - Of a description that is not a metric's, the catalog keeps the summary,
   `**Aliases:**` and `**Not the same as:**`. Nothing reads another section as
   an attribute, and a label such as `**Hidden:**` must not set one.
-- "Not for" and "Caveats" stay in `get_metric`. In `get_dataset` they would add
-  about 4,000 characters for the sales dataset, after the choice is made.
+- "Watch out" stays in `get_metric`. In `get_dataset` it would add text for
+  every metric after the choice is made.
 
 The MCP tool `get_dataset` answers an outline: each metric and each field once,
 with one line, and `more: true` on a field whose text goes on. The agent reads

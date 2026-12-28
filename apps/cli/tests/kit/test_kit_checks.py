@@ -25,7 +25,7 @@ from metrics_book.palettes.render import block
 from metrics_book.palettes.resolve import resolve
 
 STACK = """\
-format: 5
+format: 6
 name: acme
 core: 0.1.0
 warehouse:

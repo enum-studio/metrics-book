@@ -28,9 +28,9 @@ Most of the parts are already built. The gaps are in how they are shown.
   `metric_card`, `naming`, `glossary` and `metric_list`. The template ships
   `pages/guides/how-the-business-works.yml`.
 - **Documentation is in the project format.** `docs/standards/naming.md`
-  defines a description's sections. Definition, When to use and Formula are
-  required. Why it matters, Not for, Also called, Not the same as, Caveats,
-  Decisions, When it moves, Moves with and Read it by are optional. The tags
+  defines a description's sections. Definition, Question and Formula are
+  required. Decision, Left out, Watch out, Use instead, When it moves, Short
+  name, Also called and Read it by are optional. The tags
   `importance:` and `owner:<team>` are also defined there. The template's
   datasets fill them. The API returns them as `documentation` and
   `moves_with` (`apps/api/src/services/catalog-shapes.ts`).
@@ -50,8 +50,8 @@ Most of the parts are already built. The gaps are in how they are shown.
 2. Nothing shows where a euro of sales goes, or why a number moved.
 3. A metric link in a guide navigates away, so the reader loses their place.
 4. There is no time budget, so nothing keeps the guides inside 15 minutes.
-5. The metric definition page from wave 3 shows Definition and When to use.
-   It leaves out the other nine sections the project already writes.
+5. The metric definition page from wave 3 shows only the required sections.
+   It leaves out the others the project already writes.
 6. The shell lists guides under their folder name, between dashboards.
 7. The Markdown agents get from `get_page` has no values in its sums, and no
    eval proves an agent learns the business from it.
@@ -151,7 +151,7 @@ last year.
   paragraph on why the metric moved: each term's share of the change, in
   proportion to its log change. The larger term is named first. Below that it
   lists the metric's influences edges as "What moves it", each with the
-  direction and reason from Moves with.
+  direction and reason from When it moves.
   - The split is computed in `apps/api/src/services/` and returned with the
     block, so the page and `get_page` say the same sentence.
 - **`areas`** gains the headline values. **`metrics`** gains the tier rows
@@ -160,13 +160,12 @@ last year.
 ### G5. A metric opens beside the guide
 
 - Every metric link in a guide opens a sheet on the right: card, bridge row,
-  prose `[[link]]` and Moves with entry alike. The sheet holds the
+  prose `[[link]]` and When it moves entry alike. The sheet holds the
   `metric_card` content in the standard's order:
   - the definition, then the value and its change;
   - the formula, from the tree;
-  - Moves with;
-  - Why it matters, When to use, Not for, Not the same as, Decisions, When it
-    moves, Caveats, Read it by and Also called;
+  - Question, Decision, Left out, Watch out, When it moves, Use instead, Read
+    it by and Also called;
   - Who may see it and the business owner.
 - The footer has "View full page", to `/catalog/metrics/$dataset/$metric`,
   and a button that copies the key.
@@ -182,49 +181,14 @@ last year.
 ### G6. The metric definition page holds every section, folding the rest
 
 This extends wave 3's definition page (`apps/web/src/catalog/metric/page.tsx`).
+The page opens with what stops a wrong reading and keeps the rest a click away.
+Its sections, order and rules are in
+`docs/specs/2026-12-27-metric-page-and-template.md`.
 
-Martin asked on 30 November 2026 for a cleaner first glance with the rest a
-click away. Sections that stop a wrong reading stay open; the rest fold.
-
-- **Main column, open:**
-  - What it measures;
-  - When to use and Not the same as, side by side;
-  - Caveats, set apart;
-  - How it is computed: the formula from the tree, above the AML.
-- **Main column, folded.** Each fold is a `<details>` row with its title and
-  a one-line preview, closed on load:
-  - Why it matters, opening to Why it matters and Not for;
-  - Decisions it drives, opening to Decisions and When it moves;
-  - Moves with, with its count and the first two names, "Orders, Average
-    order value and 3 more";
-  - Built from, "Sales dataset, `fct_orders` and 4 models". The lineage
-    graph sits inside this fold, under the chain, with "Open full lineage";
-  - Related metrics, "Used in 3, mentioned in 12", opening to Made from,
-    Used in and Mentioned in;
-  - Changes, with its count and the latest, "Exclude test orders from net
-    sales, 12 Nov".
-- **Side column**, in this order:
-  - the completeness panel;
-  - Trust: status, freshness now, tests, freshness target, closed periods;
-  - Owners: business, technical, budget owner;
-  - Reading it: better when, format, how it adds up, time grain, split by,
-    and Read it by when written;
-  - Used on, closed, with its count and "1 page, 4 reports";
-  - Details, closed: name in code with a copy button, Also called, dataset,
-    time column, tier, importance, tags, Explained in (the guides that name
-    this metric, and its area page), labels and the project's own fields.
-- Usage counts are not on this page; they live in the Usage report and the
-  header's reader chip. Followers are not listed.
-- An unwritten section is never hidden. A folded one previews "Not written
-  yet" and says it inside. An empty side fact is not a row of its own; the
-  completeness panel names it.
-- Where a fact comes from (git, app, measured) shows on hover or focus on a
-  desktop, and inside the open Details beside its legend everywhere.
-- A completeness line counts the sections written. `mb check` warns with
-  `semantic.section_missing` for a critical or high-importance metric that
-  lacks any of Why it matters, Caveats, Decisions, When it moves or Moves
-  with. The three required sections already refuse through the existing
-  `semantic.section_*` codes.
+- `mb check` warns with `semantic.section_missing` for a critical or
+  high-importance metric that lacks Decision, Watch out or When it moves. The
+  three required sections refuse through the existing `semantic.section_*`
+  codes.
 - Model pages show what the dbt manifest holds, each only when present:
   - `access`;
   - whether the contract is enforced;

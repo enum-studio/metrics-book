@@ -4,6 +4,7 @@ import { api, read } from "../../api/client";
 import type { operations } from "../../api/schema";
 import type { Tree } from "../../api/catalog";
 import { metricId } from "./identity";
+import { shownName } from "../../shell/text";
 import { words, type Operand } from "../formula/formula";
 import type { SheetMetric } from "./sheet-link";
 
@@ -44,7 +45,9 @@ export function operands(tree: Tree, dataset: string, named?: Named) {
     ...(named?.built_from?.anchors ?? []),
     ...(named?.mentions?.anchors ?? []),
   ];
-  return (key: string): (Operand & { target?: SheetMetric }) | undefined => {
+  return (
+    key: string,
+  ): (Operand & { short: string; target?: SheetMetric }) | undefined => {
     const own = metrics.find(
       (metric) => metric.dataset === dataset && metric.name === key,
     );
@@ -62,10 +65,13 @@ export function operands(tree: Tree, dataset: string, named?: Named) {
         : undefined);
     if (metric === undefined) {
       const anchor = hidden ?? unlisted();
-      return anchor && { label: anchor.label ?? words(anchor.name) };
+      const label = anchor && (anchor.label ?? words(anchor.name));
+      return label === undefined ? undefined : { label, short: label };
     }
     return {
       label: metric.label ?? words(metric.name),
+      /** What tiles and tables call it: its short name, else its full one. */
+      short: shownName(metric, metric.name),
       target: { dataset: metric.dataset, metric: metric.name },
       link: linkOptions({
         to: "/catalog/metrics/$dataset/$metric",
@@ -81,3 +87,31 @@ export function linked(
 ) {
   return entry?.link && { ...entry.link, opens: entry.target };
 }
+
+/** What people call a metric: its short name, else its label. */
+export const metricName = (
+  metric: Pick<Metric, "name" | "label" | "documentation">,
+) =>
+  shownName(
+    {
+      label: metric.label,
+      ...(metric.documentation?.["Short name"]?.trim() && {
+        short_name: metric.documentation["Short name"].trim(),
+      }),
+    },
+    metric.name,
+  );
+
+/** `operands` in short names, for a formula drawn where people read. */
+export const shortly =
+  (resolve: ReturnType<typeof operands>) =>
+  (key: string): Operand | undefined => {
+    const operand = resolve(key);
+    return operand && { ...operand, label: operand.short };
+  };
+
+/** How to name another metric by what `operands` knows of it. */
+export const nameFrom =
+  (resolve: ReturnType<typeof operands>) =>
+  (other: { metric: string; label: string | null }) =>
+    resolve(other.metric)?.short ?? shownName(other, other.metric);

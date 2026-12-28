@@ -93,7 +93,7 @@ Dataset sales {
     type: 'number'
     description: '''
       **Definition:** Net sales. Also called Revenue.
-      **When to use:** Compare sales.
+      **Question:** Compare sales.
       **Formula:** Sum net amounts.
     '''
     definition: @aql orders.total_net_sales ;;

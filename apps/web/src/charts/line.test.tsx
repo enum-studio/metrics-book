@@ -40,6 +40,7 @@ const theme = vi.hoisted(() => ({
     "chart-text": "text-role",
   },
   lines: { current: 2, previous: 1 },
+  band: { ground: "band-role" },
   font: "theme-font",
   echarts: {},
 }));
@@ -1239,4 +1240,43 @@ it("keeps a pushed label inside the plot, not over the legend rows or the axis",
   expect(ends(await finish())).toMatchObject([
     { label: { show: true, offset: [0, 5.5] } },
   ]);
+});
+
+it("shades the steps that can still change once, behind the first line", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  act(() => {
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    root.render(
+      <LineView
+        short
+        categories={["2026-10-01", "2026-11-01", "2026-12-01"]}
+        lines={[
+          { name: "This period", values: [1, 2, 3] },
+          { name: "Last year", values: [1, 1, 1], previous: true },
+        ]}
+        band={{ from: "2026-11-01" }}
+        format="0"
+        brand={{ locale: "en-US", currency: "GBP" }}
+        label="Sales trend"
+      />,
+    );
+  });
+  const series = chart.setOption.mock.calls.at(-1)?.[0].series as {
+    markArea?: unknown;
+  }[];
+  expect(series.filter((each) => each.markArea !== undefined)).toHaveLength(1);
+  expect(series[0]?.markArea).toEqual({
+    silent: true,
+    itemStyle: { color: "band-role" },
+    data: [[{ xAxis: "2026-11-01" }, { xAxis: "2026-12-01" }]],
+  });
+  expect(document.querySelector("[data-line-chart]")?.className).toContain(
+    "h-56",
+  );
 });

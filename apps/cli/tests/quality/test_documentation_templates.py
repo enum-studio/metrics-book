@@ -52,7 +52,21 @@ def test_omitted_documentation_uses_each_types_core_standard(tmp_path: Path) -> 
     required = [
         s.name for s in loaded.documentation.template("metric").sections if s.required
     ]
-    assert required == ["Definition", "When to use", "Formula"]
+    assert required == ["Definition", "Question", "Formula"]
+    sections = loaded.documentation.template("metric").sections
+    assert [(s.name, s.asked) for s in sections] == [
+        ("Definition", True),
+        ("Question", True),
+        ("Formula", True),
+        ("Decision", True),
+        ("Left out", False),
+        ("Watch out", True),
+        ("Use instead", True),
+        ("When it moves", True),
+        ("Short name", False),
+        ("Also called", True),
+        ("Read it by", True),
+    ]
 
 
 def test_a_project_adds_a_section_and_turns_a_core_one_off(tmp_path: Path) -> None:
@@ -60,17 +74,17 @@ def test_a_project_adds_a_section_and_turns_a_core_one_off(tmp_path: Path) -> No
         tmp_path,
         {
             "metric": {
-                "off": ["Not for"],
+                "off": ["Left out"],
                 "sections": [
                     {"name": "Accounting treatment", "applies_to": "unit:money"},
-                    {"name": "Caveats", "required": True},
+                    {"name": "Watch out", "required": True},
                 ],
             }
         },
     )
     template = documentation.template("metric")
     names = [s.name for s in template.sections]
-    assert "Not for" not in names
+    assert "Left out" not in names
     assert names[-1] == "Accounting treatment"
     added = template.sections[-1]
     assert (added.origin, added.applies_to, added.required) == (
@@ -78,8 +92,8 @@ def test_a_project_adds_a_section_and_turns_a_core_one_off(tmp_path: Path) -> No
         "unit:money",
         False,
     )
-    caveats = next(s for s in template.sections if s.name == "Caveats")
-    assert (caveats.required, caveats.origin) == (True, "core")
+    watch = next(s for s in template.sections if s.name == "Watch out")
+    assert (watch.required, watch.origin) == (True, "core")
     assert template.file == "conventions.yml"
     assert documentation.template("model").file == "docs/standards/sql.md"
 
@@ -142,7 +156,7 @@ def test_documentation_is_valid_under_its_json_schema() -> None:
     validator = Draft202012Validator(schema)
     good = {
         "metric": {
-            "off": ["Not for"],
+            "off": ["Watch out"],
             "sections": [{"name": "Accounting treatment", "applies_to": "unit:money"}],
         },
         "model": {
@@ -216,7 +230,7 @@ def test_mb_check_accepts_a_project_added_metric_section(tmp_path: Path) -> None
     type: 'number'
     description: '''
       **Definition:** The sum of sales.
-      **When to use:** To see sales.
+      **Question:** To see sales.
       **Formula:** Sum of net sales.
       **Accounting treatment:** Booked on dispatch.
     '''

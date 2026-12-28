@@ -260,10 +260,10 @@ def test_read_items_quote_the_project_and_the_code() -> None:
             SALES: [
                 "@tag('owner:commercial')",
                 "@tag('importance:critical')",
-                "**Definition:** What customers paid for items after sale prices,"
+                "**Definition:** What customers paid for items, after sale prices,"
                 " discounts and refunds.",
-                "**Formula:** Sum item sales after discounts less item refunds,"
-                " on the order's day.",
+                "- [[total_order_value_incl_vat]]: what customers paid at"
+                " checkout, with shipping and VAT",
             ],
             SAMPLE / "terms/templates/ecommerce/attribution.md": [
                 "name: Attribution",
@@ -439,7 +439,7 @@ def test_build_and_govern_files_quote_the_project() -> None:
                 "@tag('owner:commercial')",
                 "metric total_net_sales_excl_vat {",
                 "label: 'Total net sales excl VAT'",
-                "**Definition:** What customers paid for items after sale prices,"
+                "**Definition:** What customers paid for items, after sale prices,"
                 " discounts and refunds.",
                 "definition: @aql fct_orders_base__order_lines"
                 ".total_net_sales_excl_vat ;;",

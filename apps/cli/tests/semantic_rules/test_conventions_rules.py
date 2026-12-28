@@ -16,7 +16,7 @@ from .semantic_rules_support import project_root, write_files
 
 DESCRIPTION = (
     "**Definition:** A business measure.\n"
-    "**When to use:** To understand the business.\n"
+    "**Question:** To understand the business.\n"
     "**Formula:** Sum the rows."
 )
 TAGS = (
@@ -133,10 +133,10 @@ def check(root: Path, text: str, conventions: Conventions = DEFAULTS) -> list[Pr
             DEFAULTS,
             metric("net_sales") + metric("gross_sales"),
             metric("net_sales").replace(
-                "understand the business", "see [[gross_sales]]"
+                "Sum the rows.", r"Sum the rows.\n**Use instead:** [[gross_sales]]: all"
             )
             + metric("gross_sales").replace(
-                "understand the business", "see [[net_sales]]"
+                "Sum the rows.", r"Sum the rows.\n**Use instead:** [[net_sales]]: net"
             ),
         ),
     ],

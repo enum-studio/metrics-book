@@ -19,7 +19,7 @@ afterAll(async () => {
   await stack?.close();
 });
 
-it("loads the authorized metric, compact lineage and recorded source, and copies a valid query", async () => {
+it("loads the authorized metric, compact lineage and recorded source, and copies its AQL", async () => {
   if (!stack || !browser) throw new Error("Metric stack did not start");
   const context = await browser.newContext({
     baseURL: stack.baseURL,
@@ -31,7 +31,9 @@ it("loads the authorized metric, compact lineage and recorded source, and copies
     await page.goto(
       "/catalog/metrics/ecommerce_sales/average_order_value_excl_vat",
     );
-    await browserExpect(page.locator("h1")).toHaveText(
+    // The short name is the title, with the full one under it.
+    await browserExpect(page.locator("h1")).toHaveText("Average order value");
+    await browserExpect(page.locator("[data-metric-header]")).toContainText(
       "Average order value excl VAT",
     );
     await browserExpect(page.locator("[data-fraction]")).toHaveCount(1);
@@ -70,32 +72,32 @@ it("loads the authorized metric, compact lineage and recorded source, and copies
     await browserExpect(
       page.getByText("Open full lineage", { exact: true }),
     ).toHaveAttribute("href", /up=3.*metrics=true/);
-    await page.locator('[data-side-fold="Used on"] summary').click();
+    await page.locator('[data-fold="Used on"] > summary').click();
     await browserExpect(
       page
-        .locator('[data-side-fold="Used on"]')
+        .locator('[data-fold="Used on"]')
         .getByRole("link", { name: "Executive flash", exact: true }),
     ).toBeVisible();
+    await page.locator('[data-fold="Freshness and tests"] > summary').click();
     await browserExpect(
-      page.getByRole("complementary", { name: "Details" }),
+      page.locator('[data-fold="Freshness and tests"]'),
     ).toContainText("Not published yet");
-    await page.locator('[data-side-fold="Details"] summary').click();
-    await browserExpect(
-      page
-        .locator('[data-side-fold="Details"]')
-        .getByText(
-          "semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml",
-          { exact: true },
-        ),
-    ).toBeVisible();
-    const aql = "explore { measures { average_order_value_excl_vat } }";
-    await page.getByRole("button", { name: "Copy query", exact: true }).click();
+    await page.locator('[data-fold="Name, owner and code"] > summary').click();
+    const detail = (await (
+      await page.request.get(
+        "/api/v1/metrics/metric:ecommerce_sales.average_order_value_excl_vat",
+      )
+    ).json()) as { aql: string };
+    await page
+      .getByRole("button", { name: "Copy AQL expression", exact: true })
+      .click();
     await browserExpect(
       page.getByRole("status").filter({ hasText: "Copied" }),
     ).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-      `mb query --dataset ecommerce_sales --aql '${aql}'`,
+      detail.aql,
     );
+    const aql = "explore { measures { average_order_value_excl_vat } }";
     const answer = await page.request.post("/api/v1/query", {
       headers: { origin: stack.baseURL },
       data: { dataset: "ecommerce_sales", aql },
@@ -108,10 +110,14 @@ it("loads the authorized metric, compact lineage and recorded source, and copies
     await page.goto(
       "/catalog/metrics/ecommerce_profit/first_order_contribution_to_acquisition_cost_ratio",
     );
-    await browserExpect(page.locator("[data-numerator] > span")).toBeVisible();
+    await page.locator('[data-fold="Name, owner and code"] > summary').click();
+    await browserExpect(
+      page.locator("[data-numerator] > span").first(),
+    ).toBeVisible();
     expect(
       await page
         .locator("[data-numerator] > span")
+        .first()
         .evaluate((element) => getComputedStyle(element).textAlign),
     ).toBe("left");
     await page.goto(
@@ -217,9 +223,7 @@ it("keeps the metric and formula when the lineage chunk fails", async () => {
     await page.goto(
       "/catalog/metrics/ecommerce_sales/average_order_value_excl_vat",
     );
-    await browserExpect(page.locator("h1")).toHaveText(
-      "Average order value excl VAT",
-    );
+    await browserExpect(page.locator("h1")).toHaveText("Average order value");
     await browserExpect(page.locator("[data-fraction]")).toHaveCount(1);
     await page.locator('[data-fold="Built from"] > summary').click();
     await browserExpect(

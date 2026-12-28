@@ -49,14 +49,14 @@ decisions below say which source each follows.
    shop's known customers, so new and repeat rates count identified
    customers and show the identified share beside them.
 8. **Metadata an agent can act on.** Every metric has a tier, a direction
-   and a roll-up as tags, three description lines guide the agent,
+   and a roll-up as tags, the description's sections guide the agent,
    and golden queries (question, query, expected answer on sample data) test
    that an agent's answer is right.
 
 ## Definitions where the market disagrees
 
 Each is stated in the metric's description, and the alternative goes in
-`When to use`.
+`Watch out` or, where it is a metric of its own, `Use instead`.
 
 | Question | The template's answer | Followed | The other answer |
 |---|---|---|---|
@@ -88,14 +88,16 @@ A metric's `domain:` tag is its domain and its group inside it,
 `domain:sales.orders`, and the catalog's tree shows each part as a level. The
 dataset's own tag stays `domain:sales`, which the `sales_viewer` role reads.
 
-Every metric's description has exactly three non-empty labelled sections:
-Definition, When to use, Formula. Definition names the number and other
-names as "Also called ...". When to use gives the question, nearby metrics
-and reasons not to trust the number. Formula gives the calculation, row
-grain and exclusions in words, even for a dbt column reference.
+Every metric's description follows the template in
+`docs/standards/naming.md`: Definition, Question and Formula, then the optional
+sections that have something to say. Definition says what the number is.
+Question is what a person would ask. Formula gives the calculation and row
+grain in words, even for a dbt column reference. Left out, Watch out and Use
+instead say what is not counted, how the number misleads and what to read for
+a nearby question.
 
-The old keys stay findable as "Also called ..." in Definition. Metrics are
-certified by being in the template; a status tag waits for the catalog.
+The old keys stay findable through "Also called". Metrics are certified by
+being in the template; a status tag waits for the catalog.
 
 ## The metric tree
 

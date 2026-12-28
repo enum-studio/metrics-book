@@ -72,18 +72,25 @@ const metric: CardMetric = {
   label: "Sales",
   summary: "What customers paid for items.",
   tags: ["owner:commercial"],
-  when_to_use: "Compare demand.",
+  question: "Compare demand.",
   formula: "[[sales]] / [[orders]]",
   documentation: {
-    "Why it matters": "Pays for the shop.",
-    "Not for": "Counting buyers.",
-    Decisions: "Choose a range.",
-    "When it moves": "Check orders.",
+    Decision: "Choose a range.",
+    "Left out": "VAT, shipping.",
+    "Watch out": "Refunds arrive later.",
+    "When it moves":
+      "Check the price.\n- [[orders]]: same way, more of them sell more",
     "Read it by": "Country",
-    "Not the same as": "[[orders]] counts purchases.",
-    Caveats: "Refunds arrive later.",
     "Also called": "Revenue",
   },
+  use_instead: [
+    {
+      metric: "orders",
+      dataset: "shop",
+      label: "Orders",
+      reason: "how many purchases",
+    },
+  ],
   who_may_see: "Everyone signed in",
   moves_with: names.slice(1).map((name, index) => ({
     metric: name,
@@ -106,7 +113,7 @@ it.each(["/", "divided by"])(
         owners={ownership}
       />,
     );
-    // What it is and why it matters, how it is counted, how to use it,
+    // What it is, how it is counted, what it is for, what to read instead,
     // what moves with it, then the reference facts.
     expect(
       document.querySelector("article h3 + [data-card-summary]")?.textContent,
@@ -116,22 +123,28 @@ it.each(["/", "divided by"])(
         (node) => node.textContent,
       ),
     ).toEqual([
-      "Why it matters",
       "How it is counted",
-      "Caveats",
+      "Watch out",
       "Using it",
-      "Use for",
-      "Not for",
-      "Decisions",
+      "The question it answers",
+      "What it helps decide",
       "When it moves",
+      "Looking for another number?",
       "Moves with it",
       "Read it by",
       "Also called",
-      "Not the same as",
     ]);
     expect(
-      document.querySelector("[data-card-caveats]")?.textContent,
+      document.querySelector("[data-card-watch-out]")?.textContent,
     ).toContain("Refunds arrive later.");
+    expect(document.querySelector("[data-card-left-out]")?.textContent).toBe(
+      "Left out: VAT, shipping.",
+    );
+    const instead = document.querySelector("[data-card-instead]");
+    expect(instead?.querySelector("a")?.getAttribute("href")).toBe(
+      "/catalog/metrics/shop/orders",
+    );
+    expect(instead?.textContent).toContain("How many purchases");
     expect(
       document.querySelector("article")?.lastElementChild?.textContent,
     ).toBe("Owner: Commercial · Who may see it: Everyone signed in");
@@ -140,7 +153,7 @@ it.each(["/", "divided by"])(
       document.querySelector("[data-denominator] a")?.getAttribute("href"),
     ).toBe("/catalog/metrics/shop/orders");
     expect(document.body.textContent).toContain("Commercial");
-    expect(document.body.textContent).toContain("Counting buyers.");
+    expect(document.body.textContent).toContain("Choose a range.");
   },
 );
 it("omits empty fields and leaves a rule in words as written", async () => {
@@ -150,7 +163,8 @@ it("omits empty fields and leaves a rule in words as written", async () => {
         ...metric,
         documentation: {},
         tags: [],
-        when_to_use: null,
+        question: null,
+        use_instead: [],
         who_may_see: null,
         moves_with: [],
         formula: "Count [[orders]] where the order is paid.",
@@ -179,7 +193,7 @@ it("reads a bare metric name as its label and links it", async () => {
       metric={{
         ...metric,
         documentation: {
-          "Not for": "Refunds by payment day; use returns_paid.",
+          "Watch out": "Refunds by payment day; use returns_paid.",
         },
       }}
       tree={{
@@ -204,7 +218,7 @@ it("reads a bare metric name as its label and links it", async () => {
       owners={ownership}
     />,
   );
-  const usage = document.querySelector("[data-card-group='using']");
+  const usage = document.querySelector("[data-card-group='counted']");
   expect(usage?.textContent).toContain("use Returns paid.");
   expect(usage?.textContent).not.toContain("returns_paid");
   expect(
@@ -216,7 +230,7 @@ it("keeps a word with an underscore that names no metric as written", async () =
     <MetricCardContent
       metric={{
         ...metric,
-        documentation: { "Not for": "Filtering on order_status." },
+        documentation: { "Watch out": "Filtering on order_status." },
       }}
       tree={tree}
       dataset="shop"
@@ -225,7 +239,7 @@ it("keeps a word with an underscore that names no metric as written", async () =
     />,
   );
   expect(
-    document.querySelector("[data-card-group='using']")?.textContent,
+    document.querySelector("[data-card-group='counted']")?.textContent,
   ).toContain("Filtering on order_status.");
 });
 it("orders moves by importance, shows six, and reveals the rest", async () => {
@@ -390,7 +404,7 @@ it("explains a sum that cannot be shown without exposing hidden operands", async
     document.querySelector("[data-equation-card][data-result] a")?.textContent,
   ).toBe("SALES");
 });
-it("shows the declared Not for field between use and decisions", async () => {
+it("says what it is for, and what to check first without the lines about one metric", async () => {
   await show(
     <MetricCardContent
       metric={metric}
@@ -400,11 +414,16 @@ it("shows the declared Not for field between use and decisions", async () => {
       owners={ownership}
     />,
   );
+  const usage = document.querySelector("[data-card-group='using']");
   expect(
-    [...document.querySelectorAll("[data-card-group='using'] h5")].map(
-      (node) => node.textContent,
-    ),
-  ).toEqual(["Use for", "Not for", "Decisions", "When it moves"]);
+    [...(usage?.querySelectorAll("h5") ?? [])].map((node) => node.textContent),
+  ).toEqual([
+    "The question it answers",
+    "What it helps decide",
+    "When it moves",
+  ]);
+  expect(usage?.textContent).toContain("Check the price.");
+  expect(usage?.textContent).not.toContain("sell more");
 });
 
 it("capitalises related labels and reasons while preserving metric keys in links", async () => {

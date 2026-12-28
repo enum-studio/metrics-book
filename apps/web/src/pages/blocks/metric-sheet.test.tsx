@@ -66,13 +66,16 @@ const sales = {
   label: "Sales",
   dataset: "shop",
   definition: "Money taken, **before** refunds.",
-  when_to_use: "To follow demand.",
+  question: "To follow demand.",
   formula: "[[orders]] times the basket.",
   aql: null,
   format: "0",
   tags: ["tier:driver", "importance:high", "owner:commercial"],
   who_may_see: "Everyone who can read the shop dataset",
-  documentation: { "Why it matters": "The shop lives on it." },
+  documentation: {
+    Decision: "The shop lives on it.",
+    "Left out": "VAT, shipping.",
+  },
   moves_with: moves,
   where_it_sits: {
     parent: null,
@@ -286,23 +289,18 @@ it("ends a late metric's change on its own day, as the figure it was opened from
   expect(value()).not.toContain("24 Nov");
 });
 
-it("holds the sections in the standard's order, each written or Not written yet", async () => {
+it("holds the written sections in the page's order", async () => {
   await open("/guide?metric=shop.sales");
   const labels = [
     ...(sheet()?.querySelectorAll("section[aria-label]") ?? []),
   ].map((section) => section.getAttribute("aria-label"));
+  // Watch out, Use instead, Split it by and Also called are unwritten.
   expect(labels).toEqual([
     "Formula",
-    "Moves with",
-    "Why it matters",
-    "When to use",
-    "Not for",
-    "Not the same as",
-    "Decisions",
-    "When it moves",
-    "Caveats",
-    "Read it by",
-    "Also called",
+    "The question it answers",
+    "What it helps decide",
+    "Left out",
+    "When it moves, look at",
     "Who may see it",
     "Business owner",
   ]);
@@ -311,8 +309,11 @@ it("holds the sections in the standard's order, each written or Not written yet"
   const text = (name: string) =>
     sheet()?.querySelector(`section[aria-label="${name}"]`)?.textContent;
   expect(text("Formula")).toContain("the basket");
-  expect(text("Why it matters")).toContain("The shop lives on it.");
-  expect(text("Caveats")).toContain("Not written yet");
+  expect(text("The question it answers")).toContain("To follow demand.");
+  expect(text("What it helps decide")).toContain("The shop lives on it.");
+  expect(text("Left out")).toContain("VAT, shipping.");
+  expect(text("When it moves, look at")).toContain("More orders bring");
+  expect(sheet()?.textContent).not.toContain("Not written yet");
   expect(text("Who may see it")).toContain("Everyone who can read");
 });
 

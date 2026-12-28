@@ -46,27 +46,22 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What items customers kept cost the shop to buy in.
-
-      **When to use:** To see goods cost.
-      - For sales left after it, use [[total_gross_profit_excl_vat]].
-      - For shipping, packaging and payment fees, use [[total_order_costs_excl_vat]].
-      - **Missing costs** Never-counted variants have no cost and add nothing.
-
-      **Formula:** Sum unit cost times (quantity less unsent and returned units).
-      - Use the order week's stock-count cost, falling back to the variant's first count.
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders left out.
-      - VAT excluded.
-
-      **Why it matters:** Goods cost is the largest direct deduction from sales and a key source of margin pressure.
+      **Definition:** What the items customers kept cost the shop to buy in.
+      **Question:** What did the goods we sold cost us?
+      **Formula:** Unit cost times the units kept.
+      - Unit cost is the one from the stock count of the order's week, or else the item's first count.
+      - It counts on the day the order was placed.
+      **Decision:** Finance checks by product category whether goods cost grows faster than sales.
+      **Left out:** unsent units, returned units, gift cards, cancelled orders, test orders, VAT
+      **Watch out:**
+      - Missing costs make it read low. An item never counted in stock adds nothing.
+      **Use instead:**
+      - [[total_gross_profit_excl_vat]]: sales left after goods cost
+      - [[total_order_costs_excl_vat]]: shipping out, packaging and payment fees
+      **When it moves:** Check product category first, then whether costs are missing.
+      - [[total_gross_profit_excl_vat]]: opposite way, more goods cost leaves less profit from the same sales
       **Short name:** Cost of goods sold
       **Also called:** COGS, cost of sales, product cost
-      **Not the same as:** [[total_order_costs_excl_vat]] covers shipping, packaging and payment fees, while this covers goods.
-      **Caveats:** Variants never counted have no cost and add nothing, so goods cost reads low and profit high. Unsent units and units returned by customers carry no goods cost.
-      **Decisions:** Finance uses it by product category to see whether goods cost grows faster than sales.
-      **When it moves:** Finance checks product category first, then [[share_of_net_sales_with_cost_recorded]] to rule out missing costs.
-      **Moves with:** [[total_gross_profit_excl_vat]]: opposite way, more goods cost leaves less gross profit from the same sales.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
     '''
     definition: @aql fct_ecommerce_high_level__order_line_profits.total_cost_of_goods_sold_excl_vat ;;
@@ -86,20 +81,20 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** Sales after discounts and refunds on sold order lines used in the Profit dataset.
-
-      **When to use:** To compare the sales base for [[gross_margin_rate]] with [[total_gross_profit_excl_vat]].
-      - For the sales report's revenue bridge, use [[total_net_sales_excl_vat]].
-
-      **Formula:** Sum sales after discounts less refunds for sold order lines.
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders left out.
-      - Shipping and VAT excluded.
-
-      **Why it matters:** It keeps the Profit dataset's gross profit and gross margin on the same sales base.
+      **Definition:** What customers paid for items after discounts and refunds, as the sales base for profit.
+      **Question:** Which sales is gross profit measured against?
+      **Formula:** Sales after discounts, less refunds, on each sold order line.
+      - It counts on the day the order was placed.
+      **Decision:** Finance sets it beside goods cost before changing prices or stock costs.
+      **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+      **Watch out:**
+      - Recent weeks read high. A refund counts on the day of the order, so it can still arrive.
+      **Use instead:**
+      - [[total_net_sales_excl_vat]]: net sales for sales reporting
+      - [[total_gross_profit_excl_vat]]: what is left after goods cost
+      - [[gross_margin_rate]]: the share of these sales left after goods cost
+      **When it moves:** Check product category, sales channel and refunds first.
       **Short name:** Net sales on order lines
-      **Decisions:** Finance compares it to [[total_cost_of_goods_sold_excl_vat]] before adjusting prices or inventory costs.
-      **When it moves:** Finance checks product category, sales channel and refunds first.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
     '''
     definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
@@ -119,29 +114,24 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** Net sales left after goods cost, the first contribution step.
-
-      **When to use:** To see what goods earned.
-      - For its share of sales, use [[gross_margin_rate]].
-      - For shipping, order and return costs and expected return losses too, use [[total_expected_contribution_before_marketing_excl_vat]] (CM2).
-      - For recorded cost coverage, use [[share_of_net_sales_with_cost_recorded]].
-      - **Missing costs** overstate profit.
-      - Return reason, status or resolution rows repeat the total for the other selected dimensions; do not add those rows.
-
-      **Formula:** [[total_net_sales_on_order_lines_excl_vat]] less [[total_cost_of_goods_sold_excl_vat]], treating missing totals as 0.
-      - One sold line per row, on the order's day.
-      - Cost excludes unsent and returned units.
-      - Gift cards, cancelled and test orders left out.
-      - Shipping and VAT excluded.
-
-      **Why it matters:** Gross profit tests the product economics before delivery, service and acquisition costs.
+      **Definition:** Net sales left after the cost of the goods, known as CM1.
+      **Question:** How much did the goods earn?
+      **Formula:** [[total_net_sales_on_order_lines_excl_vat]] less [[total_cost_of_goods_sold_excl_vat]].
+      - A missing total counts as 0.
+      - It counts on the day the order was placed.
+      **Decision:** Finance uses it by product category to see what the range earns before delivery and marketing.
+      **Left out:** shipping, VAT, gift cards, order costs, return costs, marketing, cancelled orders, test orders
+      **Watch out:**
+      - Missing costs overstate profit. Goods with no recorded cost count as free.
+      - Do not add up return rows. Split by return reason, status or resolution, each row repeats the total.
+      **Use instead:**
+      - [[gross_margin_rate]]: the same profit as a share of sales
+      - [[total_expected_contribution_before_marketing_excl_vat]]: what is left after delivery and returns too
+      - [[share_of_net_sales_with_cost_recorded]]: how much of the sales has a known cost
+      **When it moves:** Check how much of the sales has a cost recorded first.
+      - [[gross_margin_rate]]: same way, more profit lifts the margin when sales hold
       **Short name:** Gross profit
       **Also called:** CM1, contribution margin 1, product margin
-      **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] adds shipping revenue, then takes off order costs, return costs and expected return losses.
-      **Caveats:** Missing costs overstate it. Return reason, status and resolution rows repeat the total for the other selected dimensions, so do not add those rows.
-      **Decisions:** Finance uses it by product category to see what the range earns before delivery and marketing costs.
-      **When it moves:** Finance checks [[share_of_net_sales_with_cost_recorded]] first, then product category and sales channel.
-      **Moves with:** [[gross_margin_rate]]: same way, more gross profit lifts the margin when sales hold.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
     '''
     definition: @aql coalesce(total_net_sales_on_order_lines_excl_vat, 0) - coalesce(total_cost_of_goods_sold_excl_vat, 0) ;;
@@ -161,24 +151,18 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of net sales left after goods cost.
-
-      **When to use:** To compare products, channels or months of different sizes.
-      - For the amount, use [[total_gross_profit_excl_vat]].
-      - For shipping, order and return costs, expected returns and marketing too, use [[expected_contribution_margin_rate]].
-      - **Missing costs** treat goods as free and raise the rate.
-
+      **Definition:** The share of net sales left after the cost of the goods.
+      **Question:** How much of each euro sold do we keep after buying the goods?
       **Formula:** [[total_gross_profit_excl_vat]] divided by [[total_net_sales_on_order_lines_excl_vat]].
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders left out.
-      - Shipping and VAT excluded from both sides.
-
-      **Why it matters:** The rate makes product economics comparable when sales volumes differ.
+      **Decision:** Finance compares product categories and sales channels on what they keep after goods cost.
+      **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+      **Watch out:**
+      - Missing costs raise the rate. Goods with no recorded cost count as free.
+      **Use instead:**
+      - [[total_gross_profit_excl_vat]]: the profit in euros
+      - [[expected_contribution_margin_rate]]: the share left after all selling costs and marketing
+      **When it moves:** Check product mix and missing costs first, then [[markdown_rate]] for the effect of sale prices.
       **Also called:** gross margin, gross margin percentage, GM%
-      **Not the same as:** [[expected_contribution_margin_rate]] includes shipping revenue, order costs, return costs, expected return losses and marketing spend.
-      **Caveats:** Missing costs treat goods as free and raise the rate.
-      **Decisions:** Finance uses it to compare product categories and sales channels on what they keep after goods cost.
-      **When it moves:** Finance checks product category mix and [[share_of_net_sales_with_cost_recorded]] first, then [[markdown_rate]] to see whether sale prices cut the margin.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel, shipping_country_code
     '''
     definition: @aql safe_divide(total_gross_profit_excl_vat, total_net_sales_on_order_lines_excl_vat) ;;
@@ -198,27 +182,21 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What the shop kept of shipping fees customers paid, after shipping refunds.
-
-      **When to use:** To see shipping fees paying towards delivery.
-      - For sending costs, use [[total_order_costs_excl_vat]].
-      - For Net sales without shipping, use [[total_net_sales_excl_vat]].
-
-      **Formula:** Sum shipping charged divided by one plus the order's VAT rate, less shipping refunds on the same basis.
-      - One order per row, on the day placed.
-      - Cancelled and test orders left out.
-      - Gift-card orders count.
-      - Shipping included and VAT excluded.
-      - Product rows repeat each order's whole shipping revenue under every product, so rows exceed the total.
-
-      **Why it matters:** Shipping fees contribute toward delivery costs after shipping refunds have been paid back.
+      **Definition:** The shipping fees customers paid, less shipping paid back.
+      **Question:** How much do customers pay towards delivery?
+      **Formula:** Shipping charged less shipping refunds, both without VAT.
+      - It counts on the day the order was placed.
+      **Decision:** Finance compares it with what shipping out costs.
+      **Left out:** VAT, item sales, cancelled orders, test orders
+      **Watch out:**
+      - Product rows add up to too much. Each product on an order shows the whole shipping fee.
+      **Use instead:**
+      - [[total_order_costs_excl_vat]]: what sending orders and taking payment cost
+      - [[total_net_sales_excl_vat]]: item sales, without shipping
+      **When it moves:** Check shipping country and sales channel first.
+      - [[total_order_costs_excl_vat]]: either way, both grow with orders but not at the same rate
       **Short name:** Shipping revenue
       **Also called:** shipping income, delivery fees collected
-      **Not the same as:** [[total_order_costs_excl_vat]] includes shipping, packaging and payment costs, while this is shipping income from customers.
-      **Caveats:** Shipping refunds are taken off. Product rows repeat each order's whole shipping revenue under every product, so rows exceed the total.
-      **Decisions:** Finance compares shipping revenue with the shipping-out part of order costs when reviewing delivery economics.
-      **When it moves:** Finance checks shipping country and sales channel first, then the shipping-out part of [[total_order_costs_excl_vat]].
-      **Moves with:** [[total_order_costs_excl_vat]]: either way, shipping fees and delivery costs both grow with orders but not at the same rate.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
     '''
     definition: @aql fct_orders_base__orders.total_shipping_revenue_excl_vat ;;
@@ -238,29 +216,23 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What getting orders to customers and taking payment cost: shipping out, packaging and payment fees.
-
-      **When to use:** To see sending and payment costs by Order cost type.
-      - For one order, use [[average_order_costs_per_order_excl_vat]].
-      - For goods, use [[total_cost_of_goods_sold_excl_vat]].
-      - For returns, use [[total_return_costs_excl_vat]].
-
-      **Formula:** Sum parcel shipping and packaging costs plus order payment fees.
-      - One order and cost type per row, on the order's day.
-      - Orders without parcels have only payment fees.
-      - Cancelled and test orders left out.
-      - Gift-card orders count.
-      - VAT excluded.
-      - Product rows repeat each order's whole costs under every product, so rows exceed the total.
-
-      **Why it matters:** Delivery and payment costs can consume otherwise healthy product margins.
+      **Definition:** What it cost to ship and pack orders and to take payment for them.
+      **Question:** What do delivery and payments cost us?
+      **Formula:** Shipping out, packaging and payment fees added up.
+      - An order with no parcel has only a payment fee.
+      - It counts on the day the order was placed.
+      **Decision:** Finance uses it by order cost type to see which cost grows.
+      **Left out:** goods cost, return costs, cancelled orders, test orders, VAT
+      **Watch out:**
+      - Product rows add up to too much. Each product on an order shows the order's whole costs.
+      **Use instead:**
+      - [[average_order_costs_per_order_excl_vat]]: the cost of one order
+      - [[total_cost_of_goods_sold_excl_vat]]: what the goods cost
+      - [[total_return_costs_excl_vat]]: what handling returns cost
+      **When it moves:** Check order cost type first, then shipping country.
+      - [[average_order_costs_per_order_excl_vat]]: same way, more cost on the same orders raises the average
       **Short name:** Order costs
       **Also called:** fulfilment costs, cost to serve
-      **Not the same as:** [[total_cost_of_goods_sold_excl_vat]] covers goods and [[total_return_costs_excl_vat]] covers returns, while this covers shipping out, packaging and payment fees.
-      **Caveats:** Orders without parcels have only payment fees. Product rows repeat each order's whole costs under every product, so rows exceed the total.
-      **Decisions:** Finance uses it by order cost type to see which cost grows.
-      **When it moves:** Finance checks order cost type first, then shipping country, then [[average_order_costs_per_order_excl_vat]] to see whether cost per order or the order count moved it.
-      **Moves with:** [[average_order_costs_per_order_excl_vat]]: same way, more cost with the same order count raises the average.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, order_cost_type, sales_channel, shipping_country_code
     '''
     definition: @aql fct_orders_base__order_costs.total_order_costs_excl_vat ;;
@@ -280,24 +252,16 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** The average cost of getting an order to the customer and taking payment.
-
-      **When to use:** To see if sending orders gets dearer.
-      - For costs added across all orders, use [[total_order_costs_excl_vat]].
-
-      **Formula:** [[total_order_costs_excl_vat]] divided by orders that went ahead.
-      - Costs have one row per order and cost type.
-      - Orders have one row each, on the day placed.
-      - Cancelled and test orders left out.
-      - Gift-card-only orders count.
-      - VAT excluded.
-
-      **Why it matters:** Unit cost separates operational efficiency from changes in order volume.
+      **Definition:** What it costs on average to ship, pack and take payment for one order.
+      **Question:** Is each order getting dearer to send?
+      **Formula:** [[total_order_costs_excl_vat]] divided by the number of orders.
+      **Decision:** Finance checks whether shipping, packaging or payment fees grow per order.
+      **Left out:** goods cost, return costs, cancelled orders, test orders, VAT
+      **Use instead:**
+      - [[total_order_costs_excl_vat]]: the costs of all orders together
+      **When it moves:** Check shipping country and sales channel first, then which cost type changed.
+      **Short name:** Order costs per order
       **Also called:** cost per order, fulfilment cost per order, cost to serve per order
-      **Not the same as:** [[total_order_costs_excl_vat]] adds all orders together, while this is the cost of one order.
-      **Caveats:** Orders that went ahead are the base, and VAT is excluded.
-      **Decisions:** Finance uses it to test whether shipping, packaging or payment fees are growing per order.
-      **When it moves:** Finance checks shipping country and sales channel first, then [[total_order_costs_excl_vat]] by order cost type.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
     '''
     definition: @aql safe_divide(total_order_costs_excl_vat, fct_orders_base__orders.number_of_orders) ;;
@@ -317,25 +281,20 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of checkout value paid to the payment provider.
-
-      **When to use:** To see payment costs and compare providers.
-      - For all costs per order, use [[average_order_costs_per_order_excl_vat]].
-      - For shipping and packaging too, use [[total_order_costs_excl_vat]].
-      - **Watch out** Fees exclude VAT and checkout value includes it, as providers quote rates.
-
-      **Formula:** Sum order payment fees excl VAT divided by summed source order totals incl VAT and shipping.
-      - Fees use one order and cost type per row, filtered to payment fees.
-      - Orders have one row each, on the day placed.
-      - Cancelled and test orders left out.
-      - Gift-card orders count.
-
-      **Why it matters:** The rate helps identify payment mix or provider pricing that reduces the margin on every sale.
+      **Definition:** The share of what customers paid at checkout that goes to the payment provider.
+      **Question:** How much of each payment do the providers keep?
+      **Formula:** Payment fees divided by order totals at checkout.
+      - Order totals include VAT and shipping.
+      - It counts on the day the order was placed.
+      **Decision:** Finance checks whether payment costs rise faster than checkout value.
+      **Left out:** shipping costs, packaging costs, cancelled orders, test orders
+      **Watch out:**
+      - The two sides differ on VAT. Fees are without it and checkout value includes it, as providers quote rates.
+      **Use instead:**
+      - [[average_order_costs_per_order_excl_vat]]: all order costs for one order
+      - [[total_order_costs_excl_vat]]: fees, shipping and packaging in euros
+      **When it moves:** Check shipping country and sales channel first.
       **Also called:** payment fee percentage, transaction fee rate, payment processing rate
-      **Not the same as:** [[average_order_costs_per_order_excl_vat]] counts all order costs per order, while this counts payment fees as a share of checkout value.
-      **Caveats:** Fees exclude VAT and checkout value includes it, the way providers quote rates.
-      **Decisions:** Finance uses it to see whether payment costs rise faster than checkout value.
-      **When it moves:** Finance checks shipping country and sales channel first, then [[total_order_costs_excl_vat]] by order cost type for the fee amount.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, sales_channel, shipping_country_code
     '''
     definition: @aql safe_divide(fct_orders_base__order_costs.total_payment_fees_excl_vat, fct_orders_base__orders.total_order_value_incl_vat) ;;
@@ -356,28 +315,23 @@ Dataset ecommerce_profit {
     format: '[$€]#,##0.00'
     description: '''
       **Definition:** What return labels and handling cost the shop.
-
-      **When to use:** To see return costs beyond refunds.
-      - Values end 14 days before the loaded data end to allow returns and refunds against these orders to arrive.
-      - For money paid back, use [[total_refunds_excl_vat]].
-      - For sending costs, use [[total_order_costs_excl_vat]].
-      - **Not final** Past months grow as returns arrive.
-
-      **Formula:** Sum each return's shipping and handling costs.
-      - One return of a sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders left out.
-      - Return status is not separately filtered, so rejected returns contribute their recorded costs.
-      - VAT excluded.
-      - Product rows repeat return costs under every product of the order, so rows exceed the total.
-
-      **Why it matters:** Return handling and labels are avoidable costs beyond the refund itself.
+      **Question:** What does it cost us to take goods back?
+      **Formula:** Return shipping and handling costs added up.
+      - It counts on the day of the order, not the day of the return.
+      - Values stop 14 days before the end of the loaded data.
+      **Decision:** Finance uses it by return reason to see what handling returns costs beyond the refunds.
+      **Left out:** refunds, gift cards, cancelled orders, test orders, VAT
+      **Watch out:**
+      - Past months still grow. Returns against their orders keep arriving.
+      - Rejected returns count too. Their recorded costs are included.
+      - Product rows add up to too much. Return costs repeat under every product of the order.
+      **Use instead:**
+      - [[total_refunds_excl_vat]]: the money paid back to customers
+      - [[total_order_costs_excl_vat]]: what sending orders out cost
+      **When it moves:** Check return reason first, to tell more returns from dearer ones.
+      - [[return_rate_items]]: either way, cost also depends on sales volume and cost per return
       **Short name:** Return costs
       **Also called:** returns handling cost, reverse logistics cost
-      **Not the same as:** [[total_refunds_excl_vat]] is money paid back to customers, while this is the cost of handling the return.
-      **Caveats:** Values end 14 days before the loaded data end, and past months grow as returns arrive. Rejected returns add their recorded costs. Product rows repeat return costs under every product of the order, so rows exceed the total.
-      **Decisions:** Finance uses it by return reason to see whether handling returns costs profit beyond the refunds themselves.
-      **When it moves:** Finance checks return reason first, then [[return_rate_items]] to see whether the cost came from more returns or costlier ones.
-      **Moves with:** [[return_rate_items]]: either way, costs also depend on sales volume, cost per return and the recorded costs of returns outside the accepted-item count.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, return_reason, return_status
     '''
     definition: @aql fct_orders_base__returns.total_return_costs_excl_vat ;;
@@ -397,25 +351,22 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** Net sales still expected back in open return windows, using category and country rates over 12 months ending two months earlier (first-year history for the first two months).
-
-      **When to use:** To estimate recent sales still to come back.
-      - For money already paid back, use [[total_refunds_excl_vat]].
-      - For profit lost after returned goods' cost is recovered, use [[total_expected_return_losses_excl_vat]].
-      - **Closed windows** expect 0.
-      - **Missing past rates** give null rather than a forecast.
-
-      **Formula:** Sum net sales after refunds times the category, country and order-month expected return rate while age is under 60 days at data end; otherwise 0.
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders, shipping and VAT excluded.
-
-      **Why it matters:** It estimates how much of recent sales will still come back, before refunds arrive.
+      **Definition:** The sales we still expect to be returned from orders whose return window is open.
+      **Question:** How much of recent sales will still come back?
+      **Formula:** Net sales after refunds times the expected return rate for its category and country.
+      - The rate comes from 12 months ending two months before the order month, or from the first year's history for the first two months.
+      - Only orders under 60 days old at the end of the data count. Older ones expect 0.
+      - It is blank when there is no past rate.
+      - It counts on the day the order was placed.
+      **Decision:** Finance checks it by category and country before counting on recent sales being kept.
+      **Left out:** money already refunded, shipping, VAT, gift cards, cancelled orders, test orders
+      **Use instead:**
+      - [[total_refunds_excl_vat]]: money already paid back
+      - [[total_expected_return_losses_excl_vat]]: the profit those returns would cost
+      **When it moves:** Check product category and shipping country first.
+      - [[expected_return_rate_value]]: either way, the amount also grows with recent sales while the rate does not
+      **Short name:** Expected returns
       **Also called:** returns provision, returns reserve
-      **Not the same as:** [[total_refunds_excl_vat]] is money already paid back, while this is money expected back.
-      **Caveats:** Closed return windows expect 0, so only orders under 60 days old count. Rates come from the 12 months ending two months earlier. Missing past rates give a blank rather than a forecast.
-      **Decisions:** Finance reviews the estimate by product category and shipping country before relying on recent sales as revenue likely to be kept.
-      **When it moves:** Finance checks product category and shipping country first, then [[expected_return_rate_value]] to see whether the rate or the amount of recent sales moved it.
-      **Moves with:** [[expected_return_rate_value]]: either way, the amount also grows with recent sales while the rate does not.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, shipping_country_code
     '''
     definition: @aql fct_ecommerce_high_level__order_line_profits.total_expected_returns_excl_vat ;;
@@ -435,26 +386,21 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** Profit lost to returns still expected, after goods coming back go on the shelf.
-
-      **When to use:** To see profit at risk in open return windows, the amount the ladder deducts.
-      - For sales expected back before goods cost is recovered, use [[total_expected_returns_excl_vat]].
-      - **Closed windows** give 0.
-      - **Missing costs** or rates leave open-window losses null and absent from the sum.
-
-      **Formula:** Sum expected returns less goods cost plus expected kept-goods cost.
-      - Kept cost is unit cost times kept units times one minus return rate while age is under 60 days; closed-window loss is 0.
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders, shipping and VAT excluded.
-
-      **Why it matters:** This is the forecast loss deducted in the contribution ladder after allowing for goods coming back onto the shelf.
+      **Definition:** The profit we expect to lose to returns still to come, after the goods go back on the shelf.
+      **Question:** How much profit is still at risk from returns?
+      **Formula:** Expected returned sales less the cost of the goods coming back.
+      - Only orders under 60 days old at the end of the data count. Older ones give 0.
+      - It counts on the day the order was placed.
+      **Decision:** Finance picks which recent periods need a closer look at profit at risk.
+      **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+      **Watch out:**
+      - Some lines drop out. An open order line with no unit cost or past return rate is not in the sum.
+      **Use instead:**
+      - [[total_expected_returns_excl_vat]]: the sales expected back, before goods cost
+      **When it moves:** Check which return windows are open and the product category first.
+      - [[total_expected_contribution_before_marketing_excl_vat]]: opposite way, more expected loss leaves less contribution
       **Short name:** Expected return losses
       **Also called:** expected return margin loss, returns provision on margin
-      **Not the same as:** [[total_expected_returns_excl_vat]] is the sales expected back before goods cost is recovered, while this is only the profit lost.
-      **Caveats:** Closed windows give 0. Missing costs or rates leave open-window losses blank and out of the sum.
-      **Decisions:** Finance reads it beside expected returns before deciding which recent periods need a closer review of profit at risk.
-      **When it moves:** Finance checks open return windows and product category first, then [[total_expected_returns_excl_vat]] and recorded goods costs.
-      **Moves with:** [[total_expected_contribution_before_marketing_excl_vat]]: opposite way, larger expected losses lower contribution at fixed gross profit, shipping revenue and other costs.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category
     '''
     definition: @aql fct_ecommerce_high_level__order_line_profits.total_expected_return_losses_excl_vat ;;
@@ -474,31 +420,23 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What sales leave to pay for marketing and the rest of the business.
-
-      **When to use:** To see earnings before acquisition spend.
-      - For goods alone, use [[total_gross_profit_excl_vat]] (CM1).
-      - For marketing too, use [[total_expected_contribution_profit_excl_vat]] (CM3).
-      - **Open returns** move recent months.
-      - **Missing costs** raise profit.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
+      **Definition:** What sales leave to pay for marketing and the rest of the business, known as CM2.
+      **Question:** What do sales earn before we pay for marketing?
       **Formula:** [[total_gross_profit_excl_vat]] plus [[total_shipping_revenue_excl_vat]], less [[total_order_costs_excl_vat]], [[total_return_costs_excl_vat]] and [[total_expected_return_losses_excl_vat]].
-      - Missing totals are 0.
-      - Sold lines and order amounts use the order's day.
-      - Gift cards excluded from sales but their order amounts count.
-      - Cancelled and test orders left out.
-      - VAT excluded.
-      - Product rows repeat costs and exceed totals.
-
-      **Why it matters:** This is the contribution available to fund acquisition before marketing spend is deducted.
+      - A missing total counts as 0.
+      - It counts on the day the order was placed.
+      **Decision:** Finance judges whether products and delivery earn enough to carry marketing spend.
+      **Left out:** marketing, rent, salaries, VAT, gift card sales, cancelled orders, test orders
+      **Watch out:**
+      - Recent months still move. Open returns are estimates.
+      - Missing goods costs raise it. Those goods count as free.
+      - Do not split it by cost or return fields. Each row repeats the total, and product rows add up to too much.
+      **Use instead:**
+      - [[total_gross_profit_excl_vat]]: sales less goods cost only
+      - [[total_expected_contribution_profit_excl_vat]]: what is left after marketing too
+      **When it moves:** Check order and return costs first, then gross profit.
       **Short name:** Contribution pre-marketing
       **Also called:** contribution before marketing, CM2, contribution margin 2
-      **Not the same as:** [[total_gross_profit_excl_vat]] takes off goods cost only, while [[total_expected_contribution_profit_excl_vat]] also takes off marketing.
-      **Caveats:** Open returns move recent months and missing costs raise profit. Order-cost and return field rows repeat the total, so do not add them, and filters on those fields do not allocate contribution.
-      **Decisions:** Finance uses it to judge whether product and delivery economics can carry acquisition spend.
-      **When it moves:** Finance checks [[total_order_costs_excl_vat]] and [[total_return_costs_excl_vat]] to see which step changed, then [[total_gross_profit_excl_vat]].
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql coalesce(total_gross_profit_excl_vat, 0) + coalesce(total_shipping_revenue_excl_vat, 0) - coalesce((total_order_costs_excl_vat | of_all(fct_orders_base__order_costs.order_cost_sk, fct_orders_base__order_costs.order_id, fct_orders_base__order_costs.order_created_date, fct_orders_base__order_costs.is_cancelled_order, fct_orders_base__order_costs.order_cost_type, fct_orders_base__order_costs.order_cost_excl_vat_eur)), 0) - coalesce((total_return_costs_excl_vat | of_all(fct_orders_base__returns.return_id, fct_orders_base__returns.order_id, fct_orders_base__returns.order_line_id, fct_orders_base__returns.product_id, fct_orders_base__returns.variant_id, fct_orders_base__returns.order_created_date, fct_orders_base__returns.is_sold_item, fct_orders_base__returns.return_requested_timestamp, fct_orders_base__returns.return_requested_date, fct_orders_base__returns.return_received_timestamp, fct_orders_base__returns.return_reason, fct_orders_base__returns.return_status, fct_orders_base__returns.is_returned_item, fct_orders_base__returns.return_resolution, fct_orders_base__returns.returned_quantity, fct_orders_base__returns.returned_gross_sales_excl_vat_eur, fct_orders_base__returns.return_costs_excl_vat_eur, fct_orders_base__returns.refunded_excl_vat_eur, fct_orders_base__returns.time_to_refund_in_days)), 0) - coalesce(total_expected_return_losses_excl_vat, 0) ;;
@@ -519,33 +457,24 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What sales leave after selling costs, including marketing.
-
-      **When to use:** To see if selling earns money.
-      - For goods alone, use [[total_gross_profit_excl_vat]] (CM1).
-      - For earnings before marketing, use [[total_expected_contribution_before_marketing_excl_vat]] (CM2).
-      - For rent and salaries too, use Net profit.
-      - **Open returns** move recent months.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
+      **Definition:** What sales leave after goods, delivery, returns and marketing, known as CM3.
+      **Question:** Does selling earn money?
       **Formula:** [[total_expected_contribution_before_marketing_excl_vat]] less all marketing spend.
-      - Missing totals are 0.
-      - Sold lines, orders and campaign days meet on their dates.
-      - Gift cards left out of sales but their order amounts count.
-      - Cancelled and test orders left out.
-      - VAT, rent and salaries excluded.
-      - Use Dates only; other rows take all spend, product rows also repeat order costs.
-
-      **Why it matters:** Contribution determines whether trading funds the remaining business costs rather than consuming cash.
-      **Not for:** Reporting net profit after overheads or ranking product profitability. Rent and salaries are excluded, and product rows repeat costs that have not been allocated.
+      - A missing total counts as 0.
+      - Orders count on the day placed, marketing on the day spent.
+      **Decision:** Finance holds it against plan as the main answer to whether selling earns money.
+      **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
+      **Watch out:**
+      - Split it by date only. Other splits repeat the total or the whole marketing spend.
+      - It is not net profit. Rent and salaries are still to be paid.
+      - Recent months still move. Open returns are estimates.
+      **Use instead:**
+      - [[total_gross_profit_excl_vat]]: sales less goods cost only
+      - [[total_expected_contribution_before_marketing_excl_vat]]: what is left before marketing
+      **When it moves:** Check gross profit first, then order, return and marketing costs.
+      - [[expected_contribution_margin_rate]]: same way, more profit lifts the rate when sales hold
       **Short name:** Contribution profit
       **Also called:** contribution profit, contribution margin 3, CM3, profit after marketing
-      **Not the same as:** [[total_expected_contribution_before_marketing_excl_vat]] leaves marketing out.
-      **Caveats:** Open returns move recent months. VAT, rent and salaries are excluded. Read it by date alone: other rows take all marketing spend and product rows repeat order costs.
-      **Decisions:** Finance uses it against plan as the headline answer to whether selling earns money.
-      **When it moves:** Finance checks [[total_gross_profit_excl_vat]] first to see whether goods earnings moved, then the order, return and marketing cost steps.
-      **Moves with:** [[expected_contribution_margin_rate]]: same way, more contribution profit lifts the rate when sales hold.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql coalesce(total_expected_contribution_before_marketing_excl_vat, 0) - coalesce(fct_marketing_base__ad_spend.total_marketing_spend_excl_vat, 0) ;;
@@ -565,30 +494,20 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of net sales left after selling costs, including marketing.
-
-      **When to use:** To compare the share kept across months.
-      - For the amount, use [[total_expected_contribution_profit_excl_vat]].
-      - For goods cost alone, use [[gross_margin_rate]].
-      - **Open returns** move recent months.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by net sales after refunds.
-      - Sold lines, orders and campaign days meet on their dates.
-      - Gift cards excluded from sales but their order amounts count.
-      - Cancelled and test orders left out.
-      - VAT excluded from both sides.
-      - Use Dates alone.
-      - Channel or product rows take all marketing spend; product rows also repeat order costs and exceed totals.
-
-      **Why it matters:** A comparable margin guards against growing sales at worsening economics.
+      **Definition:** The share of net sales left after all selling costs and marketing.
+      **Question:** How much of each euro sold do we keep in the end?
+      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by net sales.
+      **Decision:** Finance compares the share kept from month to month.
+      **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
+      **Watch out:**
+      - Split it by date only. A channel or product row takes all marketing spend.
+      - Recent months still move. Open returns are estimates.
+      **Use instead:**
+      - [[total_expected_contribution_profit_excl_vat]]: the profit in euros
+      - [[gross_margin_rate]]: the share left after goods cost only
+      **When it moves:** Check gross margin first, then order, return and marketing costs.
       **Short name:** Contribution margin
       **Also called:** contribution margin, contribution margin percentage, CM3%
-      **Not the same as:** [[gross_margin_rate]] takes off goods cost only.
-      **Caveats:** Open returns move recent months. Read it by date alone: sales channel or product rows take all marketing spend, and product rows repeat order costs.
-      **Decisions:** Finance uses it to compare the share kept across months.
-      **When it moves:** Finance checks [[gross_margin_rate]] first, then order, return and marketing costs.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql safe_divide(total_expected_contribution_profit_excl_vat, fct_orders_base__order_lines.total_net_sales_excl_vat) ;;
@@ -608,29 +527,20 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What one order leaves on average after selling costs, including marketing.
-
-      **When to use:** To see if each order pays for itself.
-      - For the total, use [[total_expected_contribution_profit_excl_vat]].
-      - For what customers spend per order, use [[average_order_value_excl_vat]].
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by orders that went ahead, spreading all period marketing spend over them.
-      - One order per row, on the day placed.
-      - Gift cards excluded from item sales but their orders and order amounts count.
-      - Cancelled and test orders left out.
-      - VAT excluded.
-      - Use Dates alone.
-      - Channel or product rows take all marketing spend; product rows also repeat order costs and exceed totals.
-
-      **Why it matters:** Contribution per order tests whether additional order volume is financially worthwhile.
+      **Definition:** What one order leaves on average after all selling costs and marketing.
+      **Question:** Does each order pay for itself?
+      **Formula:** [[total_expected_contribution_profit_excl_vat]] divided by the number of orders.
+      - All marketing spend of the period is spread over its orders.
+      **Decision:** Finance sees whether growth in orders is profitable.
+      **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
+      **Watch out:**
+      - Split it by date only. A channel or product row takes all marketing spend.
+      **Use instead:**
+      - [[total_expected_contribution_profit_excl_vat]]: the profit of all orders together
+      - [[average_order_value_excl_vat]]: what customers spend on one order
+      **When it moves:** Check order costs and order value first, then [[total_marketing_spend_excl_vat]].
       **Short name:** Contribution per order
       **Also called:** contribution profit per order, CM3 per order, profit per order
-      **Not the same as:** [[average_order_value_excl_vat]] is what customers spend per order, while this is what each order leaves.
-      **Caveats:** All period marketing spend is spread over the orders that went ahead. Read it by date alone.
-      **Decisions:** Finance uses it to see whether growth in orders is profitable.
-      **When it moves:** Finance checks [[average_order_costs_per_order_excl_vat]] and [[average_order_value_excl_vat]] first, then [[total_marketing_spend_excl_vat]].
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql safe_divide(total_expected_contribution_profit_excl_vat, fct_orders_base__orders.number_of_orders) ;;
@@ -650,33 +560,25 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What first orders leave after the cost of winning their customers.
-
-      **When to use:** To see first-order payback.
-      - For a ratio, use [[first_order_contribution_to_acquisition_cost_ratio]].
-      - For all orders, use [[total_expected_contribution_profit_excl_vat]].
-      - For a year of gross profit, use [[average_365_day_gross_profit_per_new_customer_excl_vat]].
-      - **Unknown buyers** never count.
-      - **Open returns** are estimates.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
-      **Formula:** First-order net sales less goods cost, plus shipping, less order costs, return costs, expected return losses and all marketing spend.
-      - Missing totals are 0.
-      - Identified buyers' sold lines and orders use the first-order day.
-      - Gift cards left out of sales but order amounts count.
-      - Cancelled and test orders left out.
-      - VAT excluded.
-      - Use Dates only; channel or product rows take all spend.
-
-      **Why it matters:** First-order economics show how dependent acquisition is on uncertain future repeat purchases.
+      **Definition:** What new customers' first orders leave after all marketing spend.
+      **Question:** Do first orders pay back what it cost to win the customers?
+      **Formula:** First-order sales after refunds, less goods cost, plus shipping fees, less order costs, return costs, expected return losses and all marketing spend.
+      - A missing total counts as 0.
+      - Orders count on the day placed, marketing on the day spent.
+      **Decision:** Finance judges whether marketing pays back on the first order.
+      **Left out:** later orders, unknown buyers, gift card sales, cancelled orders, test orders, VAT, rent, salaries
+      **Watch out:**
+      - First orders carry all marketing. Spend aimed at returning customers is charged to them too.
+      - Split it by date only. A channel or product row takes all marketing spend.
+      - Recent figures still move. Open returns are estimates.
+      **Use instead:**
+      - [[first_order_contribution_to_acquisition_cost_ratio]]: how many times first orders cover the spend
+      - [[total_expected_contribution_profit_excl_vat]]: profit from all orders
+      - [[average_365_day_gross_profit_per_new_customer_excl_vat]]: what a new customer earns in a year
+      **When it moves:** Check [[number_of_new_customers]] and [[total_marketing_spend_excl_vat]] first.
+      - [[first_order_contribution_to_acquisition_cost_ratio]]: same way, more contribution raises the cover when spend holds
       **Short name:** First-order contribution
       **Also called:** first order profit, first order contribution, day-one profit, new customer first order profit
-      **Not the same as:** [[total_expected_contribution_profit_excl_vat]] covers all orders, while this covers first orders only.
-      **Caveats:** Only identified buyers count, and open returns are estimates. All marketing spend is charged to first orders. Read it by date alone.
-      **Decisions:** Finance uses it to judge whether acquisition spend pays back on the first order.
-      **When it moves:** Finance checks [[number_of_new_customers]] and [[total_marketing_spend_excl_vat]] to see whether customers, first-order value or spend moved it.
-      **Moves with:** [[first_order_contribution_to_acquisition_cost_ratio]]: same way, more first-order contribution raises the cover when spend holds.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql coalesce(fct_orders_base__order_lines.total_new_customer_net_sales_excl_vat, 0) - coalesce(fct_ecommerce_high_level__order_line_profits.total_cost_of_goods_sold_excl_vat | where(fct_ecommerce_high_level__order_line_profits.is_first_order == true), 0) + coalesce(fct_orders_base__orders.total_shipping_revenue_excl_vat | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce((fct_orders_base__order_costs.total_order_costs_excl_vat | of_all(fct_orders_base__order_costs.order_cost_sk, fct_orders_base__order_costs.order_id, fct_orders_base__order_costs.order_created_date, fct_orders_base__order_costs.is_cancelled_order, fct_orders_base__order_costs.order_cost_type, fct_orders_base__order_costs.order_cost_excl_vat_eur)) | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce((fct_orders_base__returns.total_return_costs_excl_vat | of_all(fct_orders_base__returns.return_id, fct_orders_base__returns.order_id, fct_orders_base__returns.order_line_id, fct_orders_base__returns.product_id, fct_orders_base__returns.variant_id, fct_orders_base__returns.order_created_date, fct_orders_base__returns.is_sold_item, fct_orders_base__returns.return_requested_timestamp, fct_orders_base__returns.return_requested_date, fct_orders_base__returns.return_received_timestamp, fct_orders_base__returns.return_reason, fct_orders_base__returns.return_status, fct_orders_base__returns.is_returned_item, fct_orders_base__returns.return_resolution, fct_orders_base__returns.returned_quantity, fct_orders_base__returns.returned_gross_sales_excl_vat_eur, fct_orders_base__returns.return_costs_excl_vat_eur, fct_orders_base__returns.refunded_excl_vat_eur, fct_orders_base__returns.time_to_refund_in_days)) | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce(fct_ecommerce_high_level__order_line_profits.total_expected_return_losses_excl_vat | where(fct_ecommerce_high_level__order_line_profits.is_first_order == true), 0) - coalesce(fct_marketing_base__ad_spend.total_marketing_spend_excl_vat, 0) ;;
@@ -696,33 +598,25 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.00'
     description: '''
-      **Definition:** How many times first orders cover acquisition spend.
-
-      **When to use:** To see day-one payback: 1 breaks even and below 1 needs more orders.
-      - For timing, use [[acquisition_cost_payback_period_in_months]].
-      - For a year, use [[customer_lifetime_value_to_acquisition_cost_ratio]].
-      - For the amount, use [[total_first_order_contribution_profit_excl_vat]].
-      - **Only identified buyers** count.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
-      **Formula:** First-order net sales less goods cost, plus shipping, less order costs, return costs and expected return losses, divided by all marketing spend.
-      - Missing totals are 0; customer counts cancel.
-      - First-order lines and orders.
-      - Gift cards left out of sales but order amounts count.
-      - Cancelled and test orders left out.
-      - VAT excluded.
-      - No spend gives blank.
-      - All marketing spend is charged to them.
-
-      **Why it matters:** Immediate acquisition coverage helps decide how much future retention must justify today's spending.
+      **Definition:** How many times new customers' first orders cover the marketing spend.
+      **Question:** Does the first order pay for winning the customer?
+      **Formula:** What first orders leave before marketing, divided by all marketing spend.
+      - What they leave is sales after refunds, less goods cost, plus shipping fees, less order costs, return costs and expected return losses.
+      - Orders count on the day placed, marketing on the day spent.
+      - It is blank when there is no spend.
+      **Decision:** Finance sees whether winning customers pays back at once. At 1 it breaks even, below 1 it needs more orders.
+      **Left out:** later orders, unknown buyers, gift card sales, cancelled orders, test orders, VAT
+      **Watch out:**
+      - First orders carry all marketing. Spend aimed at returning customers is counted against them.
+      - Split it by date only. Other splits do not share out the spend.
+      **Use instead:**
+      - [[total_first_order_contribution_profit_excl_vat]]: the amount left in euros
+      - [[acquisition_cost_payback_period_in_months]]: how long it takes to earn the cost back
+      - [[customer_lifetime_value_to_acquisition_cost_ratio]]: a year of gross profit against the cost
+      **When it moves:** Check whether spend or first-order earnings changed.
+      - [[acquisition_cost_payback_period_in_months]]: either way, payback also follows what customers buy later
       **Short name:** First order vs cost to win
       **Also called:** first order payback ratio, first order CM2 to CAC, first order contribution to CAC
-      **Not the same as:** [[customer_lifetime_value_to_acquisition_cost_ratio]] looks at a year of gross profit, while this looks at the first order only.
-      **Caveats:** Only identified buyers count. No spend gives a blank, and all marketing spend is charged to first orders.
-      **Decisions:** Finance uses it to see whether first-order payback holds, since a value below 1 needs more orders to pay back.
-      **When it moves:** Finance checks [[total_marketing_spend_excl_vat]] and [[total_first_order_contribution_profit_excl_vat]] to see whether spend or first-order contribution moved it.
-      **Moves with:** [[acquisition_cost_payback_period_in_months]]: either way, this uses first orders in the selected period while payback follows acquisition cohorts and their later gross profit.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql safe_divide(coalesce(fct_orders_base__order_lines.total_new_customer_net_sales_excl_vat, 0) - coalesce(fct_ecommerce_high_level__order_line_profits.total_cost_of_goods_sold_excl_vat | where(fct_ecommerce_high_level__order_line_profits.is_first_order == true), 0) + coalesce(fct_orders_base__orders.total_shipping_revenue_excl_vat | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce((fct_orders_base__order_costs.total_order_costs_excl_vat | of_all(fct_orders_base__order_costs.order_cost_sk, fct_orders_base__order_costs.order_id, fct_orders_base__order_costs.order_created_date, fct_orders_base__order_costs.is_cancelled_order, fct_orders_base__order_costs.order_cost_type, fct_orders_base__order_costs.order_cost_excl_vat_eur)) | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce((fct_orders_base__returns.total_return_costs_excl_vat | of_all(fct_orders_base__returns.return_id, fct_orders_base__returns.order_id, fct_orders_base__returns.order_line_id, fct_orders_base__returns.product_id, fct_orders_base__returns.variant_id, fct_orders_base__returns.order_created_date, fct_orders_base__returns.is_sold_item, fct_orders_base__returns.return_requested_timestamp, fct_orders_base__returns.return_requested_date, fct_orders_base__returns.return_received_timestamp, fct_orders_base__returns.return_reason, fct_orders_base__returns.return_status, fct_orders_base__returns.is_returned_item, fct_orders_base__returns.return_resolution, fct_orders_base__returns.returned_quantity, fct_orders_base__returns.returned_gross_sales_excl_vat_eur, fct_orders_base__returns.return_costs_excl_vat_eur, fct_orders_base__returns.refunded_excl_vat_eur, fct_orders_base__returns.time_to_refund_in_days)) | where(fct_orders_base__orders.is_first_order == true), 0) - coalesce(fct_ecommerce_high_level__order_line_profits.total_expected_return_losses_excl_vat | where(fct_ecommerce_high_level__order_line_profits.is_first_order == true), 0), fct_marketing_base__ad_spend.total_marketing_spend_excl_vat) ;;
@@ -742,25 +636,19 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** The share of net sales from items with a recorded unit cost.
-
-      **When to use:** To judge every profit and margin: missing costs add sales without costs.
-      - For profit over sales, use [[gross_margin_rate]].
-      - For the cost of goods customers kept, use [[total_cost_of_goods_sold_excl_vat]].
-      - **Watch out** Below 100%, missing costs can overstate margins; the missing sales share is not the amount of that overstatement.
-
-      **Formula:** Sum sales after refunds for lines with a non-null unit cost divided by all net sales after refunds.
-      - One sold line per row, on the order's day.
-      - Gift cards, cancelled and test orders left out.
-      - Shipping and VAT excluded from both sides.
-
-      **Why it matters:** It tells you whether to trust every profit and margin number: where costs are missing, profit looks better than it is.
+      **Definition:** The share of net sales that comes from items with a known unit cost.
+      **Question:** Can we trust the profit and margin numbers?
+      **Formula:** Net sales after refunds of items with a unit cost, divided by all net sales after refunds.
+      **Decision:** Finance checks it before relying on any profit or margin figure.
+      **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+      **Watch out:**
+      - Below 100% margins can read too high. The missing share of sales is not the size of the error.
+      **Use instead:**
+      - [[gross_margin_rate]]: profit as a share of sales
+      - [[total_cost_of_goods_sold_excl_vat]]: the cost of goods customers kept
+      **When it moves:** Check product category first to find items with no cost, then sales channel.
       **Short name:** Sales with cost recorded
       **Also called:** cost coverage, cost data coverage
-      **Not the same as:** [[gross_margin_rate]] is profit over sales, while this is the share of sales whose goods cost is known.
-      **Caveats:** Below 100%, margins can be overstated. The missing share of sales is not the size of the overstatement.
-      **Decisions:** Finance checks it before relying on any margin or profit figure.
-      **When it moves:** Finance checks product category first to find the products with no recorded cost, then sales channel.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, product_category, sales_channel
     '''
     definition: @aql safe_divide(fct_ecommerce_high_level__order_line_profits.total_net_sales_with_cost_recorded_excl_vat, fct_orders_base__order_lines.total_net_sales_excl_vat) ;;
@@ -780,30 +668,24 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '[$€]#,##0.00'
     description: '''
-      **Definition:** What the shop's monthly budget plans for expected contribution profit.
-
-      **When to use:** To see the target.
-      - For distance from it, use [[plan_variance_of_total_expected_contribution_profit_excl_vat]].
-      - For actuals, use [[total_expected_contribution_profit_excl_vat]].
-      - **Even daily phasing** misses seasons and weekdays.
-
-      **Formula:** Sum this metric's daily targets within Dates.
-      - One metric, series and day per row.
-      - Monthly target divided by days, truncated to four decimals; last day takes the remainder.
-      - Partial months sum selected days.
-      - No dates selects the data's full span.
-      - Unplanned days are blank.
-      - EUR, VAT excluded.
-      - Fields of other tables repeat the whole plan.
-
-      **Why it matters:** It is the contribution profit target for the period, so actual profit can be judged against it.
+      **Definition:** The contribution profit the shop's budget plans for.
+      **Question:** What profit did we plan to make?
+      **Formula:** The daily targets added up over the chosen dates.
+      - A month's target is spread evenly over its days.
+      - With no dates chosen, the whole plan in the data is added up.
+      - Days with no plan are blank.
+      **Decision:** Finance sets it beside actual contribution profit to see whether the month is on plan.
+      **Left out:** VAT
+      **Watch out:**
+      - Single days say little. Even spreading misses weekdays and seasons.
+      - Split it by date or plan series only. Fields from other tables repeat the whole plan.
+      **Use instead:**
+      - [[total_expected_contribution_profit_excl_vat]]: the profit actually earned
+      - [[plan_variance_of_total_expected_contribution_profit_excl_vat]]: how far profit is from plan
+      **When it moves:** Check the dates and plan series first. Trading does not change the plan.
+      - [[plan_variance_of_total_expected_contribution_profit_excl_vat]]: either way, the plan sets both the target and the scale of the gap
       **Short name:** Planned contribution
       **Also called:** profit plan, profit budget
-      **Not the same as:** [[total_expected_contribution_profit_excl_vat]] is what was earned, while this is what the budget planned.
-      **Caveats:** The monthly target is spread evenly over the days, so it misses seasons and weekdays. Days with no plan are blank, and fields of other tables repeat the whole plan.
-      **Decisions:** Finance reads it beside actual contribution profit to see whether the month is on plan.
-      **When it moves:** Finance checks selected dates and plan series first, then whether the monthly budget changed. Trading does not update the plan.
-      **Moves with:** [[plan_variance_of_total_expected_contribution_profit_excl_vat]]: either way, changing a profit or loss plan changes both the target and the absolute amount used to scale the gap.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date, series
     '''
     definition: @aql fct_planning_base__daily_targets.total_target_value | where(fct_planning_base__daily_targets.metric_name == 'total_expected_contribution_profit_excl_vat') ;;
@@ -823,32 +705,23 @@ Dataset ecommerce_profit {
     type: 'number'
     format: '0.0%'
     description: '''
-      **Definition:** How far expected contribution profit is from plan as a share of the plan's absolute size.
-
-      **When to use:** To track plan.
-      - For actuals, use [[total_expected_contribution_profit_excl_vat]].
-      - For targets, use [[plan_total_expected_contribution_profit_excl_vat]].
-      - For year-on-year change, use a shifted-period report.
-      - **Pre-plan days** read high.
-
-      - All order-cost and return field rows repeat the total for the other selected dimensions; do not add those rows. Filters on these fields repeat the unfiltered total because they do not allocate contribution.
-
-      **Formula:** [[total_expected_contribution_profit_excl_vat]] less [[plan_total_expected_contribution_profit_excl_vat]], divided by the absolute plan.
-      - Actual covers all selected days; plan only planned days within Dates.
-      - Periods wholly after the last order day are blank.
-      - Actual days meet daily target shares.
-      - Zero plan gives blank.
-      - EUR, VAT excluded.
-      - Channel and product rows repeat the whole plan rather than allocating it.
-      - Positive means ahead of plan, even when the plan is a loss.
-
-      **Why it matters:** A contribution gap prioritizes corrective action even when revenue meets plan.
+      **Definition:** How far contribution profit is ahead of or behind plan, as a share of the plan.
+      **Question:** Is profit on plan?
+      **Formula:** [[total_expected_contribution_profit_excl_vat]] less [[plan_total_expected_contribution_profit_excl_vat]], divided by the size of the plan, ignoring its sign.
+      - Actual profit covers all chosen days, the plan only the days that have one.
+      - It is blank when the plan is 0 or the period starts after the last order.
+      **Decision:** Finance decides whether to look into what drives a profit gap.
+      **Left out:** rent, salaries, VAT, gift card sales, cancelled orders, test orders
+      **Watch out:**
+      - Positive always means ahead of plan. That holds even when the plan is a loss.
+      - Days before the plan starts read high. Their profit counts with no plan against it.
+      - Split it by date only. Channel and product rows repeat the whole plan.
+      **Use instead:**
+      - [[total_expected_contribution_profit_excl_vat]]: the profit in euros
+      - [[plan_total_expected_contribution_profit_excl_vat]]: the target in euros
+      **When it moves:** Check gross profit first, then order, return and marketing costs, date by date.
       **Short name:** Contribution vs plan
       **Also called:** contribution profit plan variance
-      **Not the same as:** [[plan_total_expected_contribution_profit_excl_vat]] is the target itself, while this is the gap as a share of its size.
-      **Caveats:** A positive value means ahead of plan, even when the plan is a loss. Days before the plan starts read high. Channel and product rows repeat the whole plan rather than allocating it.
-      **Decisions:** Finance uses it to decide whether to look into what drives a profit gap.
-      **When it moves:** Finance checks [[total_gross_profit_excl_vat]] first, then order, return and marketing costs, and splits the period by date to find where the gap opened.
       **Read it by:** dim_ecommerce_high_level__dates.calendar_date
     '''
     definition: @aql

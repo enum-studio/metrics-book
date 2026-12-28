@@ -21,11 +21,11 @@ NET = "total_net_sales_excl_vat"
 AT_SALES = "semantic/datasets/sales.dataset.aml:2:"
 AT_ORDERS = "semantic/models/orders.model.aml:2:"
 ALIASES = "**Aliases:** none\n"
-USE = "**When to use:** To see sales.\n"
+QUESTION = "**Question:** To see sales.\n"
 GRAIN = "**Formula:** Sum item amounts. One item per row."
 INTRO = "The money customers paid.\n\n"
 DEFINITION = "**Definition:** The money customers paid.\n"
-SHAPE = DEFINITION + USE + GRAIN
+SHAPE = DEFINITION + QUESTION + GRAIN
 NOT_THE_SAME = "**Not the same as:** Other sales, which differ."
 TERM = INTRO + ALIASES + NOT_THE_SAME
 METADATA = ("tier:diagnostic", "direction:neutral", "rollup:sum", "importance:high")
@@ -136,7 +136,7 @@ METRICS: list[tuple[dict[str, Any], str | None]] = [
     (
         {"text": ""},
         needs("Definition")
-        + "; start with Definition, When to use, Formula in that order",
+        + "; start with Definition, Question, Formula in that order",
     ),
     ({"tags": SALES}, ONE_UNIT + "0"),
     ({"tags": (*MONEY, "unit:count")}, ONE_UNIT + "2"),
@@ -172,38 +172,37 @@ def test_each_metric_rule_names_its_line_and_the_passing_case_names_none(
     assert found == ([f"{AT_SALES} metric {name}: {problem}"] if problem else [])
 
 
-def test_when_to_use_names_a_metric_with_a_shared_word() -> None:
+def instead(*keys: str) -> str:
+    lines = "".join(f"\n- [[{key}]]: what it shows" for key in keys)
+    return f"\n**Use instead:**{lines}"
+
+
+def test_use_instead_names_a_metric_with_a_shared_word() -> None:
     value = "average_order_value_excl_vat"
 
-    def written(text: str) -> Files:
+    def written(orders: str, order_value: str) -> Files:
         return dataset(
-            metric(
-                "number_of_orders",
-                COUNT,
-                text=text.replace("[[number_of_orders]]", "this count"),
-            ),
-            metric(
-                value,
-                text=text.replace("[[average_order_value_excl_vat]]", "this value"),
-            ),
+            metric("number_of_orders", COUNT, text=orders),
+            metric(value, text=order_value),
             metric("total_gross_profit_excl_vat"),
             metric("total_net_returns_excl_vat"),
         )
 
-    found = problems(written(SHAPE))
+    found = problems(written(SHAPE, SHAPE))
     assert len(found) == 2
-    assert all("**When to use:** must name at least one" in p for p in found)
+    assert all("**Use instead:** must name at least one" in p for p in found)
     assert "[[average_order_value_excl_vat]]" in found[0]
     assert "[[number_of_orders]]" in found[1]
-    text = SHAPE.replace(
-        "To see sales.",
-        "For counts, use [[number_of_orders]]; "
-        "for spend, [[average_order_value_excl_vat]].",
+    # A link anywhere else does not say which one to read.
+    elsewhere = f"{SHAPE}\n**Watch out:** See [[{value}]]."
+    assert len(problems(written(elsewhere, SHAPE))) == 2
+    assert (
+        problems(written(SHAPE + instead(value), SHAPE + instead("number_of_orders")))
+        == []
     )
-    assert problems(written(text)) == []
 
 
-@pytest.mark.parametrize("line", ["Definition", "When to use", "Formula"])
+@pytest.mark.parametrize("line", ["Definition", "Question", "Formula"])
 @pytest.mark.parametrize("empty", [False, True])
 def test_metric_requires_each_nonempty_line(line: str, empty: bool) -> None:
     text = re.sub(
@@ -211,17 +210,17 @@ def test_metric_requires_each_nonempty_line(line: str, empty: bool) -> None:
     )
     assert problems(dataset(metric(text=text))) == [
         f"{AT_SALES} metric {NET}: {needs(line)}; start with Definition, "
-        "When to use, Formula in that order"
+        "Question, Formula in that order"
     ]
 
 
 @pytest.mark.parametrize(
     "text, line",
     [
-        (USE + DEFINITION + GRAIN, "Definition"),
-        (DEFINITION + GRAIN + USE, "When to use"),
+        (QUESTION + DEFINITION + GRAIN, "Definition"),
+        (DEFINITION + GRAIN + QUESTION, "Question"),
         (SHAPE + "\n" + GRAIN, "Formula"),
-        (DEFINITION + DEFINITION + USE + GRAIN, "When to use"),
+        (DEFINITION + DEFINITION + QUESTION + GRAIN, "Question"),
         ("Free text.\n" + SHAPE, "Definition"),
     ],
 )
@@ -229,7 +228,7 @@ def test_metric_refuses_the_first_line_out_of_place(text: str, line: str) -> Non
     found = problems(dataset(metric(text=text)))
     assert len(found) == 1
     assert f"**{line}:**" in found[0]
-    assert "start with Definition, When to use, Formula in that order" in found[0]
+    assert "start with Definition, Question, Formula in that order" in found[0]
 
 
 @pytest.mark.parametrize(
@@ -239,6 +238,13 @@ def test_metric_refuses_the_first_line_out_of_place(text: str, line: str) -> Non
         ("Grain and filters", "Formula"),
         ("Sample questions", "remove"),
         ("Source", "use only **Definition:**"),
+        ("When to use", "**Question:**"),
+        ("Why it matters", "**Decision:**"),
+        ("Decisions", "**Decision:**"),
+        ("Caveats", "**Watch out:**"),
+        ("Not for", "**Watch out:**"),
+        ("Not the same as", "**Use instead:**"),
+        ("Moves with", "**When it moves:**"),
     ],
 )
 def test_metric_refuses_other_labels_with_a_passing_suggestion(
@@ -254,7 +260,7 @@ def test_the_three_line_aov_example_passes() -> None:
     text = (
         "**Definition:** The average net sales of one order. "
         "Also called AOV or basket size.\n"
-        "**When to use:** To see if customers spend more each time. "
+        "**Question:** To see if customers spend more each time. "
         "For items per order, use Average number of items per order; "
         "for price per item, Average sales price excl VAT. "
         "Recent weeks read high until refunds arrive.\n"
@@ -487,22 +493,18 @@ def test_aov_markdown_sections_and_links_pass() -> None:
     text = (
         "**Definition:** The average net sales of one order, before refunds. "
         "Also called AOV or basket size.\n"
-        "**When to use:** To see if customers spend more each time.\n"
-        "- For how many items they buy, use [[average_number_of_items_per_order]].\n"
-        "- For the price of one item, use [[average_sales_price_excl_vat]].\n"
+        "**Question:** Do customers spend more each time?\n"
         "**Formula:** [[total_net_sales_before_refunds_excl_vat]] "
         "divided by [[number_of_orders]].\n"
         "- One order per row; cancelled and test orders left out; VAT excluded.\n"
         "- Refunds are not taken off, so the value does not fall as refunds arrive."
+        + instead(keys[1], keys[2])
     )
     others = [
         metric(
             key,
             MONEY if key.endswith("vat") else COUNT,
-            text=SHAPE.replace(
-                "To see sales.",
-                " ".join(f"[[{other}]]" for other in keys if other != key),
-            ),
+            text=SHAPE + instead(*(other for other in keys if other != key)),
         )
         for key in keys[1:]
     ]
@@ -533,7 +535,7 @@ def test_look_alike_suggestion_prefers_own_dataset() -> None:
     }
     found = problems(files)
     own = next(p for p in found if f"metric {NET}:" in p)
-    assert "use [[total_sales_excl_vat]]" in own
+    assert "use - [[total_sales_excl_vat]]:" in own
 
 
 def test_metric_keys_are_project_unique() -> None:

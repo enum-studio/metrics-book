@@ -30,7 +30,7 @@ const metric: Metric = {
   dataset: "shop",
   defined_in: "semantic/sales.aml",
   definition: "Sales after refunds.",
-  when_to_use: "Compare demand.",
+  question: "Compare demand.",
   formula: "sales",
   aql: "sales",
   summary: null,

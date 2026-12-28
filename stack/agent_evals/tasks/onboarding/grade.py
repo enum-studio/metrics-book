@@ -93,9 +93,11 @@ def facts(semantic: Path) -> dict[str, object]:
         and "budget" in (fields[name].description or "")
     )
     description = fields["total_refunds_excl_vat"].description or ""
-    days = re.search(r"\*\*Caveats:\*\*[^\n]*?(\d+) days", description)
+    days = re.search(r"(\d+) days before the loaded data end", description)
     if days is None:
-        raise ValueError("total_refunds_excl_vat has no caveat naming days")
+        raise ValueError(
+            "total_refunds_excl_vat does not say how many days it ends early"
+        )
     owners = Counter(
         tag.removeprefix("owner:")
         for field in fields.values()

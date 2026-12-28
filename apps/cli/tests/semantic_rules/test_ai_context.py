@@ -52,7 +52,7 @@ def test_warns_on_each_block_and_names_where_the_note_belongs(tmp_path: Path) ->
     assert advice[1].endswith("in the description")
     assert "the metric that uses the measure" in advice[2]
     assert advice[3] == advice[1]
-    assert "**Not the same as:**" in advice[4]
+    assert "**Use instead:**" in advice[4]
 
 
 def test_names_the_field_written_on_its_blocks_own_line(tmp_path: Path) -> None:

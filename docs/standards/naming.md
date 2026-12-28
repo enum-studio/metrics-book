@@ -158,28 +158,31 @@ metric, never a variant of `total_net_sales_excl_vat`.
 ### Labels and descriptions
 
 A metric's description starts with three non-empty labelled sections, each once,
-in this order: `Definition`, `When to use`, `Formula`. Optional sections follow
+in this order: `Definition`, `Question`, `Formula`. Optional sections follow
 in the table's order, each at most once and never empty. A section runs to the
 next label or the end. Text before Definition and unknown labels are refused.
-When another metric shares a word of its label, `When to use` must link at
+Every fact has one home: say it in the section the table names and nowhere else.
+When another metric shares a word of its label, `Use instead` must link at
 least one of those metrics with `[[metric_key]]`. The word comparison is in
 `docs/decisions/semantic.md`.
 
 | Section | Form |
 |---|---|
-| `**Definition:**` | What the number is, in one or two sentences. Required. |
-| `**When to use:**` | The question it answers and a link to a look-alike metric. Required. |
-| `**Formula:**` | The calculation in words, its grain and exclusions. Required. |
-| `**Why it matters:**` | Why the metric has its importance. |
-| `**Not for:**` | Questions or decisions this metric cannot answer reliably. |
-| `**Short name:**` | One plain name of at most 30 characters that tiles, chart labels and table headings show in place of the label. No other metric has it as a short name, label, key or alias. A metric without one shows its label. |
+| `**Definition:**` | What the number is, in one sentence, two at most. Required. |
+| `**Question:**` | The question it answers, as a person asks it. Required. |
+| `**Formula:**` | The calculation in words: the metrics or columns it combines, what one row is and which day it counts on. Required. |
+| `**Decision:**` | Who decides what with it. |
+| `**Left out:**` | What is not in the number, as one comma-separated line without links: `shipping, VAT, test orders`. |
+| `**Watch out:**` | How it can mislead, as a list. Each item opens with the point as a short sentence, then says why. |
+| `**Use instead:**` | The metrics for a nearby question, one line each: `- [[metric_key]]: what that one shows`. Each metric stands once. |
+| `**When it moves:**` | What to check first, in words, then one line for each metric it moves with: `- [[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why, all on that one line. Write each pair once in the project; it counts both ways. |
+| `**Short name:**` | One plain name of at most 30 characters that the metric's page, tiles, chart labels and table headings show in place of the label. No other metric has it as a short name, label, key or alias. A metric without one shows its label. |
 | `**Also called:**` | A comma-separated list of plain names. Search reads these aliases. Each points at one visible metric in the project: no other metric has it as an alias, label or key. The same holds for a field's `**Aliases:**`. Where a field stands on several models, its aliases stand on one of them, usually the dimension table's. |
-| `**Not the same as:**` | Each sentence links at least one `[[metric_key]]` and explains the difference. |
-| `**Caveats:**` | How not to misread it. |
-| `**Decisions:**` | Which team decides what with it. |
-| `**When it moves:**` | What to check first and who acts. |
-| `**Moves with:**` | One line per `[[metric_key]]: same way`, `opposite way` or `either way`, then a comma and why. Write each pair once; it counts both ways. |
 | `**Read it by:**` | Comma-separated dimension names from this metric's dataset. A model-qualified name is also allowed. Ask AI splits the metric only by these and its breakdowns. |
+
+A metric with `importance:critical` or `importance:high` is warned about while
+Decision, Watch out or When it moves is not written. Left out and Short name are
+never asked for: many metrics have nothing to say there.
 
 `Who may see it` and `Where it sits` are generated and must not be written.
 Dimension and term links use `/catalog/terms/dimension:model.dimension` and
@@ -195,23 +198,34 @@ Metric keys are unique across the project. Self links are refused.
 Link keys name metrics in the project, never labels, so a label
 rename leaves links intact. An unknown key suggests the nearest existing
 key. Formula must link every metric referenced by bare name in its AQL;
-`model.column` references do not require a metric link. Write arithmetic
+`model.column` references do not require a metric link. Where the AQL needs no
+link, name a metric of another dataset in plain words there: a reader of this
+dataset alone may not see it, and would lose Formula and AQL. Write arithmetic
 between metrics only in Formula: the catalog withholds a Formula that names a
 metric the reader may not see, but other sections keep the per-name
-replacement, so "[[a]] less [[b]]" in When to use can let a reader subtract a
-hidden value.
+replacement, so "[[a]] less [[b]]" in Watch out can let a reader subtract a
+hidden value. Use instead and When it moves are stricter: where one names a metric
+the reader may not see, only its `- [[metric_key]]: ...` lines that name no such
+metric stay. So give each metric a line of its own, by its link: a name in plain
+words, such as "net sales", counts as ordinary words.
 
 Tags go before the metric. The description is a `'''` string:
 
 ```
 description: '''
-  **Definition:** The average net sales of one order, before refunds.
-  **When to use:** To see if customers spend more each time.
-  - For how many items they buy, use [[average_number_of_items_per_order]].
-  - For the price of one item, use [[average_sales_price_excl_vat]].
+  **Definition:** What customers spend on items in one order, on average, before refunds.
+  **Question:** Do customers spend more each time they order?
   **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-  - One order per row; cancelled and test orders left out; VAT excluded.
-  - Refunds are not taken off, so the value does not fall as refunds arrive.
+  **Decision:** Whether a change to baskets or prices was worth keeping.
+  **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+  **Watch out:**
+  - Refunds are not taken off. It does not fall when an order is sent back.
+  **Use instead:**
+  - [[average_number_of_items_per_order]]: how many items customers buy at a time
+  - [[average_sales_price_excl_vat]]: the price of one item
+  **When it moves:**
+  - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+  **Short name:** Average order value
   **Also called:** AOV, basket size
 '''
 ```
@@ -257,37 +271,51 @@ metric average_order_value_excl_vat {
   type: 'number'
   format: '[$€]#,##0.00'
   description: '''
-    **Definition:** The average net sales of one order, before refunds.
-    **When to use:** To see if customers spend more each time.
-    - For how many items they buy, use [[average_number_of_items_per_order]].
-    - For the price of one item, use [[average_sales_price_excl_vat]].
+    **Definition:** What customers spend on items in one order, on average, before refunds.
+    **Question:** Do customers spend more each time they order?
     **Formula:** [[total_net_sales_before_refunds_excl_vat]] divided by [[number_of_orders]].
-    - One order per row; cancelled and test orders left out; VAT excluded.
-    - Refunds are not taken off, so the value does not fall as refunds arrive.
+    **Decision:** Whether a change to baskets or prices was worth keeping.
+    **Left out:** shipping, VAT, gift cards, cancelled orders, test orders
+    **Watch out:**
+    - Refunds are not taken off. It does not fall when an order is sent back.
+    **Use instead:**
+    - [[average_number_of_items_per_order]]: how many items customers buy at a time
+    - [[average_sales_price_excl_vat]]: the price of one item
+    **When it moves:**
+    - [[average_number_of_items_per_order]]: same way, more items in the basket lift it
+    **Short name:** Average order value
     **Also called:** AOV, basket size
   '''
   definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
 }
 ```
 
-- **Definition**: what the number is, in one or two sentences.
-  Other names people use go in **Also called** as a comma-separated list. Where
-  two metrics could claim a name, write one that says which: "orders plan
-  variance", not "plan variance". Another word for a stored value, such as
-  Facebook for Meta, goes beside its name in `value_names` of
-  `semantic/metric_values.yml`, `{name: Meta Ads, also_called: [Facebook]}`,
-  never in a metric's description or a page. Give only words that mean the same
-  thing, not a part of it or a neighbour: an iPad is one kind of tablet, and in a
-  shop a voucher is often a discount code rather than a gift card.
+- **Definition**: what the number is, in words a new colleague understands. What
+  it leaves out, how it is computed and what to read instead have their own
+  sections.
+- **Question**: one question, ending in a question mark: "Are we on plan?".
+- **Formula**: the calculation in words. It is required even when the AQL
+  `definition:` only points at a dbt column, because then the words are the
+  only place the calculation is visible.
+- **Decision**: what somebody does differently because of the number, not that
+  the number is important.
+- **Watch out**: "Recent weeks read high. A refund counts on the day of the
+  order, so it can still arrive." The metric's page shows the first sentence in
+  bold.
+- **Use instead**: what the other metric shows, not how it differs: "- [[...]]:
+  what customers paid at checkout, with shipping and VAT".
+- **When it moves**: name the metrics that explain a change, with why.
 - **Short name**: what people say out loud, such as "Visits" for "Total confirmed
   visits". Add it when the label is too long for a tile. The label keeps saying
   exactly what the number is.
-- **When to use**: the question it answers, which metric to use for a nearby
-  question ("For X, use Y"), and when not to trust it.
-- **Formula**: the calculation in words: which metrics or columns it combines,
-  what one row is, and what is left out. It is required even when the AQL
-  `definition:` only points at a dbt column, because then the words are the
-  only place the calculation is visible.
+- **Also called**: other names people use. Where two metrics could claim a name,
+  write one that says which: "orders plan variance", not "plan variance".
+  Another word for a stored value, such as Facebook for Meta, goes beside its
+  name in `value_names` of `semantic/metric_values.yml`,
+  `{name: Meta Ads, also_called: [Facebook]}`, never in a metric's description or
+  a page. Give only words that mean the same thing, not a part of it or a
+  neighbour: an iPad is one kind of tablet, and in a shop a voucher is often a
+  discount code rather than a gift card.
 
 ## What a report is for
 

@@ -19,12 +19,15 @@ import {
 } from "../../catalog/metric/identity";
 import { OwnerFact, useUnlisted } from "../../catalog/metric/owner-fact";
 import { TreeFormula } from "../../catalog/metric/tree-formula";
-import { linked, metricQuery, operands } from "../../catalog/metric/queries";
 import {
-  MetricSection,
-  MovesWith,
-  SHEET_SECTIONS,
-} from "../../catalog/metric/sections";
+  linked,
+  metricName,
+  metricQuery,
+  nameFrom,
+  operands,
+  shortly,
+} from "../../catalog/metric/queries";
+import { SheetSections } from "../../catalog/metric/sections";
 import {
   MetricSheetContext,
   type SheetMetric,
@@ -306,12 +309,12 @@ function MetricSheet({
     [catalog.data, reference.dataset, detail.data],
   );
   const metric = detail.data;
-  const label = metric?.label ?? sentence(reference.metric);
+  const label = metric ? metricName(metric) : sentence(reference.metric);
   const markdown = (text: string) => (
     <ReportMarkdown
       text={text}
       lookup={(entry) => (resolve ? linked(resolve(entry)) : undefined)}
-      label={(entry) => resolve?.(entry)?.label}
+      label={(entry) => resolve?.(entry)?.short}
     />
   );
   const formula = metric?.formula ? arithmetic(metric.formula) : null;
@@ -363,9 +366,14 @@ function MetricSheet({
         <Loading what="the metric" />
       ) : (
         <div className="grid gap-5" data-metric-sheet={key}>
-          <h2 className="text-heading" title={metric.name}>
-            {label}
-          </h2>
+          <div>
+            <h2 className="text-heading" title={metric.name}>
+              {label}
+            </h2>
+            {metric.label !== null && metric.label !== label && (
+              <p className="mt-1 text-meta text-ink-muted">{metric.label}</p>
+            )}
+          </div>
           {metric.definition && (
             <div className="max-w-(--measure)">
               {markdown(metric.definition)}
@@ -389,7 +397,10 @@ function MetricSheet({
                 <h3 className="text-meta text-ink-secondary mb-2">Formula</h3>
                 {metric.tree_edges?.length ? (
                   <div className="space-y-2">
-                    <TreeFormula metric={metric} edges={metric.tree_edges} />
+                    <TreeFormula
+                      metric={{ name: metric.name, label }}
+                      edges={metric.tree_edges}
+                    />
                     {metric.formula?.trim() && formula === null && (
                       <div className="max-w-(--measure)">
                         {markdown(metric.formula)}
@@ -399,20 +410,16 @@ function MetricSheet({
                 ) : formula === null ? (
                   markdown(metric.formula ?? "")
                 ) : (
-                  <Formula aql={formula} resolve={resolve} />
+                  <Formula aql={formula} resolve={shortly(resolve)} />
                 )}
               </section>
             )
           )}
-          <MovesWith metric={metric} markdown={markdown} />
-          {SHEET_SECTIONS.map((name) => (
-            <MetricSection
-              key={name}
-              name={name}
-              metric={metric}
-              markdown={markdown}
-            />
-          ))}
+          <SheetSections
+            metric={metric}
+            markdown={markdown}
+            nameOf={nameFrom(resolve)}
+          />
           <section aria-label="Who may see it">
             <h3 className="text-meta text-ink-secondary mb-2">
               Who may see it
