@@ -29,6 +29,8 @@ class Git:
     def __init__(self, changed: dict[str, str], previous: str = "v1.2.2"):
         self.changed, self.previous = changed, previous
         self.listed = FILES
+        # The files of each commit this repository has, as git names them.
+        self.trees = {COMMIT: "1" * 40}
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
         if argv[0] == "uv":
@@ -38,6 +40,11 @@ class Git:
                 if path.endswith(".py")
             )
         command = argv[1]
+        if command == "rev-parse" and argv[-1].endswith("^{tree}"):
+            commit = argv[-1].removesuffix("^{tree}")
+            if commit not in self.trees:
+                raise subprocess.CalledProcessError(1, argv)
+            return self.trees[commit] + "\n"
         if command == "rev-parse":
             return COMMIT + "\n"
         if command == "ls-files":
@@ -165,6 +172,34 @@ def test_a_run_of_another_commit_does_not_count(tmp_path):
     assert value["ignored_results"] == [
         dict(results=str(folder), reason="another commit")
     ]
+
+
+def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha="b" * 40)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40] = git.trees[COMMIT]
+    result = release.security_runs(Path("."), "1.2.3", [folder], run=git)
+    assert (result["ok"], result["commit"]) == (True, COMMIT)
+    assert result["ignored_results"] == []
+
+    # A failure there counts as much as a pass.
+    red = f"[gw0] [ 50%] FAILED {RUNNER}::test_two "
+    broken = proof(tmp_path / "two", [red], sha="b" * 40)
+    with pytest.raises(release.RefusedError) as error:
+        release.security_runs(Path("."), "1.2.3", [folder, broken], run=git)
+    assert error.value.result["value"]["failed"] == [RUNNER]
+
+
+@pytest.mark.parametrize("sha", ["b" * 40, "HEAD", "main", "a" * 12, "", None, 7])
+def test_a_run_whose_files_differ_or_are_unknown_does_not_count(tmp_path, sha):
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha=sha)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40] = "2" * 40
+    # A name can move to other files after the run, so only a full id is asked for.
+    git.trees |= dict.fromkeys(("HEAD", "main", "a" * 12, ""), git.trees[COMMIT])
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert [each["reason"] for each in value["ignored_results"]] == ["another commit"]
 
 
 @pytest.mark.parametrize(

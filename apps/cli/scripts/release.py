@@ -57,6 +57,7 @@ WHOLE_STACK = {"stack/e2e", "stack/tests"}
 # The folders of stack/ whose own security tests guard them. Tests of other areas
 # guard the rest (database roles, Cerbos settings, the shared test setup).
 OWN_STACK_AREAS = {"runner", "monitoring", "e2e", "tests"}
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # The names pytest collects by default: they give the areas to ask it about, and
 # the files it left out.
@@ -636,7 +637,9 @@ def pytest_runs(
             ids |= {path: named[path] for path in by_name if path in named}
             left_out += [path for path in by_name if path not in named]
     outcomes = Outcomes(sorted([*ids, *left_out]))
-    ignored = read_results(results, commit, outcomes, "its log names no test found")
+    ignored = read_results(
+        root, results, commit, outcomes, "its log names no test found", run
+    )
     passed = {
         path: tests <= outcomes.passed.get(path, set()) for path, tests in ids.items()
     }
@@ -656,13 +659,40 @@ def pytest_runs(
     )
 
 
+def same_files(root: Path, sha: object, commit: str, run: Runner) -> bool:
+    """Whether a run's commit holds exactly the files of this one.
+
+    Git names a commit's files, their modes and their contents by one tree id, so
+    two commits with the same id are the same checkout, whatever their messages
+    and parents say. A commit this repository does not have proves nothing."""
+    if sha == commit:
+        return True
+    if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
+        return False
+    try:
+        trees = [
+            run(["git", "rev-parse", "--verify", "--quiet", f"{each}^{{tree}}"], root)
+            for each in (sha, commit)
+        ]
+    except subprocess.CalledProcessError:
+        return False
+    return bool(trees[0].strip()) and trees[0].strip() == trees[1].strip()
+
+
 def read_results(
-    results: list[Path], commit: str, outcomes: Outcomes, nothing: str
+    root: Path,
+    results: list[Path],
+    commit: str,
+    outcomes: Outcomes,
+    nothing: str,
+    run: Runner,
 ) -> list[dict[str, str]]:
-    """Take in the result folders of this commit; say why each other is ignored."""
+    """Take in the result folders of this commit's files; say why each other is
+    ignored."""
     ignored: list[dict[str, str]] = []
     for folder in results:
-        if json.loads((folder / "summary.json").read_text())["sha"] != commit:
+        sha = json.loads((folder / "summary.json").read_text())["sha"]
+        if not same_files(root, sha, commit, run):
             ignored.append(dict(results=str(folder), reason="another commit"))
         elif not outcomes.read((folder / "log.txt").read_text(errors="replace")):
             ignored.append(dict(results=str(folder), reason=nothing))
@@ -674,8 +704,8 @@ def security_runs(
 ) -> dict[str, object]:
     """Name every security test file that did not run, and refuse while one the
     release needs is among them. A result folder is one of test-vm.sh's, and it
-    counts when it ran this commit. A pytest file ran when every test collected
-    from it passed in one of them."""
+    counts when it ran this commit, or one with exactly the same files. A pytest
+    file ran when every test collected from it passed in one of them."""
     valid(version)
     commit = run(["git", "rev-parse", "HEAD"], root).strip()
     listed = run(["git", "ls-files", *SECURITY_PATHSPECS], root).splitlines()
@@ -683,7 +713,9 @@ def security_runs(
     areas = changed_areas(root, version, run)
     required = security_files_of(files, areas) | {ALWAYS_RUN}
     outcomes = Outcomes(files)
-    ignored = read_results(results, commit, outcomes, "its log names no security test")
+    ignored = read_results(
+        root, results, commit, outcomes, "its log names no security test", run
+    )
     failed = outcomes.failed
     ran = sorted(set(outcomes.passed) - failed)
     ids = collected(root, ran, run) if ran else {}
