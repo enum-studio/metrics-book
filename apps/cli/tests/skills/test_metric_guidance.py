@@ -14,26 +14,22 @@ from metrics_book.semantic_rules.rules import (
 )
 
 
-def test_define_metric_teaches_only_the_required_description_sections(
+def test_define_metric_teaches_every_description_section_in_order(
     repo_root: Path,
 ) -> None:
     text = (
         repo_root
         / "apps/cli/src/metrics_book/assets/skills/semantic/define-metric/SKILL.md"
     ).read_text()
-    # Item 5 also teaches the format sections (#254); only the description
-    # sentences after it name the required sections, then the optional ones.
+    # Item 5 also teaches the format sections (#254); the description's sections
+    # come after it.
     instruction = text.split("5. ", 1)[1].split("\n\n", 1)[0]
-    required, optional = instruction.split("three non-empty sections", 1)[1].split(
-        "Then add the optional sections", 1
-    )
-    assert re.findall(r"`([^`]+)`", required) == [
-        line.strip("*:") for line in METRIC_LINES
+    instruction = instruction.split("Start the description with three", 1)[1]
+    sections = (*METRIC_LINES, *OPTIONAL_LINES)
+    taught = [
+        name for name in re.findall(r"`([^`]+)`", instruction) if name in sections
     ]
-    named = re.findall(r"`([^`]+)`", optional)
-    assert [name for name in named if name in OPTIONAL_LINES][
-        : len(OPTIONAL_LINES)
-    ] == list(OPTIONAL_LINES)
+    assert tuple(dict.fromkeys(taught)) == sections
     assert not any(label in instruction for label in OLD_LINES)
 
 

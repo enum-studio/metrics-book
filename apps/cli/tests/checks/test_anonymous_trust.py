@@ -167,13 +167,16 @@ def test_closed_project_keeps_the_required_access_checks(
     stack["search"] = {"provider": "openai", "model": "text-embedding-3-large"}
     path.write_text(yaml.safe_dump(stack))
     monkeypatch.chdir(sample_project)
-    assert [(check.name, check.required) for check in checks_for([], all=False)] == [
-        ("assignments_retired", True),
+    # Sorted: the order follows which check another test imported first.
+    assert sorted(
+        (check.name, check.required) for check in checks_for([], all=False)
+    ) == [
         ("access_admin_guard", True),
         ("agent_readonly_access", True),
-        ("sync_definitions", True),
+        ("assignments_retired", True),
         ("assistants", True),
         ("definition_files", True),
+        ("sync_definitions", True),
     ]
     stack["checks"] = {"off": ["no_such_check"]}
     path.write_text(yaml.safe_dump(stack))
