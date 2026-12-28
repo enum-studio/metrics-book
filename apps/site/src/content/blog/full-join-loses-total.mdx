@@ -100,7 +100,7 @@ We wanted to know how often that matters. So we took 1,137 questions about our s
 - In 67 of those, a value really was lost or changed.
 - In the other 277 the answer was right, because the data had no such row that day.
 
-Those 277 are the risk. A test on today's data passes, and next week's refund for an old order breaks the report.
+Those 277 are why a test isn't enough. It passes on today's data, and next week's refund for an old order breaks the report.
 
 ## How we catch it now
 
@@ -108,4 +108,4 @@ We read the SQL before we run it. A parser finds each total, sees which lists ar
 
 It costs a little. The first time a question is asked, the median answer took about 20 ms longer, on a shared test server with DuckDB.
 
-It has limits. SQL that our parser can't read still runs, with a note that it wasn't checked. It can split a question that would have been right, since it can't know which rows arrive tomorrow. And a metric that is itself built from two lists and a total, such as a variance from plan, can lose the total inside its own query. We haven't solved that one. It's in our [changelog](/docs/changelog/) as a known fault.
+It has limits. SQL that our parser can't read still runs, with a note that it wasn't checked. It can split a question that would have been right, since it can't know which rows arrive tomorrow. And a metric that is itself built from two lists and a total, such as a variance from plan, can lose the total inside its own query. We haven't solved that one, and our [changelog](/docs/changelog/) lists it as a known fault. Until then, ask for its parts one by one.

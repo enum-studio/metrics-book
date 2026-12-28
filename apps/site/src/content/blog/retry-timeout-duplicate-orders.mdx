@@ -41,7 +41,7 @@ This is where the work is. "Nothing was done" invites a second try, so it has to
 | What came back | Was anything done? |
 |---|---|
 | Nothing was sent | No |
-| 400, 404 or 422 | No, by convention. The service refused |
+| 400, 401, 403, 404, 422 or 429 | No, by convention. The service refused |
 | 409 | Read the answer. It can mean "already done" |
 | 408, or any 5xx | Unknown. It may have saved first and failed later |
 | A timeout or a lost connection | Unknown |
@@ -67,7 +67,7 @@ We don't rely on anyone spotting it. When a call gets no answer, [the run ends t
 
 A refusal is different. If the supplier says the item doesn't exist, the script gets that answer and can do something sensible with it.
 
-There's a gap. A 500 is an answer too, so the script does get it, and it could call again. We can't tell a careless second call from a wanted one there. What we can do is report the run as unknown.
+Be careful with a 500. It is an answer, so a script can go on after it, but it proves as little as a timeout. Write your integrations so that they stop there.
 
 ## One click, one key
 
@@ -125,6 +125,6 @@ It prints 3 orders without a key and 1 with it. A real shop needs more than this
 
 ## Not "exactly once"
 
-We avoid that phrase, because a key can't promise it. Ours live as long as the record of the send. A restored backup has forgotten every click made since it was taken. And if the supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
+We avoid that phrase, because a key can't promise it. A key lives only as long as somebody keeps it, and a restored backup has forgotten every click made since it was taken. And if the supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
 
 That's why "unknown" is worth building. It tells the person to look before they click again, and it tells an agent to stop.

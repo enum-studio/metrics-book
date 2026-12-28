@@ -10,13 +10,13 @@ related: [blog/dlt-duckdb-memory, blog/duckdb-one-parquet-file-one-thread, blog/
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-Our dbt build ran in a container with 2,560 MiB. We had told DuckDB to use at most 1,536 of them. Some runs passed. Others ended with exit code -9, and the server's kernel log said why:
+The dbt build of our sample shop ran in a container with 2,560 MiB. We had told DuckDB to use at most 1,536 of them. Some runs passed. Others ended with exit code -9, and the server's kernel log said why:
 
 ```text
 Memory cgroup out of memory: Killed process (dbt)
 ```
 
-It was the same code and the same data. Whether a run survived depended on how busy the server was.
+It was the same code and the same data.
 
 DuckDB was within its limit. When we asked, it reported 1,535 MiB in use. The process held 2,343. A second process in the same container needed some memory too, and together they reached 2,560.
 
@@ -38,7 +38,7 @@ That's good for speed. But `memory_limit` only counts what DuckDB is using. What
 
 A build that frees gigabytes always has a lot of it waiting. At the end of ours, DuckDB used 26 MiB and the process still held 929.
 
-Giving it back happens in two steps. In [DuckDB's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) freed memory waits about a second. Then jemalloc tells the kernel "take this when you need it", and it still counts as ours until the kernel does. That's why only some runs died: on a busy server, the kernel got to it too late.
+Giving it back happens in two steps. In [DuckDB's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) freed memory waits about a second. Then jemalloc tells the kernel "take this when you need it", and it still counts as ours until the kernel does. We think that's why only some runs died, because it depends on how fast the kernel gets to it. We haven't proven that part.
 
 ## Check whether this is your problem
 
@@ -92,10 +92,12 @@ set memory_limit = '1536MiB';
 
 A fixed amount fits better than a share, because Python doesn't grow when you buy a larger server.
 
-## Fewer threads won't save you
+## What doesn't settle it
 
-It's the usual advice, and it does lower the peak, from 2,343 to 1,904 MiB. But up to 1,436 of those were still memory nobody counted.
+Running dbt on one thread lowered the peak from 2,343 to 1,904 MiB, and that build finished. But up to 1,436 of those were still memory nobody counted. We didn't try fewer threads inside DuckDB.
 
-Nor does one green run prove anything. We ran our full pipeline three times on one day with the default allocator. One run passed with 4 MiB to spare. The other two were killed.
+One green run doesn't prove much either. We ran our full pipeline three times on one day with the default allocator. One run passed with 4 MiB to spare. The other two were killed.
 
-The variable is set in [the image our builds run in](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/Dockerfile), with the reason beside it. We measured all of this on DuckDB 1.5. Version 2.0.1 sets the same waiting time, but we haven't repeated the test there.
+The variable is set in [the image our builds run in](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/Dockerfile), with the reason beside it. 
+
+We measured all of this on DuckDB 1.5. Version 2.0.1 [skips the second wait by itself](https://github.com/duckdb/duckdb/blob/v2.0.1/third_party/jemalloc/src/jemalloc.c#L4288-L4290) and keeps the first. DuckDB's comment there gives another reason for it: some Linux kernels on x86 can lose data in large pages that are given back the lazy way and then written again (CVE-2026-97945). On 1.5 that alone didn't save our build, so we'd keep the variable. We haven't repeated the test on 2.0.

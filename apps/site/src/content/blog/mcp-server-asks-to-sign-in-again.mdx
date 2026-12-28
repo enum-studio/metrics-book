@@ -46,17 +46,13 @@ We weren't the first. The MCP project had [written the problem down](https://mod
 
 ## Look at your own server
 
-Two public documents tell you most of it. The addresses differ from server to server. These are our demo's:
-
-```bash
-curl -s https://demo.metricsbook.io/.well-known/oauth-protected-resource/api/mcp
-```
+The sign-in server behind an MCP server describes itself in a public document. The address differs from server to server. This is our demo's:
 
 ```bash
 curl -s https://demo.metricsbook.io/.well-known/oauth-authorization-server/api/auth
 ```
 
-The first describes the MCP server, and the second the sign-in server behind it. In the second one, look for:
+Look for:
 
 - `offline_access` in `scopes_supported`
 - `refresh_token` in `grant_types_supported`
@@ -65,13 +61,13 @@ They're a hint and no proof. A server may leave a scope out of the list, or hand
 
 So test what counts: does the answer to a sign-in hold a `refresh_token`? Claude doesn't show you that answer. Look in your sign-in server's own log or its table of tokens, or sign in with a client that shows each step, such as the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). If there is none, the connection lives as long as the access token.
 
-## Three ways to fix it, best first
+## Two ways to fix it, and one to leave out
 
-**1. Say it in the sign-in server's metadata.** List `offline_access` there. A client that follows the new guidance sees it and adds it by itself.
+**1. Say it in the sign-in server's metadata.** List `offline_access` there. A client that follows the new guidance can see it and add it by itself.
 
-**2. Add it on the server when a client forgets.** Older clients won't ask. When a person approves an MCP client, our server [adds the scope to the request](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/auth/oauth.ts) before it's handled. It still stands on the approval page, so the person sees that the connection will last.
+**2. Add it on the server when a client forgets.** Older clients won't ask. When a person approves an MCP client, our server [adds the scope to the request](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/auth/oauth.ts) before it's handled. It still stands on the approval page, so the person sees that the connection will last. Do it only for clients that registered for refresh tokens. Others may have no safe place to keep one.
 
-**3. List it as a scope of the MCP server.** It works, because clients ask for what's listed. We did this too, and we shouldn't have. The specification says a server should not list it there: staying signed in isn't a right to your data. Ours still has it in version 0.7.0. If you start now, use the first two.
+**Don't list it as a scope of the MCP server itself.** It works, because clients ask for what's listed, so it's tempting. But [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#refresh-tokens) says a server should not. That list is for rights to your data, and staying signed in isn't one.
 
 ## Decide how long a connection may last
 
@@ -79,7 +75,7 @@ A connection that ends every hour is annoying, and it's also safe by accident. W
 
 - **How long at most?** Ours lasts 30 days from the sign-in, however often the token is renewed. Then it asks once.
 - **What ends it early?** Disconnecting, an administrator, a password reset, or losing access. We check at every request, so it doesn't wait for a token to run out.
-- **What about someone who leaves the company?** Their account at Google or Microsoft closes, but unless that service tells your server, it only finds out at the next sign-in. The longer a connection lasts, the more it matters that somebody removes them. That is the real price of the fix, so write it down for whoever runs your server.
+- **What about someone who leaves the company?** Their account at Google or Microsoft closes, but unless that service tells your server, it only finds out at the next sign-in. So removing or suspending the person has to end their connections at once, as it does in ours. That is the real price of the fix, so write it down for whoever runs your server.
 
 ## If it still asks every hour
 

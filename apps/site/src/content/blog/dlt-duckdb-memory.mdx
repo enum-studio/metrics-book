@@ -37,7 +37,7 @@ pipeline.run(source, loader_file_format="jsonl")
 
 Here is every combination we ran, once each:
 
-| File format | 20 loads at once, the default | One at a time |
+| File format | 20 workers, the default | One worker |
 |---|---|---|
 | `insert_values`, the default | 2,092 MiB, 19 s | 926 MiB, 36 s |
 | `jsonl` | 660 MiB, 10 s | 306 MiB, 10 s |
@@ -49,9 +49,9 @@ dlt works in three steps. It extracts rows, normalizes them into files, and load
 
 For DuckDB, dlt's [default format](https://dlthub.com/docs/dlt-ecosystem/destinations/duckdb) is `insert_values`. Each file is one long piece of SQL: `insert into orders values (...), (...), (...)`. In our loads a statement could be 16 MiB of text.
 
-With a database server that's fine. The server reads the text in a process of its own, with memory of its own.
+A database server reads the text in a process of its own, with memory of its own.
 
-DuckDB has no server. It runs inside your Python process, so your process has to take the SQL text apart, value by value. And dlt does that for up to 20 files at once.
+DuckDB has no server. It runs inside your Python process, so your process has to take the SQL text apart, value by value. And dlt loads several files at once, up to 20 by default. In this test it was four, one for each table.
 
 With `jsonl`, each file is plain lines of JSON, and DuckDB reads it with its own reader, a piece at a time. With `parquet` it's the same, and the files are smaller. One load at a time then costs next to nothing, because DuckDB already uses several threads inside each file.
 
@@ -118,5 +118,5 @@ If your tables can become empty, test exactly that before you switch. Parquet fi
 
 ## When to leave the defaults alone
 
-- **You load into Postgres or another server.** It reads the SQL in its own process. We kept `insert_values` there.
+- **You load into Postgres or another server.** It reads the SQL in its own process, and we kept `insert_values` there. The memory doesn't vanish, though. It moves to the server, and ours once ran out during such a load. We load with four workers there.
 - **Your loads are small.** With a few thousand rows a day you won't notice.
