@@ -344,6 +344,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
 | `semantic.format_invalid` | current |
+| `semantic.formula_other_dataset` | current |
 | `semantic.importance_required` | current |
 | `semantic.left_out_form` | current |
 | `semantic.moves_with_form` | current |
@@ -359,6 +360,7 @@ and add a line under Changes. Do not delete the row.
 | `semantic.section_generated` | current |
 | `semantic.section_link_unknown` | current |
 | `semantic.section_missing` | current |
+| `semantic.section_wording` | current |
 | `semantic.sql_not_kept` | current |
 | `semantic.tag_count` | current |
 | `semantic.tag_value` | current |
@@ -1529,6 +1531,8 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2026-12-28: `semantic.section_wording` and `semantic.formula_other_dataset` added, both
+  warnings about a metric's text. `mb check` shows them and still passes.
 - 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
   policy tag that `unmask` does not name. `mb build` refuses it too.
 - 2026-12-24: `actions.row_of_tagged` added: the key of a `type: row` field has a policy tag that
@@ -2177,6 +2181,8 @@ Metric reading metadata refuses these forms:
 | semantic.section_comparison | Write each **Use instead** line as `- [[metric]]: what it shows`, and name each metric once. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
+| semantic.section_wording | A warning, not a refusal: write **Question** as a question instead of "Use it to ...", say what the other metric shows in **Use instead** without "Not for" or a second link to it, and open a **Watch out** item with how the number misleads instead of "Not for:". |
+| semantic.formula_other_dataset | A warning, not a refusal: name the other dataset's metric in plain words in **Formula**. A reader who may not see a linked metric loses Formula and AQL. |
 | semantic.sql_not_kept | A warning, not a refusal: an AML token keeps the api from reusing compiled SQL with a date bound, so every page read compiles each query again. Compute the expression in the dbt mart, or use an allowed function. |
 | semantic.moves_with_form | Write [[metric]]: same way, opposite way or either way, followed by a comma and a reason. |
 | semantic.moves_with_repeated | Name each metric once in a When it moves section. |

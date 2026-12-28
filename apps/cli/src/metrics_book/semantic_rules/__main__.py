@@ -46,6 +46,7 @@ from metrics_book.semantic_rules.row_names import row_name_warnings
 from metrics_book.semantic_rules.row_permissions import validate_row_policy_sources
 from metrics_book.semantic_rules.rules import Problem, check_aml, section_warnings
 from metrics_book.semantic_rules.terms import check_terms
+from metrics_book.semantic_rules.text_habits import text_habit_warnings
 from metrics_book.semantic_rules.total_changes import total_change_warnings
 from metrics_book.semantic_rules.unique_source import unique_source_warnings
 from metrics_book.semantic_rules.writes import check_writes
@@ -55,6 +56,7 @@ RULE_SETS = (
     check_aml,
     check_raw_sql,
     section_warnings,
+    text_habit_warnings,
     breakdown_metric_warnings,
     ai_context_warnings,
     unique_source_warnings,

@@ -916,6 +916,7 @@ semantic.ai_context_unread
 semantic.breakdown_metric
 semantic.file_linked
 semantic.format_invalid
+semantic.formula_other_dataset
 semantic.importance_required
 semantic.left_out_form
 semantic.moves_with_form
@@ -931,6 +932,7 @@ semantic.section_generated
 semantic.section_link_unknown
 semantic.section_missing
 semantic.section_short_name
+semantic.section_wording
 semantic.sql_not_kept
 semantic.tag_count
 semantic.tag_value

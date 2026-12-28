@@ -31,7 +31,10 @@ each refusal gives the minutes of every guide or area and a suggestion.
 `mb book coverage --json` lists the metrics no guide names, by area, most
 important first. A critical or high importance metric that lacks
 Decision, Watch out or When it moves gets the warning
-`semantic.section_missing`, which does not fail `mb check`.
+`semantic.section_missing`. `semantic.section_wording` warns of a section that
+opens with what its name already says, such as a Question with "Use it to", and
+`semantic.formula_other_dataset` of a Formula that links another dataset's metric
+its AQL does not name. None of the three fails `mb check`.
 
 ### Guides
 
