@@ -8,6 +8,9 @@ import { startStack } from "../../scripts/check-ui-stack";
 // without a sign-in: its prepared questions, their charts and nothing else of
 // Ask AI.
 
+const REFUSED =
+  "Failed to load resource: the server responded with a status of";
+
 let stack: Awaited<ReturnType<typeof startStack>> | undefined;
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -38,17 +41,15 @@ it.each([1280, 375])(
       page.on("console", (message) => {
         // The browser words a refused request without its address, so those
         // are read from the responses below.
-        if (
-          message.type() === "error" &&
-          !message.text().startsWith("Failed to load resource")
-        )
+        if (message.type() === "error" && !message.text().startsWith(REFUSED))
           wrong.push(message.text());
       });
       page.on("response", (response) => {
         const { pathname } = new URL(response.url());
         // Every page asks for the answers' version, which a visitor may not read.
-        if (response.status() >= 400 && pathname !== "/api/v1/cache")
-          wrong.push(`${String(response.status())} ${pathname}`);
+        const said = `${response.request().method()} ${pathname} ${String(response.status())}`;
+        if (response.status() >= 400 && said !== "GET /api/v1/cache 401")
+          wrong.push(said);
       });
       page.on("request", (request) => {
         const { pathname } = new URL(request.url());
