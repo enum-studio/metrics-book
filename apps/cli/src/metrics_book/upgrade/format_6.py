@@ -32,13 +32,8 @@ import yaml
 from metrics_book import project
 from metrics_book.brand.assets import ensure_inside
 from metrics_book.semantic_rules.format import LABEL, edit_descriptions
-from metrics_book.semantic_rules.links import METRIC_LINK
-from metrics_book.semantic_rules.rules import (
-    METRIC_LINES,
-    MOVES_LINE,
-    MOVES_MEANT,
-    OPTIONAL_LINES,
-)
+from metrics_book.semantic_rules.links import BRACKET_LINK as METRIC_LINK
+from metrics_book.semantic_rules.rules import METRIC_LINES, OPTIONAL_LINES
 from metrics_book.templates.lock import file_digest, read_lock, write_lock
 from metrics_book.upgrade.format_3 import CONVENTIONS, _files
 from metrics_book.upgrade.stack_file import write_core_format
@@ -55,6 +50,14 @@ MOVED: Mapping[str, str] = {
 }
 SECTIONS = (*METRIC_LINES, *OPTIONAL_LINES)
 KNOWN = {name.casefold(): name for name in (*SECTIONS, *MOVED)}
+# A link to a metric is a `[[key]]` in formats 5 and 6 (format_7.py moves it), so
+# these are this migration's own and not what mb check reads today.
+MOVES_LINE = re.compile(
+    r"(?:- )?\[\[([^]\n]+)\]\]: (same way|opposite way|either way), (\S.*)"
+)
+MOVES_MEANT = re.compile(
+    r"\s*(?:[-*+] )?\[\[[^]\n]+\]\](?::|.*\b(?:same|opposite|either) way\b)"
+)
 # A full stop ends a sentence before a capital, a link, bold text or code; the dot
 # of a numbered item or of e.g. does not.
 SENTENCE = re.compile(r"(?<=[.!?])(?<!\b\d\.)(?<!e\.g\.)(?<!i\.e\.)\s+(?=[A-Z\[*`])")

@@ -29,7 +29,7 @@ from metrics_book.project.not_built import say_not_built
 if TYPE_CHECKING:
     from metrics_book.project.syncs import SyncDefinition
 
-FORMAT = 6
+FORMAT = 7
 DEFAULT_PALETTE = "bottle"
 STACK_FILE = "stack.yml"
 TERMS = "terms"
