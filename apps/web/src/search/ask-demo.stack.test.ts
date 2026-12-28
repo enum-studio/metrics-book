@@ -36,7 +36,19 @@ it.each([1280, 375])(
       const asked = new Set<string>();
       page.on("pageerror", (error) => wrong.push(error.message));
       page.on("console", (message) => {
-        if (message.type() === "error") wrong.push(message.text());
+        // The browser words a refused request without its address, so those
+        // are read from the responses below.
+        if (
+          message.type() === "error" &&
+          !message.text().startsWith("Failed to load resource")
+        )
+          wrong.push(message.text());
+      });
+      page.on("response", (response) => {
+        const { pathname } = new URL(response.url());
+        // Every page asks for the answers' version, which a visitor may not read.
+        if (response.status() >= 400 && pathname !== "/api/v1/cache")
+          wrong.push(`${String(response.status())} ${pathname}`);
       });
       page.on("request", (request) => {
         const { pathname } = new URL(request.url());
@@ -59,6 +71,17 @@ it.each([1280, 375])(
         await check(
           panel.locator("table, [role=table], .data-card, svg").last(),
         ).toBeVisible();
+      }
+      // Only a person has a space to add it to.
+      await check(
+        panel.getByRole("button", { name: "Add to Your space" }),
+      ).toHaveCount(0);
+      for (const question of await questions.all()) {
+        const box = await question.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(32);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+          width - 16,
+        );
       }
       await questions.nth(4).click();
       await check(panel).toContainText("There is no forecast.");

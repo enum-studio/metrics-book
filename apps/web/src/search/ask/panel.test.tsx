@@ -272,6 +272,9 @@ it("answers a demo's prepared questions, sends nothing typed and says that no AI
   await press("Which chart?");
   await says("Already on a page · Merchandising");
   expect(text()).not.toContain("Is this what you asked for?");
+  // Only a person has a space to add it to.
+  expect(text()).toContain("Open on Merchandising");
+  expect(text()).not.toContain("Add to Your space");
   await press("Close");
   expect(text()).not.toContain("Already on a page");
   expect(JSON.stringify(sent)).not.toContain(QUESTION);

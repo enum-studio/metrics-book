@@ -36,10 +36,13 @@ button.ask-row:disabled {
 }
 
 /* A question is a sentence, so on a phone it takes the lines it needs. */
-.ask-prepared {
-  block-size: auto;
-  white-space: normal;
-  text-align: start;
+@media (max-width: 639px) {
+  .ask-prepared {
+    max-inline-size: 100%;
+    block-size: auto;
+    white-space: normal;
+    text-align: start;
+  }
 }
 
 .ask-prepared[aria-pressed="true"] {
