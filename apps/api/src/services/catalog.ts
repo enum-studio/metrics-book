@@ -41,6 +41,7 @@ import {
   uncataloguedJoins,
 } from "./catalog-shapes.js";
 import type { PageNames } from "./page-metric-names.js";
+import { readableDescriptions } from "./value-names.js";
 import { appsReading, openApps, servedApps } from "./apps.js";
 import { invalidName } from "./audit-name.js";
 import {
@@ -1603,9 +1604,13 @@ function catalogService(
           // The descriptions come from git, so they go only where the reader
           // may read every value already: a dataset without row rules.
           const describedValues = (field: string, dataset: string) => {
-            const held = deps.pages?.value_names?.find(
-              (each) => each.field === field && each.datasets.includes(dataset),
-            )?.descriptions;
+            const held = readableDescriptions(
+              deps.pages?.value_names?.find(
+                (each) =>
+                  each.field === field && each.datasets.includes(dataset),
+              )?.descriptions,
+              new Set(allowed[0]),
+            );
             return held !== undefined &&
               deps.catalog.rowRules?.(dataset).length === 0
               ? { value_descriptions: held }

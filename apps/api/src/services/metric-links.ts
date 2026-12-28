@@ -75,11 +75,7 @@ function unescaped(text: string): string {
 /** The start of a metric's address, however it is written: `//`, `/./` and `/x/../` lead there too. */
 const ANY = String.raw`catalog[\\/](?:\S{0,200}?[\\/]|[^\r\n]{0,200}?\.\.[\\/])?metrics[\\/]`;
 const ANY_ADDRESS = new RegExp(ANY, "iu");
-/** The same as what a reference stands for: `[name]: address`, on one line or two. */
-const DEFINED = new RegExp(
-  String.raw`\]:[\s>]*(?:<[^<>\r\n]{0,300}?|\S{0,300}?)${ANY}`,
-  "iu",
-);
+const ADDRESS_STARTS = new RegExp(`(?=${ANY})`, "giu");
 
 /** The text between the links, each link a break no address reaches over. */
 function withoutLinks(text: string, links: readonly WrittenMetricLink[]) {
@@ -97,11 +93,24 @@ export const otherSpelling = (text: string): boolean =>
   ANY_ADDRESS.test(unescaped(withoutLinks(text, metricLinks(text))));
 
 /**
- * Whether a text gives a metric's address a name, `[name]: address`. The words
- * that link by that name can stand anywhere in it.
+ * Whether a text gives a metric's address a name, `[name]: address`, on one
+ * line or two. The words that link by that name can stand anywhere in it.
  */
-export const definesReference = (text: string): boolean =>
-  DEFINED.test(unescaped(withoutLinks(text, metricLinks(text))));
+export function definesReference(text: string): boolean {
+  const read = unescaped(withoutLinks(text, metricLinks(text)));
+  const starts = [...read.matchAll(ADDRESS_STARTS)].map(({ index }) => index);
+  let next = 0;
+  // Both lists run forward once, so a text that repeats either stays linear.
+  for (const { index, 0: mark } of read.matchAll(/\]:[\s>]*/gu)) {
+    const from = index + mark.length;
+    while ((starts[next] ?? Infinity) < from) next++;
+    const at = starts[next];
+    if (at === undefined) return false;
+    if (at - from <= 301 && /^(?:<[^<>\r\n]*|\S*)$/u.test(read.slice(from, at)))
+      return true;
+  }
+  return false;
+}
 
 /** Whether a text may link a metric, in any spelling. */
 export const namesMetrics = (text: string): boolean =>

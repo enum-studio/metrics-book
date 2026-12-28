@@ -1,4 +1,5 @@
 import {
+  cutOutsideLinks,
   METRIC_LINK,
   METRIC_PAGES,
   metricLinkWords,
@@ -237,13 +238,13 @@ export async function shortTextFor(db: Queryable, allowed: CatalogVisibility) {
   const redact = textFor(graph, allowed);
   const names = namesFor(graph, allowed);
   return (text: string | null, id: string, cut: ShortCut = "sentence") => {
-    const shown = metricLinkWords(redact(text, id) ?? "");
+    const shown = redact(text, id) ?? "";
     const kept =
       cut === "sentence"
-        ? firstSentence(shown)
+        ? cutOutsideLinks(shown, firstSentence)
         : cut === "anchor"
-          ? shown.slice(0, SHORT_LIMIT)
-          : shown;
+          ? metricLinkWords(shown).slice(0, SHORT_LIMIT)
+          : metricLinkWords(shown);
     const named = namedReferences(kept, (key) => names(key, id));
     return cut === "whole" || named.length <= SHORT_LIMIT
       ? named

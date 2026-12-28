@@ -16,6 +16,7 @@ import { heldDays } from "./page-filters.js";
 export { joinApart } from "./apart.js";
 export { dateTimeFormat, numberFormat } from "./intl.js";
 export {
+  cutOutsideLinks,
   HALF_OPEN,
   METRIC_LINK,
   METRIC_PAGES,

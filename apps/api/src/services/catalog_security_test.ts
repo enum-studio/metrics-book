@@ -578,7 +578,8 @@ it("takes a written link to a hidden metric out of every text, as if it were mis
   );
   expect(before.term.definition).toBe("Less another metric. After it.");
   expect(before.root).toEqual({
-    description: "Less another metric.",
+    // The build's own summary, not the description's first sentence.
+    description: `${"y ".repeat(95)}the net and the net another metric`,
     documentation: "Less another metric. After it.",
     column: "Less another metric. After it.",
   });

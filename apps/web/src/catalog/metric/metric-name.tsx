@@ -1,3 +1,4 @@
+import { cutOutsideLinks } from "@metrics-book/charts";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, type ReactNode } from "react";
 import { treeQuery, type Tree } from "../../api/catalog";
@@ -26,10 +27,12 @@ export const useExplains = () =>
  * end in it stops at a whole word.
  */
 export function firstSentence(summary: string) {
-  const text = summary.trim();
-  const end = text.search(/[.!?](?:\s|$)/u);
-  if (end >= 0) return text.slice(0, end + 1);
-  return summary.length < 240 ? text : `${text.replace(/\s+\S*$/u, "")}…`;
+  const whole = summary.length < 240;
+  return cutOutsideLinks(summary.trim(), (text) => {
+    const end = text.search(/[.!?](?:\s|$)/u);
+    if (end >= 0) return text.slice(0, end + 1);
+    return whole ? text : `${text.replace(/\s+\S*$/u, "")}…`;
+  });
 }
 
 /**

@@ -202,6 +202,10 @@ it("reads a link in short text as its words, and cuts none in its address", asyn
   expect(both(text, fixture.id.netSales, "whole")).toBe(
     "See what is left, then sales excl. VAT. More after it.",
   );
+  // A full stop in a link's words ends no sentence.
+  expect(sales(text, fixture.id.netSales)).toBe(
+    "See another metric, then sales excl. VAT.",
+  );
   // The address takes none of a summary's 240 characters.
   const near = `${"y ".repeat(110)}${net}`;
   expect(sales(near, fixture.id.netSales, "anchor")).toBe(

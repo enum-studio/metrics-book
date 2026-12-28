@@ -245,10 +245,7 @@ def _aml(text: str, links: Rewriter) -> str:
     for name, colon, value in zip(tokens, tokens[1:], tokens[2:], strict=False):
         if (name.lastgroup, name[0], colon[0]) != ("word", "description", ":"):
             continue
-        if value.lastgroup == "heredoc" and value["language"] == "md":
-            start, end = value.span("body")
-            moved = links.text(value["body"], lambda raw: raw)
-        elif value.lastgroup in ("string", "triple"):
+        if value.lastgroup in ("string", "triple"):
             triple = value.lastgroup == "triple"
             width, quote = (3, "'''") if triple else (1, value[0][0])
             start, end = value.start() + width, value.end() - width

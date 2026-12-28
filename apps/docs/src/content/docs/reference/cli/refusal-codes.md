@@ -1099,6 +1099,7 @@ and add a line under Changes. Do not delete the row.
 | `entity_keys.worked_out` | current |
 | `value_descriptions.hidden` | current |
 | `value_descriptions.key_collision` | current |
+| `value_descriptions.link` | current |
 | `value_descriptions.not_text` | current |
 | `value_descriptions.shape` | current |
 | `value_descriptions.text` | current |
@@ -1536,6 +1537,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
   metric in the description of a metric, field, model or dataset, or in a term, is spelled
   another way than `[words](/catalog/metrics/<dataset>/<metric>)`. The `[[metric_key]]` of
   earlier formats is one. `pages.link_spelling` says the same of a `prose` text and a hint.
+- 2026-12-28: `semantic.bracket_open` and `value_descriptions.link` added, both warnings: a
+  description has a bracket that nothing closes, and the description of a stored value links
+  a metric. `mb check` shows them and still passes.
 - 2026-12-28: `semantic.section_wording` and `semantic.formula_other_dataset` added, both
   warnings about a metric's text. `mb check` shows them and still passes.
 - 2026-12-24: `actions.options_from_tagged` added: the column whose values `options_from` offers has a
@@ -2186,6 +2190,8 @@ Metric reading metadata refuses these forms:
 | semantic.section_comparison | Write each **Use instead** line as `- [words](/catalog/metrics/<dataset>/<metric>): what it shows`, and name each metric once. |
 | semantic.section_link_unknown | Use an existing dimension or term. The finding suggests the nearest name. |
 | semantic.metric_link_spelling | Write the link to a metric as `[words](/catalog/metrics/<dataset>/<metric>)`, with no title, reference, bracket in the words, line break, escape or percent sign, and not in code. The finding suggests the link to write. |
+| semantic.bracket_open | A warning, not a refusal: close the bracket or leave it out. A range such as `[start, end)` is fine. |
+| value_descriptions.link | A warning, not a refusal: name the metric in words. The description of a value is plain text and draws no link. |
 | semantic.section_missing | A warning, not a refusal: write the listed sections of a critical or high importance metric. |
 | semantic.section_wording | A warning, not a refusal: write **Question** as a question instead of "Use it to ...", say what the other metric shows in **Use instead** without "Not for" or a second link to it, and open a **Watch out** item with how the number misleads instead of "Not for:". |
 | semantic.formula_other_dataset | A warning, not a refusal: name the other dataset's metric in plain words in **Formula**. A reader who may not see a linked metric loses Formula and AQL. |

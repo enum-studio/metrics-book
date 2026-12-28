@@ -6,7 +6,12 @@ import pytest
 from cli_support import read_aml
 
 from metrics_book.semantic_rules.aml import read_repo
-from metrics_book.semantic_rules.rules import METRIC_LINES, OLD_LINES, check_aml
+from metrics_book.semantic_rules.rules import (
+    METRIC_LINES,
+    OLD_LINES,
+    OPTIONAL_LINES,
+    check_aml,
+)
 
 
 def test_define_metric_teaches_only_the_required_description_sections(
@@ -17,14 +22,18 @@ def test_define_metric_teaches_only_the_required_description_sections(
         / "apps/cli/src/metrics_book/assets/skills/semantic/define-metric/SKILL.md"
     ).read_text()
     # Item 5 also teaches the format sections (#254); only the description
-    # sentences after it name the required sections, and the one optional line.
+    # sentences after it name the required sections, then the optional ones.
     instruction = text.split("5. ", 1)[1].split("\n\n", 1)[0]
-    instruction = instruction.split("Use exactly three", 1)[1]
-    assert re.findall(r"`([^`]+)`", instruction) == [
-        *METRIC_LINES,
-        "**Short name:**",
-        "**Short name:** Visits",
+    required, optional = instruction.split("three non-empty sections", 1)[1].split(
+        "Then add the optional sections", 1
+    )
+    assert re.findall(r"`([^`]+)`", required) == [
+        line.strip("*:") for line in METRIC_LINES
     ]
+    named = re.findall(r"`([^`]+)`", optional)
+    assert [name for name in named if name in OPTIONAL_LINES][
+        : len(OPTIONAL_LINES)
+    ] == list(OPTIONAL_LINES)
     assert not any(label in instruction for label in OLD_LINES)
 
 

@@ -28,6 +28,13 @@ BRACKET_LINK = re.compile(r"\[\[([^]\n]+)\]\]")
 ADDRESS = re.compile(
     r"catalog[\\/](?:\S{0,200}?[\\/]|[^\r\n]{0,200}?\.\.[\\/])?metrics[\\/]", re.I
 )
+# The start of a half-open range, `[0, 30)` or `[start, end)`, as the api reads one
+# (HALF_OPEN in packages/charts/src/references.ts).
+_BOUND = r"[^\s,()\[\]]{1,40}(?:[ \t][^\s,()\[\]]{1,40}){0,2}"
+HALF_OPEN = re.compile(
+    rf"\[\s*(?:[-+\u2212]?[\d.\u221e]+\s*,[^()\[\]\r\n]{{0,40}}"
+    rf"|{_BOUND}\s*,\s*{_BOUND}\s*)\)"
+)
 # Characters nobody sees, and the tab that a browser drops from an address.
 UNSEEN = re.compile("[\t\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
 
@@ -39,7 +46,8 @@ def metric_link(words: str, dataset: str, metric: str) -> str:
     plain = " ".join(re.sub(r"[\\`*_<>~|]", " ", plain).split())
     if html.unescape(plain) != plain:
         plain = " ".join(plain.replace("&", " and ").split())
-    if not re.search(r"\w", plain):
+    # Without its `<`, "Share <1%" would say something else.
+    if not re.search(r"\w", plain) or re.search("[<>]", words):
         plain = metric.replace("_", " ").strip().capitalize() or metric
     return f"[{plain}]({METRIC_PREFIX}{dataset}/{metric})"
 
@@ -49,6 +57,23 @@ def holds_metric_address(text: str) -> bool:
     escapes, character references or percent signs, in capitals, with a detour in
     the path, or on another host."""
     return ADDRESS.search(_decoded(text)) is not None
+
+
+def open_bracket(text: str) -> str | None:
+    """The words from a bracket that nothing closes, or None. The api cannot tell
+    them from a link that lost its end, so it takes them out of the text for
+    everyone, to the next blank line."""
+    for block in re.split(r"\n[ \t]*\n", METRIC_LINK.sub("", text)):
+        opened: list[int] = []
+        for mark in re.finditer(r"(?<!\\)[\[\]]", block):
+            if mark[0] == "]":
+                del opened[-1:]
+            elif not HALF_OPEN.match(block, mark.start()):
+                opened.append(mark.start())
+        for at in opened:
+            if re.search(r"\w", words := block[at:].split("\n")[0]):
+                return words[:60]
+    return None
 
 
 def addressed_metrics(text: str) -> set[str]:

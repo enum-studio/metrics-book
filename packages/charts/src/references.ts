@@ -72,22 +72,42 @@ export const metricLinks = (text: string): WrittenMetricLink[] =>
     }),
   );
 
-const oneLine = (words: string) => words.replace(/\s*[\r\n]\s*/gu, " ");
+const oneLine = (words: string) =>
+  words.replace(/\s+/gu, (run) => (/[\r\n]/u.test(run) ? " " : run));
 
 /** The text with every link to a metric read as its words. */
 export const metricLinkWords = (text: string): string =>
   text.replace(new RegExp(LINK, "gu"), (_, words: string) => oneLine(words));
+
+// Stands after a full stop in a link's words while a text is cut, and never leaves.
+const HELD = "\ue000";
+
+/**
+ * A text cut with every link to a metric read as its words. No full stop in
+ * them ends a sentence: `[Sales excl. VAT](...)` is one name.
+ */
+export const cutOutsideLinks = (
+  text: string,
+  cut: (plain: string) => string,
+): string =>
+  cut(
+    text.replace(new RegExp(LINK, "gu"), (_, words: string) =>
+      oneLine(words).replace(/[.!?]/gu, `$&${HELD}`),
+    ),
+  ).replaceAll(HELD, "");
 
 /**
  * A `[[key]]`, and one a cut at a length left open at the very end of the
  * text, such as `[[orders_so` or `[[orders]`. A lone `[` or `[1]` is not one.
  */
 const REFERENCE = String.raw`\[\[([^[\]\n]*)\]\]|\[\[([\w.:/@-]*)\]?$`;
+const BOUND = String.raw`[^\s,()[\]]{1,40}(?:[ \t][^\s,()[\]]{1,40}){0,2}`;
 /**
- * The start of a half-open range, such as `[0, 30) days`: an open bracket that
- * is no link's.
+ * The start of a half-open range, such as `[0, 30) days`, `[start, end)` or
+ * `[2026-01-01, 2026-02-01)`: an open bracket that is no link's. Two bounds of
+ * at most three words, or a number and what follows it.
  */
-export const HALF_OPEN = String.raw`\[\s*[-+\u2212]?[\d.\u221e]+\s*,[^()[\]\r\n]{0,40}\)`;
+export const HALF_OPEN = String.raw`\[\s*(?:[-+\u2212]?[\d.\u221e]+\s*,[^()[\]\r\n]{0,40}|${BOUND}\s*,\s*${BOUND}\s*)\)`;
 /** A link a cut left open at the very end: in its words, or in its address. */
 const CUT = String.raw`(?!${HALF_OPEN})\[(?=[^\p{L}[\]]*\p{L})([^[\]]*)(?:\]\(([^()\s]*))?$`;
 const NAMED = new RegExp(`${LINK}|${REFERENCE}|${CUT}`, "gu");

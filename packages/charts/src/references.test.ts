@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  cutOutsideLinks,
   METRIC_LINK,
   metricLinks,
   metricLinkWords,
@@ -155,4 +156,35 @@ it("reads a long text of open brackets in linear time", () => {
   const started = performance.now();
   expect(namedReferences(one)).toBe(one);
   expect(performance.now() - started).toBeLessThan(2000);
+});
+
+it("ends no sentence inside a link's words", () => {
+  const first = (text: string) => /^.*?[.!?](?=\s|$)/su.exec(text)?.[0] ?? text;
+  const link = "[Net sales excl. VAT](/catalog/metrics/orders/net_sales)";
+  expect(cutOutsideLinks(`Gets ${link} a day. More.`, first)).toBe(
+    "Gets Net sales excl. VAT a day.",
+  );
+  expect(
+    cutOutsideLinks("See [this vs.](/catalog/metrics/a/b) that.", first),
+  ).toBe("See this vs. that.");
+});
+
+it.each([
+  "[0, 30) days",
+  "[start, end)",
+  "[start_date, end_date)",
+  "[2026-01-01, 2026-02-01)",
+  "[day 1, day 30)",
+])("keeps the bracket of the range %s", (range) => {
+  expect(namedReferences(`In ${range}, by day.`)).toBe(`In ${range}, by day.`);
+  expect(namedReferences(`In ${range}`)).toBe(`In ${range}`);
+});
+
+it("reads long runs of spaces in linear work", () => {
+  const words = `a${" ".repeat(200_000)}b`;
+  const text = `[${words}](/catalog/metrics/orders/net_sales)`;
+  const started = performance.now();
+  metricLinkWords(text);
+  namedReferences(text);
+  expect(performance.now() - started).toBeLessThan(1000);
 });

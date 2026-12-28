@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cutToSummary,
+  definesReference,
   linkedDatasets,
   linksOnly,
   namesMetrics,
@@ -13,7 +14,7 @@ import {
   type MetricTextParts,
 } from "./metric-text.js";
 import { blockVisible, visibleHint } from "./pages.js";
-import { readableValueNames } from "./value-names.js";
+import { readableDescriptions, readableValueNames } from "./value-names.js";
 
 // A link to a metric holds words its writer chose, and they can name a metric
 // the reader may not see. This reader sees sales and not finance. SECRET stands
@@ -395,7 +396,10 @@ it("gives a hint, a text and a value's meaning only with links to open datasets"
   const text = `See ${own}, [all](/catalog/metrics) and [[orders]].`;
   expect(visibleHint({ hint: text }, datasets)).toEqual({ hint: text });
   expect(blockVisible({ prose: { text } }, datasets, datasets)).toBe(true);
-  expect(names(text)).toEqual({ open: text, paid: "Paid." });
+  // What a value means is plain text, where nothing takes a `[[key]]` out.
+  expect(names(text)).toEqual({ paid: "Paid." });
+  const plain = text.replace("[[orders]]", "more");
+  expect(names(plain)).toEqual({ open: plain, paid: "Paid." });
   expect(linkedDatasets(`${own} ${hidden} ${own}`)).toEqual([
     "sales",
     "finance",
@@ -403,6 +407,37 @@ it("gives a hint, a text and a value's meaning only with links to open datasets"
   expect(linkedDatasets(`${own} ${CLOSED}`)).toBeUndefined();
   expect(namesMetrics(hidden) && namesMetrics("[[a]]")).toBe(true);
   expect(namesMetrics("See [all](/catalog/metrics).")).toBe(false);
+});
+
+it.each([
+  "Orders placed in [start, end), by day.",
+  "Paid in [2026-01-01, 2026-02-01), added up.",
+  "In [day 1, day 30).",
+])("keeps %j whole for everyone", (text) => {
+  expect(redact(text, ID)).toBe(text);
+});
+
+it("leaves out what a value means where the text links a metric that is not the reader's", () => {
+  const datasets = new Set(["sales"]);
+  expect(
+    readableDescriptions(
+      { paid: "Money came.", open: `See ${hidden}.`, old: "See [[margin]]." },
+      datasets,
+    ),
+  ).toEqual({ paid: "Money came." });
+  expect(readableDescriptions({ open: hidden }, datasets)).toBeUndefined();
+});
+
+it.each([
+  [`[m]: ${CLOSED}`, true],
+  [`[m]:\n> <${CLOSED}>`, true],
+  [`[m]: https://a.example${CLOSED} and ]: nothing`, true],
+  [`catalog/]:${CLOSED}`, true],
+  [`]: catalog/ [m]: ${CLOSED}`, true],
+  [`]: words, then ${CLOSED}`, false],
+  ["[m]: https://a.example/catalog/", false],
+])("reads whether %j names an address", (text, named) => {
+  expect(definesReference(text)).toBe(named);
 });
 
 it("cuts a summary outside an address", () => {

@@ -417,8 +417,8 @@ opens from a small (?) beside the title and which an agent reads with the page.
 - Put it on the thing it explains: the page, a section with a title, or a
   `kpi_tiles`, `trend`, `table`, `pivot`, `map`, `profit_and_loss` or `custom`
   block.
-- Write one to three sentences, at most 400 characters. `mb check` refuses a
-  longer one with `pages.hint_too_long`.
+- Write one to three sentences, at most 400 characters without the addresses of
+  its links to metrics. `mb check` refuses a longer one with `pages.hint_too_long`.
 - Say what the numbers cannot: that a recent month reads low until its orders
   have synced, that a filter does not reach this table, what a category holds.
 - Leave out what the page already shows and what a metric's `Definition` says.

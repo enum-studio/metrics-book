@@ -26,6 +26,7 @@ from metrics_book.semantic_rules.links import (
     addressed_metrics,
     holds_metric_address,
     metric_link,
+    open_bracket,
 )
 from metrics_book.semantic_rules.number_format import FormatProblem, parse_format
 from metrics_book.templates.library import MANIFEST, load_template
@@ -190,6 +191,24 @@ def check_aml(
                     fault.value,
                     fault.rule,
                     fault.suggestion,
+                )
+            )
+        if words := open_bracket(text):
+            rule = (
+                "A bracket closes, or opens a range such as [start, end): the catalog "
+                "leaves out what follows an open one, and a metric's Formula with it"
+            )
+            found.append(
+                Problem(
+                    item.path,
+                    item.start_line,
+                    f"{item.kind} {item.name}: no bracket closes {words!r}",
+                    codes.SEMANTIC_BRACKET_OPEN,
+                    "description",
+                    words,
+                    rule,
+                    "Close the bracket or leave it out",
+                    severity="warning",
                 )
             )
     for block in blocks:
@@ -755,7 +774,9 @@ class MetricAddresses:
 
     def link(self, name: str) -> str:
         """The link to write for a name someone linked: the metric's, the term's, or
-        that of the metric whose name is nearest."""
+        that of the metric whose name is nearest. What is no name is a list."""
+        if not re.fullmatch(r"[\w .:/@-]*[^\W\d][\w .:/@-]*", name):
+            return f"`[[{name}]]` in code marks, or a link in the form {LINK_FORM}"
         key = "_".join(name.strip().lower().split())
         metric = self.find(name) or self.find(key)
         if metric is None and key in self.terms:

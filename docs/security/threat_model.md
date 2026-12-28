@@ -361,7 +361,8 @@ by what is hidden, so a hidden and a missing metric answer alike
   documentation section, the formula and the AQL.
 - Words in a bracket that nothing closes, and a link a cut left in its address,
   are withheld to the end of their block. A half-open range such as `[0, 30)`
-  stays.
+  or `[start, end)` stays, and `mb check` warns of any other open bracket
+  (`semantic.bracket_open`).
 
 `[[key]]` keeps every rule it had: a build made before a project moved to format
 7 still holds it. An open `[[key` at the end of a text is withheld when a
@@ -374,6 +375,9 @@ hidden metric's key starts so. Accepted residuals:
   key is redacted as any key in prose is, and its words are not.
 - A name that one stored text gives an address is not looked for in another
   stored text.
+- The words of a link are read as prose too. A one-word name such as `refunds`,
+  where that is a hidden metric's key, is replaced in a link to a visible one,
+  and Formula and AQL are withheld with it.
 
 Tests: `metric-links_security_test.ts`, `metric-text.test.ts` and
 `catalog_security_test.ts`.
@@ -3745,7 +3749,8 @@ policies sync` writes the core's copy, all or none, and refuses to replace a
 - A hint, a page's text and what a stored value means are not redacted. A hint
   or a text goes whole when it links a metric of a dataset the reader may not
   see. The build lists those datasets, and the api also reads them from the
-  addresses in the text (`linksOnly`), as it does for a stored value's meaning.
+  addresses in the text (`linksOnly`), as it does for a stored value's meaning,
+  also in `get_dataset` (`readableDescriptions`).
   An address in another spelling withholds the text from every reader.
 - Metric descriptions are Markdown from the repository, which a template or
   third-party skill may write. `mb check` refuses raw HTML, images and links

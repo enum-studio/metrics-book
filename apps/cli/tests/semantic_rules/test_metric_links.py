@@ -65,6 +65,12 @@ OTHER_SPELLINGS = [
 ]
 
 
+LIST = (
+    "`[[1, 2]]` in code marks, or a link in the form "
+    "[words](/catalog/metrics/<dataset>/<metric>)"
+)
+
+
 def aml(text: str, *, field: str = "metric other") -> str:
     """sales.net_sales, stock.units_left and one more field with the text."""
     return (
@@ -129,6 +135,7 @@ def test_the_one_spelling_and_other_texts_pass(tmp_path: Path, text: str) -> Non
         ("[[stock.units_left]]", "semantic.metric_link_spelling", "Stock"),
         ("[[Net sales]]", "semantic.metric_link_spelling", "Net sales"),
         ("[[net_sale]]", "semantic.metric_link_spelling", "Net sales"),
+        ("Rows like [[1, 2]].", "semantic.metric_link_spelling", LIST),
         (
             "[[churn]]",
             "semantic.metric_link_spelling",
@@ -205,16 +212,40 @@ def test_a_terms_text_follows_the_same_rule(
 
 
 @pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ("Paid in [start, end), then [2026-01-01, 2026-02-01).", None),
+        ("In [0, 30) days, [day 1, day 30) and [a] or [[b]].", None),
+        (f"{LINK} and \\\\[ alone.", None),
+        ("Ages [18 to 25) are young.", "[18 to 25) are young."),
+        ("One.\n\nSee [the rest", "[the rest"),
+    ],
+)
+def test_an_open_bracket_is_warned_about(
+    tmp_path: Path, text: str, left: str | None
+) -> None:
+    link_problems(tmp_path, aml(text))
+    root = tmp_path / "semantic"
+    found = [
+        (p.value, p.severity)
+        for p in check_aml(root, read_repo(root))
+        if p.code == "semantic.bracket_open"
+    ]
+    assert found == ([(left, "warning")] if left else [])
+
+
+@pytest.mark.parametrize(
     ("words", "written"),
     [
         ("Net sales", "Net sales"),
         ("Net sales [all] (EUR)", "Net sales (all) (EUR)"),
         ("P&L", "P&L"),
         ("P&amp;L", "P and amp;L"),
-        ("a *b* `c` <d> e_f | g \\ h", "a b c d e f g h"),
+        ("a *b* `c` e_f | g \\ h", "a b c e f g h"),
         ("two\nlines", "two lines"),
         ("", "Net sales"),
         ("**", "Net sales"),
+        ("Share <1%", "Net sales"),
     ],
 )
 def test_a_name_is_written_as_plain_words(words: str, written: str) -> None:

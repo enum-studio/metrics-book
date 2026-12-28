@@ -58,7 +58,7 @@
       "minLength": 1,
       "pattern": "\\S",
       "patternErrorMessage": "a hint holds text",
-      "description": "A short explanation, at most 400 characters, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with links to metrics, /catalog/metrics/<dataset>/<metric>, and to terms, /catalog/terms/term:<name>. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
+      "description": "A short explanation, at most 400 characters without the addresses of its links to metrics, that a reader opens from a small (?) beside the title: what a filter does not apply to, what a category means, why a recent month reads low. Markdown as in prose, with links to metrics, /catalog/metrics/<dataset>/<metric>, and to terms, /catalog/terms/term:<name>. An agent reads it with the page; a PDF or PowerPoint leaves it out.",
       "examples": [
         "The latest month reads low until all [orders](/catalog/metrics/sales/number_of_orders) have synced."
       ]
