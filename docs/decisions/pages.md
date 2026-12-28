@@ -934,6 +934,11 @@ catalog's, so a page never writes it again.
 - A metric's own page gets the same for the fields it may be split by
   (`split_by_descriptions`). The goals page and the guide blocks use the
   catalog list the app already holds.
+- A link to a term or a field in any text, such as a metric's description or a
+  guide, says the first sentence of its definition the same way
+  (`apps/web/src/catalog/terms/term-name.tsx`), from the catalog list this
+  reader has. Not inside an open (?): one box is open at a time, so the second
+  would close the text it stands in.
 - In a heading that sorts or a link, the click stays the control's. A name with
   nothing else to do is a button of its own.
 - Nothing marks a name until the pointer is on it, then its colour changes: a

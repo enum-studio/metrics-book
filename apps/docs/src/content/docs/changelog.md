@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **A link to a term says what the term means.** Point at one in a metric's description, a guide or another term and a small box shows its name and the first sentence of its definition, as a metric's name on a page already does. [How to link a term](/docs/guides/catalog/)
 
 ## 0.7.0 (2026-12-28)
 

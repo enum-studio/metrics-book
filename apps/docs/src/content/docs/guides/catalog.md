@@ -19,6 +19,8 @@ If the change moves a number for a closed period, name that metric in the pull r
 
 To add a glossary entry for a field such as `is_cancelled_order`, tag the AML dimension with `@tag('term')` and document its meaning on the dimension. For a concept such as Cohort, use `terms/<term_key>.md` with `name`, `aliases`, `related` and `owner` in frontmatter and the definition in the body. `related` uses `dataset.field` references. `owner` is an email address for the glossary entry. The optional `group` sets the group a page's `glossary` block lists it in. The template's `terms/templates/ecommerce/cohort.md` is a complete example.
 
+Link a term from a metric's description, another term, a guide or a hint with an ordinary Markdown link: `[churned](/catalog/terms/term:churn)` for a term file, `[channel](/catalog/terms/dimension:orders.channel)` for a field. Write the words that fit the sentence. Pointing at the link shows the term's name and the first sentence of its definition, and a click opens its page. In a metric's description, `mb check` refuses a link to a term that does not exist.
+
 The Terms page groups terms as the Metrics page groups metrics. Give a term file `domain: customers.retention`, or a term dimension `@tag('domain:customers.retention')`, and it is listed in the Retention table under Customers, beside the metrics with that domain. The first part must be a domain in `access/domains.yml`; what follows the dot is free. Terms without a `domain` are listed last, under Other. This places a term and never decides access: everyone signed in reads every term file, also one filed under a restricted domain.
 
 ### Format a metric's values

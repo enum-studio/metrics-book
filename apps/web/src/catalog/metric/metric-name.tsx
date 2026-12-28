@@ -15,7 +15,7 @@ type Named = {
 };
 
 /** Whether this is a page somebody can point at, as a (?) asks (hint.tsx). */
-const useExplains = () =>
+export const useExplains = () =>
   useContext(HintsDrawn) && useContext(PreviewIdentity) === undefined;
 
 /**

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
   createRouter,
@@ -34,7 +35,11 @@ async function open(text: string) {
   });
   await act(async () => {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    root.render(<RouterProvider router={router} />);
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
     await router.load();
   });
   return router;
