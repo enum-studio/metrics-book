@@ -434,6 +434,7 @@ it.each([
   [`[m]: https://a.example${CLOSED} and ]: nothing`, true],
   [`catalog/]:${CLOSED}`, true],
   [`]: catalog/ [m]: ${CLOSED}`, true],
+  [`[m]: https://${"\u{1f600}".repeat(280)}${CLOSED}`, true],
   [`]: words, then ${CLOSED}`, false],
   ["[m]: https://a.example/catalog/", false],
 ])("reads whether %j names an address", (text, named) => {

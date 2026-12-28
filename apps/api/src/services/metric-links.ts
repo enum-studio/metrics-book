@@ -75,6 +75,8 @@ function unescaped(text: string): string {
 /** The start of a metric's address, however it is written: `//`, `/./` and `/x/../` lead there too. */
 const ANY = String.raw`catalog[\\/](?:\S{0,200}?[\\/]|[^\r\n]{0,200}?\.\.[\\/])?metrics[\\/]`;
 const ANY_ADDRESS = new RegExp(ANY, "iu");
+// How far after `]:` an address can start: 301 characters, each two places at most.
+const FAR = 602;
 const ADDRESS_STARTS = new RegExp(`(?=${ANY})`, "giu");
 
 /** The text between the links, each link a break no address reaches over. */
@@ -106,7 +108,7 @@ export function definesReference(text: string): boolean {
     while ((starts[next] ?? Infinity) < from) next++;
     const at = starts[next];
     if (at === undefined) return false;
-    if (at - from <= 301 && /^(?:<[^<>\r\n]*|\S*)$/u.test(read.slice(from, at)))
+    if (at - from <= FAR && /^(?:<[^<>\r\n]*|\S*)$/u.test(read.slice(from, at)))
       return true;
   }
   return false;

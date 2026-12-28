@@ -91,9 +91,12 @@ export const cutOutsideLinks = (
   cut: (plain: string) => string,
 ): string =>
   cut(
-    text.replace(new RegExp(LINK, "gu"), (_, words: string) =>
-      oneLine(words).replace(/[.!?]/gu, `$&${HELD}`),
-    ),
+    text
+      // One the text holds itself parts two words, and may not join them.
+      .replaceAll(HELD, " ")
+      .replace(new RegExp(LINK, "gu"), (_, words: string) =>
+        oneLine(words).replace(/[.!?]/gu, `$&${HELD}`),
+      ),
   ).replaceAll(HELD, "");
 
 /**

@@ -180,6 +180,12 @@ it.each([
   expect(namedReferences(`In ${range}`)).toBe(`In ${range}`);
 });
 
+it("joins no two words by a mark the text holds itself", () => {
+  expect(cutOutsideLinks("The mar\ue000gin is.", (text) => text)).toBe(
+    "The mar gin is.",
+  );
+});
+
 it("reads long runs of spaces in linear work", () => {
   const words = `a${" ".repeat(200_000)}b`;
   const text = `[${words}](/catalog/metrics/orders/net_sales)`;

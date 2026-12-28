@@ -371,6 +371,9 @@ hidden metric's key starts so. Accepted residuals:
 - Words in brackets that a cut parts from their address right at the closing
   bracket read as plain words, unless the text has the 240 characters the build
   cuts at. So do words whose address was cut before it looked like a metric's.
+- Words that read as a range, a comma and then a `)` that nothing opened, stay
+  where a cut parts them from their address. The runner cuts no link of a
+  table's grain or a summary.
 - A relative address such as `../finance/margin` is not read as a metric's. Its
   key is redacted as any key in prose is, and its words are not.
 - A name that one stored text gives an address is not looked for in another

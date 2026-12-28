@@ -282,6 +282,25 @@ def test_a_grain_the_description_does_not_state_comes_from_meta() -> None:
     assert graph.nodes["dbt_model:fct_a"].attrs["manifest"]["grain"] == "order"
 
 
+def test_a_grain_holds_whole_links_only() -> None:
+    link = "[gain, net) excl. VAT](/catalog/metrics/finance/margin)"
+    near = "One row per " + "order " * 35
+    whole = model("fct_a", "marts", "select 1 as a", {"a": "integer"})
+    whole["description"] = f"One row per {link}. More."
+    capped = model("fct_b", "marts", "select 1 as a", {"a": "integer"})
+    capped["description"] = f"{near}{link}."
+    graph = read_dbt(
+        manifest_of(whole, capped),
+        catalog_of(fct_a={"a": "integer"}, fct_b={"a": "integer"}),
+        Graph(),
+        "duckdb",
+    ).graph
+
+    first, second = (graph.nodes[f"dbt_model:fct_{at}"] for at in "ab")
+    assert first.attrs["manifest"]["grain"] == f"One row per {link}."
+    assert second.attrs["manifest"]["grain"] == near.rstrip()
+
+
 def test_a_grain_without_a_full_stop_stops_at_the_line_and_the_cap() -> None:
     unpunctuated = model("fct_a", "marts", "select 1 as a", {"a": "integer"})
     unpunctuated["description"] = (

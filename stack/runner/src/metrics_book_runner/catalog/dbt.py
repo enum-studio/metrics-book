@@ -35,6 +35,7 @@ from metrics_book.project.profile_settings import (
     model_setting_problems,
     tested_profile_roles,
 )
+from metrics_book.semantic_rules.links import METRIC_LINK
 from metrics_book_runner.artifacts import (
     ArtifactError,
     ArtifactTargetMismatchError,
@@ -867,14 +868,25 @@ def _relationship_target(
     return {"target_model": models[named[0]]["name"], "target_column": found[0]}
 
 
-_GRAIN = re.compile(r"\s*(one row (?:per|for each|for every)\b[^.!?\n]*[.!?]?)", re.I)
+# A full stop in the words of a link ends nothing: half a link holds words that no
+# reader can take out again.
+_LINK = re.sub(r"\?P<\w+>", "?:", METRIC_LINK.pattern)
+_GRAIN = re.compile(
+    rf"\s*(one row (?:per|for each|for every)\b(?:{_LINK}|[^.!?\n])*[.!?]?)", re.I
+)
 _GRAIN_LIMIT = 240
 _ACCESS = {"public", "protected", "private"}
 
 
 def _short_grain(text: str) -> str:
-    """One line of at most 240 characters, as the API's first sentence is."""
-    return " ".join(text.split("\n", 1)[0].split())[:_GRAIN_LIMIT].rstrip()
+    """One line of at most 240 characters, as the API's first sentence is, that ends
+    before a link the limit would cut."""
+    line = " ".join(text.split("\n", 1)[0].split())
+    end = _GRAIN_LIMIT
+    for link in METRIC_LINK.finditer(line):
+        if link.start() < _GRAIN_LIMIT < link.end():
+            end = link.start()
+    return line[:end].rstrip()
 
 
 def _primary_keys(manifest: Artifact, models: list[Artifact]) -> dict[str, list[str]]:
