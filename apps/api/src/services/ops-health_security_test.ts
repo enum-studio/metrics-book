@@ -19,6 +19,7 @@ import {
   warmAnfraFixture,
   type AnfraFixture,
 } from "../../test/anfra-fixture.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createAuthenticate, resourcesFor } from "../auth/authenticate.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import { createMonitoringClient } from "../ops/monitoring-client.js";
@@ -955,8 +956,7 @@ it("counts secrets for each kind of Ops reader with no name, area, position or h
         kind: "oauth",
         id: "mb-cli",
         sessionId: "made-up",
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 600_000,
+        ...grantTimes(600_000),
       },
     },
     requestId: randomUUID(),

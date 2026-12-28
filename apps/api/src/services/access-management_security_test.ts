@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createCliDatabase, cerbosUrl } from "../../test/database.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
 import { createAccessManagement } from "./access-management.js";
@@ -138,8 +139,7 @@ it("checks credential and scope before hidden or missing targets, and audits ref
         kind: "oauth",
         id: "other",
         sessionId: "admin-session",
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 3600000,
+        ...grantTimes(3600000),
       },
     },
     ...[[], ["metrics:read"], ["metrics:read", "ops:write"]].map((scopes) => ({
@@ -151,8 +151,7 @@ it("checks credential and scope before hidden or missing targets, and audits ref
         kind: "oauth" as const,
         id: "mb-cli",
         sessionId: "admin-session",
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 3600000,
+        ...grantTimes(3600000),
       },
     })),
   ];
@@ -1234,8 +1233,7 @@ it("does not delay sign-in behind a burst of credential and scope refusals", asy
           kind: "oauth",
           id: "mb-cli",
           sessionId: "admin-session",
-          issuedAt: Date.now(),
-          expiresAt: Date.now() + 3600000,
+          ...grantTimes(3600000),
         },
       },
     ];

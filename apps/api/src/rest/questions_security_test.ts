@@ -15,6 +15,7 @@ import {
 import { cerbosUrl, roleUrl } from "../../test/database.js";
 import { datasetAttributes } from "../../test/project-catalog.js";
 import { logger } from "../../test/log-sink.js";
+import { grantTimes } from "../../test/grant-times.js";
 import { createApp } from "../app.js";
 import { createAuthorizer } from "../access/authorize.js";
 import type { Principal } from "../access/principal.js";
@@ -890,8 +891,7 @@ it("files an MCP question for a connector whose browser session has ended", asyn
         kind: "oauth",
         id: client,
         sessionId: null,
-        issuedAt: Date.now(),
-        expiresAt: Date.now() + 3_600_000,
+        ...grantTimes(3_600_000),
       },
     },
     logger,
