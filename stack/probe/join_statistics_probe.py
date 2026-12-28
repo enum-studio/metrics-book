@@ -8,7 +8,8 @@ statistics rule out every row its filter wants, so a condition on that sum answe
 wrong and a limit is dropped. `disabled_optimizers=statistics_propagation` avoids it.
 Each WRITER is a DuckDB version that writes one serving file of made-up tables, so
 this also shows which files the image opens. Prints one JSON object. Exits 1 when it
-could not run, 2 when a setting was refused or an answer with the step off was wrong.
+could not run, 2 when a setting was refused, a question got no answer or an answer
+with the step off was wrong.
 """
 
 import json
@@ -90,10 +91,13 @@ def prepare(probe: base.Probe, writers: list[str]) -> None:
         python = ("uv", "run", "--no-project", "--python", "3.13")
         command = [*python, "--with", f"duckdb=={version}", "python", "-c", WRITE]
         subprocess.run([*command, str(file)], check=True)
-        base.publish(file)
-        path = f"{file}?access_mode=read_only"
         for name, options in {"on": "", "off": f"&{LIMITS}&{OFF}"}.items():
-            source = {"type": "duckdb", "connection": {"path": path + options}}
+            # A copy each: DuckDB refuses one file under two sets of options.
+            copied = file.with_stem(f"{name}_{number}")
+            shutil.copyfile(file, copied)
+            base.publish(copied)
+            path = f"{copied}?access_mode=read_only{options}"
+            source = {"type": "duckdb", "connection": {"path": path}}
             sources[f"{name}_{number}"] = source
     # What the project's models read.
     sources["serve"] = sources["off_0"]
@@ -123,7 +127,9 @@ def ask(url: str, writers: list[str]) -> tuple[dict[str, Any], bool]:
         setting = "select current_setting('disabled_optimizers')"
         held = rows(base.sql(url, setting, off))
         right = right and held == [json.dumps(["statistics_propagation"])]
-        file = {"version": rows(base.sql(url, "select version()", on)), "off": held}
+        version_held = rows(base.sql(url, "select version()", on))
+        right = right and isinstance(version_held, list)
+        file = {"version": version_held, "off": held}
         answers = {}
         for name, query in {**SQL, **compiled}.items():
             default, switched = (rows(base.sql(url, query, each)) for each in (on, off))
@@ -132,6 +138,12 @@ def ask(url: str, writers: list[str]) -> tuple[dict[str, Any], bool]:
                 "default": short(default),
                 "off": short(switched),
             }
+        # An answer that is missing on either side compares nothing.
+        right = right and not any(
+            "error" in answer[side]
+            for answer in answers.values()
+            for side in ("default", "off")
+        )
         expected = {"sum over 0": 300, "a side with rows": 300, "limit": 1}
         for name, count in expected.items():
             right = right and answers[name]["off"].get("rows") == count
