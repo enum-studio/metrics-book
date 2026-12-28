@@ -17,15 +17,15 @@ const SILENT_MS = 11_000;
 
 /**
  * The app: /orders greets as it loads, /late after its load, /silent never.
- * /slow is /orders with a picture that never comes, so it never has loaded.
- * All but /late say that they leave, as the package does.
+ * /slow is /orders with a picture that never comes, so it never has loaded, and
+ * /unsaid is the same. /orders and /slow say that they leave, as the package does.
  */
 const appPage = (at: string) => {
   const greet = `
     addEventListener("message", ({data, ports}) => {
       if (data?.type !== "mb.port") return;
       window.port = ports[0];
-      ${at.startsWith("/late") ? "" : 'addEventListener("pagehide", () => ports[0].postMessage({event: "leaving"}));'}
+      ${/^\/(orders|slow)/.test(at) ? 'addEventListener("pagehide", () => ports[0].postMessage({event: "leaving"}));' : ""}
       ports[0].postMessage({id: 1, call: "title", args: new URLSearchParams(location.search).get("title") ?? "Order 17"});
     });
     const greet = () => parent.postMessage({type: "mb.hello", contract: "trial-1"}, "*");`;
@@ -34,7 +34,7 @@ const appPage = (at: string) => {
     : "greet();";
   return `<!doctype html><title>App</title><body style="margin:0;background:#cde">
     <script>${at.startsWith("/silent") ? "" : greet + when}</script>
-    <a id="silent" href="/silent">On</a>${at.startsWith("/slow") ? '<img src="/never.png">' : ""}</body>`;
+    <a id="silent" href="/silent">On</a>${/^\/(slow|unsaid)/.test(at) ? '<img src="/never.png">' : ""}</body>`;
 };
 
 let app: Server | undefined;
@@ -166,6 +166,28 @@ it("takes the port and the title from a page once it has gone to one that says n
 it("takes the title from a page that somebody leaves before it has loaded", async () => {
   framed = () => `'self' ${origin}`;
   await goesSilent(await open("/slow"));
+}, 60_000);
+
+// The known limit, not a wish: a page without the package that is left early and
+// does not say so looks from outside like one that has just loaded.
+it("keeps the title of a page that is left before it has loaded and does not say so, until the load after", async () => {
+  framed = () => `'self' ${origin}`;
+  const page = await open("/unsaid");
+  await expect.poll(() => heading(page)).toBe(`${LABEL} / Order 17`);
+  const link = page.frameLocator("iframe.app-frame").locator("#silent");
+  await link.click();
+  await expect
+    .poll(() => page.frames().map((each) => each.url()))
+    .toContain(`${origin}/silent`);
+  await page
+    .frames()
+    .find((each) => each.url() === `${origin}/silent`)
+    ?.waitForLoadState("load");
+  await page.waitForTimeout(500);
+  expect(await heading(page)).toBe(`${LABEL} / Order 17`);
+  await link.click();
+  await expect.poll(() => heading(page)).toBe(LABEL);
+  await page.close();
 }, 60_000);
 
 it("takes the port from a page that greeted late, once it has gone to one that says nothing", async () => {
