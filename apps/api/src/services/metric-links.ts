@@ -73,7 +73,7 @@ function unescaped(text: string): string {
 }
 
 /** The start of a metric's address, however it is written: `//`, `/./` and `/x/../` lead there too. */
-const ANY = String.raw`catalog[\\/](?:[^\s()<>"'[\]]{0,200}?[\\/])?metrics[\\/]`;
+const ANY = String.raw`catalog[\\/](?:\S{0,200}?[\\/]|[^\r\n]{0,200}?\.\.[\\/])?metrics[\\/]`;
 const ANY_ADDRESS = new RegExp(ANY, "iu");
 /** The same as what a reference stands for: `[name]: address`, on one line or two. */
 const DEFINED = new RegExp(

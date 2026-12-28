@@ -94,6 +94,7 @@ const EVERY_SPELLING = [
   "/catalog//metrics/finance/margin",
   "/catalog/./metrics/finance/margin",
   "/catalog/terms/../metrics/finance/margin",
+  "/catalog/(a)/../metrics/finance/margin",
   "catalog/metrics/finance/margin",
   "../catalog/metrics/finance/margin",
   "/catalog\\metrics\\finance\\margin",
@@ -141,6 +142,11 @@ it.each(EVERY_SPELLING)("passes no words on beside the address %s", (href) => {
         /^Kept\.\n\n[^]*\n\nKept\.$/u,
       );
   }
+});
+
+it("passes no words on beside an address with a space in it", () => {
+  const text = "See [SECRET](</catalog/a b/../metrics/finance/margin>).";
+  clean(redact(text, ID), text);
 });
 
 it.each([
