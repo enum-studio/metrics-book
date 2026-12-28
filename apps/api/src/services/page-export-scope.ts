@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { CatalogBlock } from "../access/page-catalog.js";
 import type { CatalogTree } from "./catalog-tree.js";
 import { dataDays } from "./clock-days.js";
+import { namesMetrics } from "./metric-links.js";
 
 export const exportCatalogScope = z.object({
   row_scopes: z.record(z.string(), z.string().nullable()).default({}),
@@ -122,7 +123,7 @@ export async function exportCatalogDatasets(
       block.metric_list ||
       block.glossary ||
       block.naming ||
-      (typeof block.prose?.text === "string" && block.prose.text.includes("[["))
+      (typeof block.prose?.text === "string" && namesMetrics(block.prose.text))
     )
       return described;
     if (block.areas) {

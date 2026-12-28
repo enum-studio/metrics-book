@@ -1,6 +1,7 @@
 import type { ValueNames } from "@metrics-book/charts";
 import { z } from "zod";
 import type { PageCatalog } from "../access/page-catalog.js";
+import { linksOnly } from "./metric-links.js";
 import type { DatasetCatalog } from "./query.js";
 
 /** What a person reads for stored values, by `model.field`, as the shell and a page answer it. */
@@ -26,7 +27,8 @@ export const valueNamesAnswer = z.record(
  * The fields this reader gets names, other words, an order, tones and descriptions for. All hold values from git,
  * so a field's are sent only to a reader who may query a dataset that holds it
  * without row rules: there, each value with rows can be read already. One named
- * ahead of its first row is sent too, as the pages guide says.
+ * ahead of its first row is sent too, as the pages guide says. A description
+ * that links a metric of a dataset they may not query is left out.
  */
 export function readableValueNames(
   pages: Pick<PageCatalog, "value_names">,
@@ -40,13 +42,19 @@ export function readableValueNames(
       const open = held.some(
         (dataset) => (catalog.rowRules?.(dataset) ?? []).length === 0,
       );
+      const descriptions = Object.entries(own.descriptions ?? {}).filter(
+        ([, text]) => linksOnly(text, queryable),
+      );
       const about = {
         ...(key && { key }),
         ...(open && own.names && { names: own.names }),
         ...(open && own.also_called && { also_called: own.also_called }),
         ...(open && own.order && { order: own.order }),
         ...(open && own.tones && { tones: own.tones }),
-        ...(open && own.descriptions && { descriptions: own.descriptions }),
+        ...(open &&
+          descriptions.length > 0 && {
+            descriptions: Object.fromEntries(descriptions),
+          }),
       };
       return Object.keys(about).length > 0 ? [[field, about] as const] : [];
     }),

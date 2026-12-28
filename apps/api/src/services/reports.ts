@@ -304,7 +304,7 @@ export function createReportService({
         label: report.path.split("/").at(-2) ?? "Reports",
         order: 0,
       },
-      // One line people read: its [[key]] references as names.
+      // One line people read: its links to metrics as words.
       answers: short(
         firstLine(report.description),
         reportResource(report.path).id,

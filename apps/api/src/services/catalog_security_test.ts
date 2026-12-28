@@ -505,6 +505,91 @@ it("redacts hidden metric links in lineage descriptions", async () => {
   ).toMatchObject({ description: "See Finance margin." });
 });
 
+it("takes a written link to a hidden metric out of every text, as if it were missing", async () => {
+  const [, dataset = "", key = ""] =
+    /^metric:(.+)\.(.+)$/u.exec(fixture.id.margin) ?? [];
+  const [, ownDataset = "", ownKey = ""] =
+    /^metric:(.+)\.(.+)$/u.exec(fixture.id.netSales) ?? [];
+  const link = `[SECRET words](/catalog/metrics/${dataset}/${key})`;
+  const own = `[the net](/catalog/metrics/${ownDataset}/${ownKey})`;
+  // A cut at 240 characters ends inside the second link.
+  const text = `Less ${link}, beside ${own}. More on [SECRET](/catalog/metrics/${dataset}/${key} "SECRET").`;
+  const long = `${"y ".repeat(95)}${own} and ${own} ${link}`;
+  for (const id of [fixture.id.stg, fixture.id.stgNet, fixture.id.term])
+    await fixture.db.query(
+      "update catalog_node set description = $2, attrs = attrs || jsonb_build_object('summary', $3::text) where id = $1",
+      [id, `Less ${link}. After it.`, long],
+    );
+  await fixture.db.query(
+    "update catalog_node set attrs = attrs || jsonb_build_object('definition_text', $2::text, 'summary', $3::text, 'question', $4::text, 'formula', $5::text, 'aql', 'a', 'use_instead', $6::text) where id = $1",
+    [
+      fixture.id.netSales,
+      `Less ${link}, beside ${own}.`,
+      long,
+      text,
+      `${own} less ${link}`,
+      `- ${link}: SECRET reason\n- ${own}: it stays`,
+    ],
+  );
+  const principal = caller(["sales_viewer"]);
+  const read = async () => {
+    const metric = await service().getMetric(principal, {
+      name: fixture.ask.netSales,
+    });
+    const tree = await service().catalogTree(principal);
+    const lineage = await service().traceLineage(principal, {
+      node: fixture.id.stg,
+      direction: "both",
+      level: "table",
+      depth: 1,
+      expanded: true,
+    });
+    const term = await service().getTerm(principal, { name: fixture.id.term });
+    return {
+      metric: {
+        definition: metric.definition,
+        question: metric.question,
+        formula: metric.formula,
+        aql: metric.aql,
+      },
+      summary: tree.domains
+        .flatMap(({ metrics }) => metrics)
+        .find(({ name, dataset: of }) => name === ownKey && of === ownDataset)
+        ?.summary,
+      term: { summary: term.summary, definition: term.definition },
+      root: {
+        description: lineage.root?.description,
+        documentation: lineage.root?.documentation,
+        column: lineage.root?.columns?.find(
+          ({ id }) => id === fixture.id.stgNet,
+        )?.description,
+      },
+    };
+  };
+  const before = await read();
+  expect(before.metric).toEqual({
+    definition: `Less another metric, beside ${own}.`,
+    question: "another metric",
+    formula: null,
+    aql: null,
+  });
+  expect(before.summary).toBe(
+    `${"y ".repeat(95)}the net and the net another metric`,
+  );
+  expect(before.term.definition).toBe("Less another metric. After it.");
+  expect(before.root).toEqual({
+    description: "Less another metric.",
+    documentation: "Less another metric. After it.",
+    column: "Less another metric. After it.",
+  });
+  expect(JSON.stringify(before)).not.toMatch(/SECRET/u);
+  expect(JSON.stringify(before)).not.toContain(key);
+  await fixture.db.query("delete from catalog_node where id = $1", [
+    fixture.id.margin,
+  ]);
+  expect(await read()).toEqual(before);
+});
+
 it.each(["sales_viewer", "finance_viewer"])(
   "redacts metric links on every text surface for %s",
   async (role) => {
