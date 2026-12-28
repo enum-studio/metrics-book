@@ -24,7 +24,11 @@ from metrics_book_runner.warehouses.duckdb import (
             "global_config",
             '{"enable_external_access":false}',
             # The core's own, and nothing the environment adds.
-            {"threads": 4, "memory_limit": duckdb_memory_limit(CGROUP_ROOT)},
+            {
+                "disabled_optimizers": "statistics_propagation",
+                "threads": 4,
+                "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            },
         ),
         ("statements", '["create table planted as select 1"]', None),
         ("extensions", '["httpfs"]', None),
@@ -46,6 +50,7 @@ def test_duckdb_destination_keeps_warehouse_credentials(
     monkeypatch.setenv(f"DESTINATION__DUCKDB__CREDENTIALS__{field.upper()}", hostile)
     if field == "global_config":
         expected = {
+            "disabled_optimizers": "statistics_propagation",
             "threads": 4,
             "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held),
         }
@@ -100,7 +105,8 @@ def test_the_read_destination_keeps_warehouse_credentials(
     config = duckdb_destination.spec()
     config.update({"dataset_name": "raw_probe", "local_dir": str(tmp_path)})
     credentials = duckdb_destination.configuration(config).credentials
-    assert (credentials.read_only, credentials.global_config) == (True, None)
+    opened = {"disabled_optimizers": "statistics_propagation"}
+    assert (credentials.read_only, credentials.global_config) == (True, opened)
 
 
 def test_project_credentials_cannot_redirect_load(

@@ -475,6 +475,7 @@ def test_a_link_planted_at_an_old_staging_name_never_moves_the_manifest(
     assert (
         document["data_sources"]["serve"]["connection"]["path"]
         == f"{tables_path(warehouse, second)}?access_mode=read_only"
+        "&disabled_optimizers=statistics_propagation"
     )
     assert json.loads((warehouse.marts / second / ".marts.json").read_text())
     assert warehouse.current_run() == second

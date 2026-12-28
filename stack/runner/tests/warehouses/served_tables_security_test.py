@@ -54,6 +54,8 @@ from metrics_book_runner.warehouses import duckdb as duckdb_module
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 QUERY = "select net_sales from marts.fct_orders"
+# How a manifest has anfra open every file, before the run's limits.
+OPENED = "?access_mode=read_only&disabled_optimizers=statistics_propagation"
 # Another run's limits, as a manifest names them.
 LIMITED = (
     "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/00000000"
@@ -1293,8 +1295,8 @@ def test_a_manifest_names_a_runs_tables_by_their_one_path(
     warehouse = duckdb_warehouse
     run = publish(warehouse, 7)
     manifest = warehouse.anfra_config / "data_sources.yml"
-    named = f"{tables_path(warehouse, run)}?access_mode=read_only"
-    assert named in manifest.read_text()
+    named = f"{tables_path(warehouse, run)}{OPENED}"
+    assert f"path: {named}\n" in manifest.read_text()
     manifest.write_text(
         manifest.read_text().replace(
             named, path.format(marts=warehouse.marts.resolve(), run=run)
@@ -1327,9 +1329,7 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
         "&max_temp_directory_size=5120MiB"
     )
     folder = f"{first}.views" if served == "views" else first
-    assert f"{path}?access_mode=read_only{limits.format(folder)}\n" in (
-        manifest.read_text()
-    )
+    assert f"{path}{OPENED}{limits.format(folder)}\n" in (manifest.read_text())
     assert warehouse.current_run() == first
     # The same text at every start: DuckDB refuses other settings on an open file.
     before = manifest.stat().st_ino
