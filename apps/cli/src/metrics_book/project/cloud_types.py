@@ -1,11 +1,14 @@
-"""BigQuery's column types, and the type each one gets in the marts lake (D6 of
-docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
+"""What the core knows of the SQL of other warehouses than DuckDB: how each reads the
+words of a query, and BigQuery's column types with the type each one gets in the
+marts lake (D6 of docs/specs/2026-12-23-build-in-cloud-serve-duckdb.md).
 
-`mb check` reads a mart contract's types through this table, and the copy creates
-each lake table through it. A type that is not here is refused in both places.
+`mb check` reads a mart contract's types through the table of types, and the copy
+creates each lake table through it. A type that is not here is refused in both places.
 """
 
 import re
+from dataclasses import dataclass
+from functools import cache
 
 
 def copied_types(warehouse_type: object) -> bool:
@@ -50,6 +53,34 @@ NUMERIC_SCALE = 9
 NUMERIC_WHOLE_DIGITS = 29
 
 
+# sqlglot has no list for these two, whose SQL the lineage reader takes as well. No
+# project builds in either. A word left out makes a doubt, never a gap, so they hold
+# the words of a query alone.
+LINEAGE_RESERVED = {
+    # https://docs.snowflake.com/en/sql-reference/reserved-keywords, less the words it
+    # reserves in SHOW, in DDL or as a table's name only.
+    "snowflake": frozenset(
+        {"all", "and", "any", "as", "between", "by", "case", "cast", "distinct"}
+        | {"else", "exists", "false", "from", "group", "having", "ilike", "in"}
+        | {"intersect", "is", "like", "minus", "not", "null", "on", "or", "order"}
+        | {"qualify", "regexp", "rlike", "sample", "select", "some", "tablesample"}
+        | {"then", "true", "try_cast", "union", "values", "when", "where", "window"}
+        | {"with"}
+    ),
+    # https://www.postgresql.org/docs/current/sql-keywords-appendix.html
+    "postgres": frozenset(
+        {"all", "and", "any", "array", "as", "asc", "both", "case", "cast", "collate"}
+        | {"cross", "desc", "distinct", "else", "end", "except", "false", "fetch"}
+        | {"for", "from", "full", "group", "having", "ilike", "in", "inner"}
+        | {"intersect", "is", "isnull", "join", "lateral", "leading", "left", "like"}
+        | {"limit", "natural", "not", "notnull", "null", "offset", "on", "only", "or"}
+        | {"order", "outer", "placing", "right", "select", "similar", "some"}
+        | {"symmetric", "table", "tablesample", "then", "to", "trailing", "true"}
+        | {"union", "using", "when", "where", "window", "with"}
+    ),
+}
+
+
 def on_either(in_cloud: str, other: str) -> str:
     """dbt's words for one of two, by where the project builds."""
     return f"{{{{ {in_cloud} if target.type == 'bigquery' else {other} }}}}"
@@ -59,10 +90,34 @@ def reserved_words(warehouse_type: object) -> frozenset[str]:
     """The words this warehouse keeps for itself besides DuckDB's own."""
     if not copied_types(warehouse_type):
         return frozenset()
-    # Imported here: only a command that writes models asks.
+    # Imported here: most commands never ask.
     from sqlglot.dialects.bigquery import BigQuery
 
     return frozenset(BigQuery.Generator.RESERVED_KEYWORDS)
+
+
+@dataclass(frozen=True)
+class SqlRules:
+    """How a warehouse other than DuckDB reads the words of a query, as far as the
+    check of a column's lineage asks. What is not known here makes a doubt."""
+
+    reserved: frozenset[str]
+    # A date part is a word of its own: date_trunc(x, month), and interval x day.
+    bare_units: bool = False
+    # The words of a join and of an order by may be a column's name too.
+    free_joins: bool = False
+    # It is not known whether an item reads the alias of an item before it.
+    aliases_unknown: bool = True
+
+
+@cache
+def sql_rules(dialect: str) -> SqlRules:
+    if copied_types(dialect):
+        words = frozenset(word.lower() for word in reserved_words(dialect))
+        return SqlRules(words, bare_units=True, aliases_unknown=False)
+    return SqlRules(
+        LINEAGE_RESERVED.get(dialect, frozenset()), free_joins=dialect == "snowflake"
+    )
 
 
 def lake_type(declared: str) -> str | None:

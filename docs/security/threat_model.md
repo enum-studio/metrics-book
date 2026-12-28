@@ -4733,7 +4733,7 @@ from runtime resolution to the merge.
   does not know, still takes every tag.
 - **`mb check` at merge is the guard.** Masking is only as complete as the
   tags in git. The `policy_tags` check compiles the project offline and traces
-  every model with sqlglot. It refuses a column whose lineage reaches a column
+  every model, as the next two points say. It refuses a column whose lineage reaches a column
   carrying a tag unless it carries the tag or declassifies it with a reason
   (`policy_tags.lineage_untagged`), and a tagged column passing an untagged
   one through (`policy_tags.upstream_untagged`). Since 23 December 2026 it also
@@ -4747,6 +4747,21 @@ from runtime resolution to the merge.
   `depends_on` reaches every tag; a model whose output columns it cannot name
   is refused on `*` until its contract is enforced. A snapshot or package
   model gives every tag above it.
+- **Two readings must agree, 28 December 2026.** `mb check` counts a column as
+  traced only where sqlglot's lineage and a small reader of our own
+  (`apps/cli/src/metrics_book/column_proof.py`) agree on where its value comes
+  from. The reader resolves every name itself and knows a list of query shapes.
+  What is not on its list is a doubt, and a column with a doubt takes the tags
+  above its model. Both readings share sqlglot's parser, so the words of the SQL
+  are compared with the parsed query too
+  (`apps/cli/src/metrics_book/sql_words.py`). The rules for names are DuckDB's,
+  tried by running queries. For BigQuery they follow its documentation and have
+  not been run there. This version refuses a Snowflake project, so its
+  rules are not in use. A source or seed column that nobody declares carries no
+  tag. The check takes the project's YAML at its word. **Known limit:** column
+  tracing fails closed where it knows that it cannot trace. It does not know
+  every such case, so a model that reads private columns still needs a person's
+  review.
 - **The tracer is an allowlist, 29 November 2026.** Static lineage is never
   complete, so a column is traced only when every node of each select item on
   its path is one the tracer understands: a column, an alias, a literal, an
