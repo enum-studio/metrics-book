@@ -666,19 +666,31 @@ def other_files(root: Path, sha: object, commit: str, run: Runner) -> str | None
 
     Git names a commit's files, their modes and their contents by one tree id, so
     two commits with the same id are the same checkout, whatever their messages
-    and parents say. A commit this repository does not have proves nothing."""
+    and parents say. A commit this repository does not have proves nothing.
+
+    A commit made on top of this one does not count, even with the same files:
+    some tests do less when `main` already holds the change they guard, and their
+    ids do not say so."""
     if sha == commit:
         return None
     if not isinstance(sha, str) or not FULL_SHA.fullmatch(sha):
         return "another commit"
     # A local replace ref would answer with another commit's files.
-    ask = ["git", "--no-replace-objects", "rev-parse", "--verify", "--quiet"]
+    git = ["git", "--no-replace-objects"]
+    ask = [*git, "rev-parse", "--verify", "--quiet"]
     here = run([*ask, f"{commit}^{{tree}}"], root).strip()
     try:
         there = run([*ask, f"{sha}^{{tree}}"], root).strip()
     except subprocess.CalledProcessError:
         return "a commit unknown here: fetch it"
-    return None if there and there == here else "another commit"
+    if not there or there != here:
+        return "another commit"
+    try:
+        run([*git, "merge-base", "--is-ancestor", commit, sha], root)
+    except subprocess.CalledProcessError as error:
+        # 1 says no; anything else is no answer.
+        return None if error.returncode == 1 else "a commit git cannot place"
+    return "a commit made after this one"
 
 
 def read_results(
@@ -706,8 +718,9 @@ def security_runs(
 ) -> dict[str, object]:
     """Name every security test file that did not run, and refuse while one the
     release needs is among them. A result folder is one of test-vm.sh's, and it
-    counts when it ran this commit, or one with exactly the same files. A pytest
-    file ran when every test collected from it passed in one of them."""
+    counts when it ran this commit, or one with exactly the same files that was
+    not made after it. A pytest file ran when every test collected from it passed
+    in one of them."""
     valid(version)
     commit = run(["git", "rev-parse", "HEAD"], root).strip()
     listed = run(["git", "ls-files", *SECURITY_PATHSPECS], root).splitlines()

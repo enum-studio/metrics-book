@@ -31,6 +31,8 @@ class Git:
         self.listed = FILES
         # The files of each commit this repository has, as git names them.
         self.trees = {COMMIT: "1" * 40}
+        # What git exits with when asked if a commit was made after this one.
+        self.after = 1
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
         if argv[0] == "uv":
@@ -45,6 +47,11 @@ class Git:
             if commit not in self.trees:
                 raise subprocess.CalledProcessError(1, argv)
             return self.trees[commit] + "\n"
+        if argv[1:4] == ["--no-replace-objects", "merge-base", "--is-ancestor"]:
+            assert argv[4] == COMMIT
+            if self.after:
+                raise subprocess.CalledProcessError(self.after, argv)
+            return ""
         if command == "rev-parse":
             return COMMIT + "\n"
         if command == "ls-files":
@@ -195,6 +202,22 @@ def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
     assert error.value.result["value"]["failed"] == [RUNNER]
 
 
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [(0, "a commit made after this one"), (128, "a commit git cannot place")],
+)
+def test_a_run_of_a_later_commit_with_the_same_files_does_not_count(
+    tmp_path, answer, reason
+):
+    # `main` holds the change by then, and some tests do less without a change.
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha="b" * 40)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40], git.after = git.trees[COMMIT], answer
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert value["ignored_results"] == [dict(results=str(folder), reason=reason)]
+
+
 def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     def git(*arguments: str) -> str:
         return release.execute(
@@ -215,6 +238,8 @@ def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     same = commit()
     assert first != same
     assert release.other_files(tmp_path, first, same, release.execute) is None
+    later = release.other_files(tmp_path, same, first, release.execute)
+    assert later == "a commit made after this one"
 
     script.write_text("exit 1\n")
     byte = commit()
@@ -339,6 +364,8 @@ def repository(tmp_path):
             # This commit, one with the same files and one with others.
             trees = {COMMIT: "1" * 40, "c" * 40: "1" * 40, "b" * 40: "2" * 40}
             return trees[argv[-1].removesuffix("^{tree}")] + "\n"
+        if argv[1:3] == ["--no-replace-objects", "merge-base"]:
+            raise subprocess.CalledProcessError(1, argv)
         if argv[1] == "rev-parse":
             return COMMIT + "\n"
         assert argv[2:] == list(release.PYTEST_PATHSPECS)
