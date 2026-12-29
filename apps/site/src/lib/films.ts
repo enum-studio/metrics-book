@@ -248,7 +248,7 @@ export const FILMS = {
       "A line above the chart says which metrics the answer used.",
       "How many orders will we get next month? The answer: Your data cannot answer this. There is no forecast. It offers the metric Number of orders instead.",
     ],
-    note: "Taken from the live demo and its sample shop on 29 December 2026. The demo's questions and answers are prepared, and no AI is asked. In your own project you turn on Ask AI with a provider and a key, and people type their own questions. The pointer is drawn.",
+    note: "Taken from the live demo and its sample shop on 29 December 2026. The demo's questions and answers are prepared, and no AI is asked. In your own project you turn on Ask AI with a provider, a key and a rule for who may ask, and those people type their own questions. The pointer is drawn.",
     page: "/ask/",
     made: "2026-12-29",
     seconds: 22,

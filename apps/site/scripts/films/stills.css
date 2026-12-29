@@ -558,3 +558,8 @@
 .tall .asked h2 {
   font-size: 46px;
 }
+.asked .before {
+  stroke: #8a959c;
+  stroke-width: 6;
+  stroke-dasharray: 2 14;
+}

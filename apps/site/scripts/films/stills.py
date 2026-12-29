@@ -74,19 +74,24 @@ def bars(heading: str, rows: list[tuple[str, str, float, str]]) -> str:
     return f'<div class="card bars"><small>{heading}</small>{lines}</div>'
 
 
-# Returning customers a month in 2026, as the demo's chart draws them.
-CUSTOMERS = [1260, 950, 1120, 1035, 1165, 1135, 805, 1043, 1060, 1087, 1400, 1399]
+# Returning customers a month in 2026 and 2025, from the demo's table.
+CUSTOMERS = [1260, 951, 1118, 1035, 1165, 1135, 805, 1043, 1060, 1086, 1398, 1399]
+YEAR_BEFORE = [1326, 953, 1107, 1075, 1195, 1057, 744, 1062, 1061, 1101, 1404, 1425]
 
 
 def customers() -> str:
-    points = " ".join(
-        f"{index * 60},{(1450 - value) * 0.3:.0f}"
-        for index, value in enumerate(CUSTOMERS)
+    before, now = (
+        " ".join(
+            f"{index * 60},{(1450 - value) * 0.28:.0f}"
+            for index, value in enumerate(year)
+        )
+        for year in (YEAR_BEFORE, CUSTOMERS)
     )
     return (
         '<svg viewBox="-8 0 676 210" fill="none" stroke-width="9"'
         ' stroke-linecap="round" stroke-linejoin="round">'
-        f'<polyline points="{points}"/></svg>'
+        f'<polyline class="before" points="{before}"/>'
+        f'<polyline points="{now}"/></svg>'
     )
 
 
