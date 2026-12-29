@@ -15,8 +15,9 @@ its image, its data source, the serving file of views and the manifest swap.
 
 Today a mart on `duckdb` is `external` Parquet, written in full by every run.
 Publish then copies every served mart into a sealed generation. A large
-project's 6.7 TiB daily stock snapshot can do neither in its 30-minute
-budget. The copy alone is over `export_max_bytes` (512 GiB).
+project, say with a daily stock snapshot of 5 TiB and one hour for its daily
+run, can do neither in time. The copy alone is over `export_max_bytes`
+(512 GiB).
 
 Out of scope: the hybrid warehouse (dbt on BigQuery or Snowflake, dlt copying
 marts into DuckLake), object storage, and the `postgres`, `bigquery` and
