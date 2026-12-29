@@ -1,0 +1,115 @@
+---
+title: "Two right numbers, one wrong query: measures that clash"
+description: "Rent is 150 and sales to date 2,100. Ask for both at once and one is wrong, and which one depends on the order. Why generated SQL does this, and when measures can share."
+headline: "Asking for two measures at once can change one of them"
+topic: Metrics
+published: 2026-12-29
+cover: { text: "150, 2100 or 60, 600?", note: "The same two measures, asked three ways" }
+related: [blog/full-join-loses-total, glossary/fan-out, blog/dashboard-filter-does-nothing]
+---
+
+When a tool writes SQL for two measures at once, it may work out the filtered days once and use that list for both. If the measures need different days, one of them comes out wrong, with no error. The fix is to give each measure its own list.
+
+Here's a made-up shop. It pays rent per day, and it has sales. **Rent** is added up over the days a contract is in force. **Sales to date** is all sales up to the last day you're looking at. Filtered to shop A, each is correct alone:
+
+| You ask for | rent | sales to date |
+|---|---|---|
+| rent only | 150 | |
+| sales to date only | | 2,100 |
+| sales to date, then rent | 60 | 2,100 |
+| rent, then sales to date | 150 | 600 |
+
+Ask for both, and which one is wrong depends on the order of the columns.
+
+## The list of days is built once
+
+Both measures need to know which days are left after the filter, and they get there by different routes. For rent, a day counts when shop A's rent is in force. For sales, a day counts when shop A sold something.
+
+The data, made up, for DuckDB (1.5.6 and 2.0.1 give the same answers):
+
+```sql
+create table rent as from (values ('A', 1, 5, 30), ('B', 1, 10, 20), ('C', 3, 4, 10))
+    t(shop, first_day, last_day, per_day);
+create table sales as from (values ('A', 2, 200), ('A', 4, 400), ('A', 9, 1500), ('B', 1, 100))
+    t(shop, day, amount);
+create table days as select range as day from range(1, 11);
+```
+
+A generator of SQL that sees one filter and two measures can save work by building "the days left" once and reading it twice. If it builds that list the way the first measure needs it, you get this:
+
+```sql
+-- sales first: the days are the days with a sale
+with left_days as (select distinct day from sales where shop = 'A')
+select
+  (select sum(amount) from sales where shop = 'A'
+     and day <= (select max(day) from left_days)) as sales_to_date,
+  (select sum(per_day) from left_days join rent
+     on left_days.day between first_day and last_day
+   where shop = 'A') as rent;
+```
+
+It returns 2100 and 60. Rent was charged on five days, and only two of them had a sale.
+
+Put rent first and the list becomes the days of the lease:
+
+```sql
+-- rent first: the days are the days with a rent
+with left_days as (
+  select distinct d.day from days d join rent r
+    on d.day between r.first_day and r.last_day where r.shop = 'A'
+)
+select
+  (select sum(per_day) from left_days join rent
+     on left_days.day between first_day and last_day
+   where shop = 'A') as rent,
+  (select sum(amount) from sales where shop = 'A'
+     and day <= (select max(day) from left_days)) as sales_to_date;
+```
+
+It returns 150 and 600: sales to date now stop at day 5. Each query is valid, and each reads well in review, since one measure in it is correct.
+
+There are worse variants. A shop with a rent and no sales, like shop C, gets no rent at all in the first query. And a metric defined as rent plus sales to date inherits the mistake in one number: 2,160 where it should be 2,250.
+
+## Each measure gets its own list
+
+The fix is to let each measure work out its own days, then put the answers side by side:
+
+```sql
+with sale_days as (select distinct day from sales where shop = 'A'),
+     rent_days as (
+       select distinct d.day from days d join rent r
+         on d.day between r.first_day and r.last_day where r.shop = 'A'
+     )
+select
+  (select sum(per_day) from rent_days join rent
+     on rent_days.day between first_day and last_day where shop = 'A') as rent,
+  (select sum(amount) from sales where shop = 'A'
+     and day <= (select max(day) from sale_days)) as sales_to_date;
+```
+
+150 and 2100, in either order.
+
+## Where we met it
+
+We use [anfra](https://github.com/holistics/anfra), an open-source semantic layer: you ask for measures and it writes the SQL. It lets a measure choose which joins it uses, with `with_relationships`. With its newer compiler, v2, we found that two measures that count the same thing by different joins shared one list, built by the first one's joins. We saw it on versions 0.28.0 and 0.29.0, and it holds in 0.30.0, the version we ship today. We [reported it](https://github.com/holistics/anfra/issues/267). It was open with no linked fix when we last looked, on 28 December 2026, and 0.30.0 was the newest stable release.
+
+Any SQL generator can make this mistake. Reusing a filtered list is a sensible optimisation, and it's correct as long as every measure reaches the list the same way. The mistake is keying the list on the filter and the table, and leaving out the joins.
+
+## When two measures may share a query
+
+The rule we apply, in words you can use with any tool:
+
+- **Same route, share.** For every field that filters or splits the query, both measures get from that field to what they count by the same joins.
+- **No list, share.** A filter that only travels from the one side of a join to the many side narrows the rows directly. Every measure sees that correctly.
+- **Different routes, separate queries.** Ask for one measure at a time, or in groups that agree, and join the results on the split columns. A [full join can lose your totals](/blog/full-join-loses-total/) if you do it in the wrong order.
+- **Both routes inside one measure, don't build it.** Splitting queries can't help. Define the parts as two measures and add them in the report.
+
+This is separate from [fan-out](/glossary/fan-out/), where a join multiplies rows. Here no row is duplicated. Rows are missing, and they're missing for one measure because of another.
+
+You can check your own tool in a few minutes. Take two measures that reach the same table by different joins, filter on something both pass through, and run each alone, then both in each order. All the figures should agree. Do it with a filter that actually narrows the result, since with all rows kept the two lists may be identical and hide the bug.
+
+## How we catch it before the query runs
+
+In Metrics Book, [a few hundred lines](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/shared-lists.ts) work out each measure's routes before a query is run. A page reads clashing measures in separate queries. A query written by a person or an AI agent is refused with `measures_not_together`, and the answer lists which measures to ask for together.
+
+It splits more than it needs to, for instance two measures with different conditions on the same table, which anfra answers correctly today. You pay one more query for each split. A measure whose definition we can't read gets a warning rather than a refusal, so we don't block questions that may well be fine. And once a release with a fix is pinned, the check can go.

@@ -1,0 +1,188 @@
+---
+title: "Your access test passes because of a typo"
+description: "A test that expects \"denied\" stays green when a role, action or field is misspelled. How to make a denial prove something, with Cerbos policies you can run."
+headline: "Your access test passes because of a typo"
+topic: Tests and tools
+published: 2026-12-29
+cover: { text: "roles: [suport]", note: "Denied, so the test passed" }
+related: [glossary/row-level-security, blog/ai-agent-approval-what-was-approved, blog/cli-hangs-when-an-agent-runs-it]
+---
+
+A test that expects "denied" passes whenever the answer is no. In a system that denies by default, a misspelled role, action or field also gets a no. So the test can be green without ever reaching the rule it's named after. Two things fix that: test the allowed case one step away from the denied one, and make the test expect the reason for the denial.
+
+Here's a made-up shop with one rule: support may refund an order in their own market, up to 1,000. It's written for [Cerbos](https://cerbos.dev), an open-source authorization engine.
+
+```yaml
+# refund.yaml
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: order
+  rules:
+    - name: support-refunds-own-market
+      actions: [refund]
+      effect: EFFECT_ALLOW
+      roles: [support]
+      condition:
+        match:
+          all:
+            of:
+              - expr: R.attr.country == P.attr.market
+              - expr: R.attr.amount <= 1000
+```
+
+## Three green tests, and which one proves the rule
+
+```yaml
+# refund_test.yaml
+name: Refunds
+principals:
+  anna: {id: anna, roles: [support], attr: {market: DK}}
+  anna_2: {id: anna, roles: [suport], attr: {market: DK}}
+resources:
+  order: {id: "1001", kind: order, attr: {country: DK, amount: 5000}}
+  order_2: {id: "1001", kind: order, attr: {contry: DK, amount: 500}}
+tests:
+  - name: Support can't refund more than 1,000
+    input: {principals: [anna_2], resources: [order], actions: [refund]}
+    expected:
+      - {principal: anna_2, resource: order, actions: {refund: EFFECT_DENY}}
+  - name: Support can't refund another market
+    input: {principals: [anna], resources: [order_2], actions: [refund]}
+    expected:
+      - {principal: anna, resource: order_2, actions: {refund: EFFECT_DENY}}
+  - name: Support can't delete an order
+    input: {principals: [anna], resources: [order], actions: [delet]}
+    expected:
+      - {principal: anna, resource: order, actions: {delet: EFFECT_DENY}}
+```
+
+Put both files in a folder and run `cerbos compile .`, which needs no server. The binary is in the [release downloads](https://github.com/cerbos/cerbos/releases/tag/v0.58.0), with a `checksums.txt` to compare. With Cerbos 0.58.0, the newest release and the one we use:
+
+```text
+3 tests executed [3 OK]
+```
+
+Which of the three proves something about the rule? Delete the line with `amount <= 1000`, run it again, and you still get three OK. Support can now refund any amount in their market, and no test noticed.
+
+The first test asks as `suport`, who has no rules at all. The second sends `contry`, so the country condition can't be evaluated and the rule doesn't match. The third asks about `delet`, which no rule allows.
+
+This isn't a fault in Cerbos. A firewall, a database grant or an `if` chain that ends in `return False` does the same, because refusing what it doesn't know is what you want from it.
+
+## Why schemas and strict mode don't turn them red
+
+Cerbos has two settings that catch bad input, and both are worth having.
+
+[Schemas](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/schemas.adoc) describe which attributes a request may carry. With one that allows no extra fields, `contry` is rejected. A server only does that with `schema.enforcement: reject`; [the default is `none`](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/schema.adoc). [Strict evaluation](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/engine.adoc#strict_evaluation) denies an action when a condition raises an error, such as a missing attribute. Without it, a `DENY` rule whose condition errors is skipped, so we turn it on.
+
+Both answer a bad request with a no, which is exactly what these tests expect. We ran the three tests with `--strict-evaluation`, and again with schemas: three OK each time. A schema also knows nothing about whether `suport` is a role.
+
+## Allow it at the limit, deny it one step past
+
+A denial means more when the same person is allowed the same thing one step earlier:
+
+```yaml
+# refund_test.yaml
+name: Refunds
+principals:
+  anna: {id: anna, roles: [support], attr: {market: DK}}
+resources:
+  at_limit: {id: "1001", kind: order, attr: {country: DK, amount: 1000}}
+  over_limit: {id: "1001", kind: order, attr: {country: DK, amount: 1001}}
+tests:
+  - name: Anna refunds 1,000 and not 1,001
+    input: {principals: [anna], resources: [at_limit, over_limit], actions: [refund]}
+    expected:
+      - {principal: anna, resource: at_limit, actions: {refund: EFFECT_ALLOW}}
+      - {principal: anna, resource: over_limit, actions: {refund: EFFECT_DENY}}
+```
+
+Only one value differs between the two resources, so a typo in the role or the action breaks the allowed half. Change the limit to 10,000 and `over_limit` fails. Change it to 999 and `at_limit` fails. With 500 and 5,000 instead, someone could move the limit to 3,000 and stay green.
+
+## Put the reason of the denial in the test
+
+The pair still can't tell you why the second one was refused. Cerbos rules can [return an output](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/outputs.adoc) when their condition isn't met. Add this to the rule, at the same depth as `condition`:
+
+```yaml
+      output:
+        when:
+          conditionNotMet: >-
+            R.attr.country != P.attr.market ? "other_market" : R.attr.amount > 1000 ? "over_limit" : "unknown"
+```
+
+Then replace the last line of the test file, so the denial expects it:
+
+```yaml
+      - principal: anna
+        resource: over_limit
+        actions: {refund: EFFECT_DENY}
+        outputs:
+          - action: refund
+            expected:
+              - {src: resource.order.vdefault#support-refunds-own-market, val: over_limit}
+```
+
+Now the denial has to come from this rule, for this person. We misspelled one thing at a time on the refused side, and each run failed:
+
+| Misspelled | What Cerbos reported for the output |
+|---|---|
+| the role, the action or the resource kind | `ACTUAL: MISSING` |
+| `amount` | `ACTUAL: ERROR: no such key: amount` |
+| `country` | `ACTUAL: ERROR: no such key: country` |
+
+The output works the reason out a second time. So it can name a part of the condition that somebody has since deleted, and you still need the allowed case one step earlier.
+
+The costs: the condition is now written twice, and your application gets the output in real responses too, so don't put anything in it that the caller shouldn't read. For a rule that's one role check, the allowed and denied pair is enough.
+
+## Check names against the ones you declared
+
+Spelling is also something a script can check without asking the engine. This one collects the roles, actions, kinds and attributes that the policies name, then reads the tests:
+
+```python
+import pathlib, re, yaml
+
+known = {"roles": set(), "actions": set(), "kinds": set(), "attrs": set()}
+files = sorted(pathlib.Path(".").glob("*.yaml"))
+for f in files:
+    policy = yaml.safe_load(f.read_text()).get("resourcePolicy")
+    if policy:
+        known["kinds"].add(policy["resource"])
+        for rule in policy["rules"]:
+            known["roles"].update(rule.get("roles", []))
+            known["actions"].update(rule["actions"])
+        known["attrs"].update(re.findall(r"[RP]\.attr\.(\w+)", f.read_text()))
+
+def check(what, name):
+    if name not in known[what]:
+        print(f"unknown {what[:-1]}: {name}")
+
+for f in files:
+    suite = yaml.safe_load(f.read_text())
+    people = suite.get("principals", {}).values()
+    things = suite.get("resources", {}).values()
+    for who in people:
+        for role in who["roles"]:
+            check("roles", role)
+    for thing in [*people, *things]:
+        for attr in thing.get("attr", {}):
+            check("attrs", attr)
+    for thing in things:
+        check("kinds", thing["kind"])
+    for test in suite.get("tests", []):
+        for action in test["input"]["actions"]:
+            check("actions", action)
+```
+
+Save it as `names.py`, and run it with PyYAML installed in the folder of the three tests. It prints:
+
+```text
+unknown role: suport
+unknown attr: contry
+unknown action: delet
+```
+
+It's a sketch. It doesn't know derived roles, shared test fixtures, wildcards or the long form `request.resource.attr`, and a role that only exists to be refused would be reported too. A real version should take its names from wherever your roles and fields are declared.
+
+In Metrics Book, a project describes what people may do in files, and the tests for those rules do this [against the project's files](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/action_scenarios.py): a misspelled role, field or column is refused with the nearest real name, and a test can say which rule should refuse. If another one did, the test fails.
+
+For your own suite, start with one question per denial test: what's the smallest change that would turn this into an allow? Write that case next to it.
