@@ -54,7 +54,7 @@ import { catalogTag } from "./catalog-tree.js";
 import type { EntityLookup } from "./entity-lookup.js";
 import { entityParameter, type EntityParameter } from "./entity-parameter.js";
 import type { HiddenNumbers, NumberRef } from "./hidden-numbers.js";
-import { isListedForWords } from "./listed-for-words.js";
+import { pageDatasets } from "./page-datasets.js";
 import { served } from "./ui.js";
 import { type DatasetCatalog, notFound, unavailable } from "./query.js";
 import { inOrder } from "./priority-gate.js";
@@ -122,6 +122,8 @@ const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
 const BOOK_TITLE = "Metrics Book";
 
 /** One section of the Guides tree as a reader sees it. */
+export { pageDatasets };
+
 export type GuideSection = {
   key: "start" | "book" | "read" | "plan" | "follow";
   title: string;
@@ -245,14 +247,6 @@ export type PageAnswer = Omit<
       })
     | null;
 };
-
-const datasetOf = (entry: unknown) =>
-  typeof entry === "object" &&
-  entry !== null &&
-  "dataset" in entry &&
-  typeof entry.dataset === "string"
-    ? entry.dataset
-    : undefined;
 
 type Hinted = { hint?: string; hint_metrics?: { dataset: string }[] };
 
@@ -2184,33 +2178,4 @@ function readableOrders(
       ),
     },
   };
-}
-
-/**
- * The declared set bounds both browser query admission and preview downloads.
- * A hint's links read no data, and `visibleHint` decides them on their own.
- */
-export function pageDatasets(value: unknown): string[] {
-  if (Array.isArray(value))
-    return [...new Set(value.flatMap(pageDatasets))].sort();
-  if (typeof value !== "object" || value === null) return [];
-  const direct = datasetOf(value);
-  return [
-    ...new Set([
-      ...(direct === undefined ? [] : [direct]),
-      ...("datasets" in value && Array.isArray(value.datasets)
-        ? value.datasets.filter(
-            (name): name is string => typeof name === "string",
-          )
-        : []),
-      ...Object.entries(value)
-        .filter(
-          ([key]) =>
-            key !== "code" &&
-            key !== "hint_metrics" &&
-            !isListedForWords(value, key),
-        )
-        .flatMap(([, entry]) => pageDatasets(entry)),
-    ]),
-  ].sort();
 }

@@ -2325,7 +2325,13 @@ it("lists labels and filters search by them without naming a hidden resource", a
     kinds: ["metric"],
     labels: ["no_such_label"],
   });
-  expect(other.structuredContent.anchors).toEqual([]);
+  // An empty list would read as "no such metric". It names the labels every
+  // caller may list, and nothing of what carries them.
+  expect(other).toMatchObject({
+    isError: true,
+    structuredContent: { code: "invalid_labels", value: "no_such_label" },
+  });
+  expect(JSON.stringify(other)).not.toContain(fixture.id.margin);
   const refused = await call("admin", "get_label", { name: "no_such_label" });
   expect(refused.isError).toBe(true);
 });
@@ -3353,6 +3359,42 @@ it("keeps month formatting on later MCP pages while preserving raw date cells", 
     const display = storedPage.parse(JSON.parse(text.text));
     expect(display.result.records[0]?.[0]).toBe(date.slice(0, 7));
   }
+});
+
+it("refuses what get_page would leave out, and names no page the caller may not see", async () => {
+  const path = `${fixture.prefix}/sales`;
+  for (const [args, code, field] of [
+    [
+      { path, filters: { nonsense: "x" } },
+      "pages.filter_not_offered",
+      "filters.nonsense",
+    ],
+    [{ path, parameter: "P-1" }, "pages.parameter_unused", "parameter"],
+    [
+      { filters: { period: "last_month" } },
+      "pages.filter_not_offered",
+      "filters",
+    ],
+    [{ parameter: "P-1" }, "pages.parameter_unused", "parameter"],
+  ] as const) {
+    const refused = await call("viewer", "get_page", args);
+    expect(refused).toMatchObject({
+      isError: true,
+      structuredContent: { code, field },
+    });
+  }
+  // A hidden page answers as a missing one, whatever filters come with it.
+  const filters = { nonsense: "x" };
+  const hidden = await call("viewer", "get_page", {
+    path: `${fixture.prefix}/finance`,
+    filters,
+  });
+  const missing = await call("viewer", "get_page", {
+    path: "missing",
+    filters,
+  });
+  expect(hidden.structuredContent.code).not.toBe("pages.filter_not_offered");
+  expect(hidden.structuredContent).toEqual(missing.structuredContent);
 });
 
 it("returns the REST export's Markdown and lists only visible pages without a path", async () => {

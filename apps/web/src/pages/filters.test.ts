@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 import {
   pageFilters,
+  pageOwnFilters,
   PERIODS,
   rangeFilter,
+  readFilters,
   type ShellFilter,
   type Period,
 } from "./filters";
@@ -168,4 +170,26 @@ it("reads a filter the page's list leaves out at its default, whatever the URL s
   expect(view.currency).toBe("EUR");
   expect(view.dimensions.country).toEqual([]);
   expect(view.input.filters).toEqual([]);
+});
+
+it("sends no period, comparison or name an old address holds and the page cannot read, so it opens on the default", () => {
+  const old = {
+    period: "last month",
+    compare: "last_year",
+    country: ["DK"],
+    gone: "x",
+  };
+  expect(readFilters(SHELL, old)).toEqual({ country: ["DK"] });
+  expect(
+    pageFilters(SHELL, old, { today: TODAY, weekStarts: "monday" }),
+  ).toMatchObject({ period: "month_to_date", compare: "prior_period" });
+  const page = {
+    filters: ["period", "country"],
+    filter_definitions: SHELL,
+  } as unknown as Parameters<typeof pageOwnFilters>[0];
+  expect(pageOwnFilters(page, old)).toEqual({ country: ["DK"] });
+  expect(
+    pageOwnFilters(page, { period: "last_month", compare: "none" }),
+  ).toEqual({ period: "last_month" });
+  expect(pageOwnFilters(undefined, old)).toEqual({});
 });

@@ -3547,6 +3547,104 @@ describe("a comparison beside a masked key column", () => {
     }
   });
 
+  it.each([
+    [{ nonsense: "x" }, "pages.filter_not_offered", "filters.nonsense"],
+    [{ period: "last month" }, "pages.filter_value_unknown", "filters.period"],
+    [
+      { period: "2026-10-01 to 2026-10-31" },
+      "pages.filter_value_unknown",
+      "filters.period",
+    ],
+  ])(
+    "refuses filters the page cannot read (%j) before any query, planned or run",
+    async (filters, error, field) => {
+      const { app, sql } = services();
+      const headers = {
+        cookie: await signIn(fixture.built, ["viewer"]),
+        origin: BASE,
+      };
+      for (const plan of [true, false]) {
+        const refused = await read(app(), "sales/gross-country", headers, {
+          filters,
+          plan,
+        });
+        expect(refused.status).toBe(400);
+        expect(await refused.json()).toMatchObject({ error, field });
+      }
+      const entity = await read(app(), "sales/gross-country", headers, {
+        parameter: "DK",
+      });
+      expect(entity.status).toBe(400);
+      expect(await entity.json()).toMatchObject({
+        error: "pages.parameter_unused",
+      });
+      expect(sql).toEqual([]);
+    },
+  );
+
+  /** The page as get_page writes it, or its refusal. */
+  const written = async (
+    reader: Principal,
+    country: string[],
+    rules: RowRule[] = [],
+  ) => {
+    const { pageService, queries } = services(rules);
+    const path = "sales/gross-country";
+    try {
+      return await createPageMarkdown({
+        ui: DEFAULT_UI,
+        brand: DEFAULT_NUMBER_BRAND,
+        queries,
+        catalog: fixture.catalog,
+        records: { listByKeys: () => Promise.reject(new Error("unused")) },
+        alerts: { evaluate: () => Promise.reject(new Error("unused")) },
+        now: () => NOW,
+      })(reader, await pageService.getPage(reader, path, randomUUID()), {
+        country,
+      });
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it("refuses to write a page for a country no row has, and names the ones there are", async () => {
+    const reader = person(["viewer"]);
+    expect(await written(reader, ["Atlantis"])).toMatchObject({
+      status: 400,
+      code: "pages.filter_value_unknown",
+      field: "filters.country",
+      value: "Atlantis",
+      suggestion: expect.stringMatching(
+        /^Pass filters: .*DK.* on ecommerce_sales[.]$/u,
+      ) as string,
+    });
+    expect(await written(reader, ["dk"])).toMatchObject({
+      suggestion: 'Pass filters: {"country":["DK"]}.',
+    });
+    expect(await written(reader, ["DK"])).toContain("country: DK.");
+  });
+
+  it("tells a row-ruled reader nothing of a country hidden from them: it is refused as one that does not exist", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    expect(await written(denmark, ["DK"], [COUNTRY])).toContain("country: DK.");
+    // Sweden has orders, for a reader without the rule.
+    expect(await written(person(["viewer"]), ["SE"])).toContain("country: SE.");
+    const refused = async (country: string) => {
+      const error = await written(denmark, [country], [COUNTRY]);
+      expect(error).toMatchObject({ code: "pages.filter_value_unknown" });
+      const { message, field, value, rule, suggestion } = error as ServiceError;
+      const text = JSON.stringify({ message, field, value, rule, suggestion });
+      return text.replaceAll(country, "<given>");
+    };
+    const hidden = await refused("SE");
+    expect(hidden).toBe(await refused("ZZ"));
+    expect(hidden).toContain("DK");
+    expect(hidden).not.toMatch(/NO|FI|DE\b/u);
+  });
+
   it("reads every value of a pick: one filter with a default for an empty list, as its refusal says", async () => {
     const country = pages.shell.filters.find(({ name }) => name === "country");
     if (country === undefined) throw new Error("no country filter");

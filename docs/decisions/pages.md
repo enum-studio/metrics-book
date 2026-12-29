@@ -1871,6 +1871,46 @@ a title never makes its section count as filled.
 This stops being right if a kind needs its title inside its own drawing, such as
 a heading that is part of a printed sheet.
 
+## A filter a page cannot read is refused
+
+`get_page` answered `{"period": "last month"}` and `{"nonsense": "x"}` with the
+page's own default period and no error, so an agent quoted the wrong month (29
+December 2026). `pageFilters` reads what it knows and takes the default for the
+rest, which is right for a screen and wrong for a caller who sees only the
+answer. What each way in does:
+
+| Way in | A filter the page lacks, or a period or comparison without that name | A dimension's value no row has |
+|---|---|---|
+| `get_page`, the Markdown export | refused | refused |
+| PDF, PowerPoint, picture | refused | drawn: the file names the filter over its empty blocks |
+| the page read and its plan, REST and `mb pages plan` | refused | answered without rows |
+| the web app's own address | left out, so the page opens on its default | drawn, with the empty blocks' own words |
+
+- **An old address still opens.** A saved link, a view or a block in Your space
+  can hold a period or filter the project has since dropped. The web app leaves
+  it out before it reads (`readFilters`, `pageOwnFilters`), and its bar shows
+  the period the numbers are for. A person sees that; an agent cannot.
+- **The api refuses what the web app leaves out,** also on the page read, since
+  a screen of the project's own calls it too.
+- **A period is a name and takes no dates.** A range that is one of the periods
+  gets that name back, such as `2026-11-01 to 2026-11-30` in December. The page
+  has no other days to draw, and `query` reads any.
+- **A value is looked up as the reader, only where text is the whole answer.**
+  It costs one query for each filter with a value. The page read skips it: every
+  screen would pay, and a person sees which filter emptied the page. A value a
+  row rule hides is refused in the words of one that does not exist. A masked
+  field is not looked up.
+- **Text is refused in another currency.** The filter converts nothing, so
+  `currency: USD` put the wrong name on every amount.
+- **A trend's step and a table's split stay as they were:** refused by exports,
+  the plan and `get_page`, and drawn as the author's by the page read, because
+  a chosen step stops fitting when the period changes under it.
+- **`search` over MCP refuses a label the project does not have.** The REST
+  search answers an empty list, so a saved catalog address opens. The other
+  tools already refused what they could not read.
+
+Stops being right when a page can read any range of dates.
+
 ## A filter may take one value, and several are refused
 
 `pick: one` on a dimension filter in `shell.yml` (23 December 2026). It sits on

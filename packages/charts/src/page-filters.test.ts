@@ -9,6 +9,7 @@ import {
   plannedMetrics,
   pageFilters,
   pointDays,
+  readsFilter,
   segmentKey,
   trendComparisonName,
   trendGrainKeys,
@@ -1003,4 +1004,39 @@ describe("numbers set against a plan", () => {
       end: "2026-12-31",
     });
   });
+});
+
+it("reads a period, a comparison and a currency sent as a list of one, and says which names it reads", () => {
+  const filters: ShellFilter[] = [
+    { name: "period", kind: "period" },
+    { name: "compare", kind: "compare" },
+    { name: "currency", kind: "currency" },
+    { name: "country", kind: "dimension", dimension: "customers.country" },
+  ];
+  const [period, compare, currency, country] = filters as [
+    ShellFilter,
+    ShellFilter,
+    ShellFilter,
+    ShellFilter,
+  ];
+  expect(
+    pageFilters(
+      filters,
+      { period: ["last_month"], compare: ["prior_year"], currency: ["DKK"] },
+      { today: "2026-12-29", weekStarts: "monday" },
+    ),
+  ).toMatchObject({
+    period: "last_month",
+    compare: "prior_year",
+    currency: "DKK",
+  });
+  for (const value of ["last_month", ["last_month"], "", []])
+    expect(readsFilter(period, value)).toBe(true);
+  for (const value of ["last month", ["last_month", "today"], "prior_year"])
+    expect(readsFilter(period, value)).toBe(false);
+  expect(readsFilter(compare, "none")).toBe(true);
+  expect(readsFilter(compare, "last_year")).toBe(false);
+  // Only the data knows a dimension's values, and any text labels a page.
+  expect(readsFilter(country, "Atlantis")).toBe(true);
+  expect(readsFilter(currency, "anything")).toBe(true);
 });
