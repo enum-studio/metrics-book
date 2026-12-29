@@ -275,7 +275,7 @@ It builds a new stack beside the live one on the next free loopback port from 18
 It then runs the first chain to its end with `mb dev run chain --wait` (40 minutes in all, retries included) and requires it to pass, and runs the visitor checks below on the new stack's port.
 Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host and, for a stack with the app, the app's host, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
 It then asks the edge for `/health` and requires the new version. If the edge does not serve it, the old Caddyfile goes back.
-The old stack keeps running. Check the new one through the public address, then remove the old one:
+The old stack keeps running as the way back. Check the new one through the public address and use it ([Use it as a visitor](#use-it-as-a-visitor)). Remove the old one when a maintainer asks for it:
 
 ```bash
 stack/dev/demo.sh check
@@ -300,7 +300,17 @@ Settings, all optional: `DEMO_APP_ORIGIN` ([The Orders app](#the-orders-app)), `
 - `GET /api/v1/admin/people`, `GET /api/v1/ops/metrics` and `POST /api/v1/admin/access/changes` are refused, and so is a bad bearer token.
 - `POST /api/auth/oauth2/register` answers 404, and the dev sign-in is refused.
 
-A visit in a clean browser at 1920 and 375 pixels wide, through the public address, finishes the check.
+### Use it as a visitor
+
+The checks above only ask for pages. A page that opens can still break when a visitor presses something: in 0.9.0 every check passed, while Table and sorting in Mira's answers ended on an error page.
+So after each move, open the public address in a clean browser, at 1920 and at 375 pixels wide, and use it:
+
+- In `/search`, press each of Mira's prepared questions. In an answer with a chart, press Table. In an answer with a table, sort by a column. The address stays `/search`, and the rows change.
+- On the report page with the map (`/pages/management/areas`), pick a city. The list shows fewer places.
+- Open two report pages, and sort a table or press Table on them.
+- Open the Orders app (`/apps/app_starter/orders`). It lists its orders.
+
+No page shows "Something went wrong" or is wider than the screen. The demo limits how much one visitor may ask for, so run at most two pages at a time; a 429 comes from the visit, not from the release.
 
 ### Roll back
 
