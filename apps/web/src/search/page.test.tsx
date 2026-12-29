@@ -417,6 +417,9 @@ it("opens an explicitly empty public search and fetches results after a query", 
     }
     if (url.pathname === "/api/v1/shell")
       return Promise.resolve(Response.json({ filters: [], groups: [] }));
+    // Only an open demo has these, so any other public project answers 404.
+    if (url.pathname === "/api/v1/ask-in-search/prepared")
+      return Promise.resolve(Response.json(null, { status: 404 }));
     return Promise.resolve(Response.json(null));
   });
   try {
