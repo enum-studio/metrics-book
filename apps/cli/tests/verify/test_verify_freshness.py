@@ -149,7 +149,9 @@ def test_short_day_windows_are_named_as_not_compared(api: Api, tmp_path: Path) -
     api.add("other", ("2026-01-01", "100"))
     api.metrics["short"] = Metric([("2026-10-01", "111", True)], ["7d", "28d"])
     before = before_deploy(api)
-    api.metrics["short"] = Metric([("2026-10-01", "999", True)], ["7d", "28d"])
+    # Longer than any part of the timestamps the output holds.
+    moved = "987654321"
+    api.metrics["short"] = Metric([("2026-10-01", moved, True)], ["7d", "28d"])
     result = check_file(before, tmp_path)
     doc = json.loads(result.stdout)
     assert result.exit_code == 0
@@ -157,7 +159,7 @@ def test_short_day_windows_are_named_as_not_compared(api: Api, tmp_path: Path) -
         "short" in doc["not_compared"]
         and "closed month" in doc["not_compared"]["short"]
     )
-    assert "999" not in result.stdout
+    assert moved not in result.stdout
     (tmp_path / "baseline.json").unlink()
     text = check_file(before, tmp_path, json_output=False)
     assert "short" in text.output and "closed month" in text.output
