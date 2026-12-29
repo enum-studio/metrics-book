@@ -238,9 +238,9 @@ Queries are a date window on the fact alone, median of five.
 | After rewrite and merge | | 12.8 / 23.0 / 63.0 ms, 2 files | 8.8 / 18.8 / 53.4 ms, 25 files |
 
 - The daily refresh is where DuckLake pays: 3 days of a 730-day fact cost
-  0.09 s instead of rewriting all of it. At a large project's size, a daily
-  stock snapshot of 29.7 billion rows, a full rewrite each run is impossible
-  and a 3-day refresh is about 72 million rows.
+  0.09 s instead of rewriting all of it. For a large project, say a daily
+  stock snapshot of 1,000 days by 20 million rows (20 billion), a full rewrite
+  each run is impossible and a 3-day refresh is 60 million rows.
 - Without partitions, each refresh leaves a delete file over the big file and
   a new small file, and a quarter's query took 2.7 times the Parquet's after
   30 runs. Partitioned by month, the deletes fall inside one partition, and
