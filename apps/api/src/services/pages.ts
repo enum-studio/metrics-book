@@ -121,9 +121,9 @@ type AppEntry = ReturnType<typeof shellAppEntry>[number];
 const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
 const BOOK_TITLE = "Metrics Book";
 
-/** One section of the Guides tree as a reader sees it. */
 export { pageDatasets };
 
+/** One section of the Guides tree as a reader sees it. */
 export type GuideSection = {
   key: "start" | "book" | "read" | "plan" | "follow";
   title: string;
