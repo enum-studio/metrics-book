@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo } from "react";
+import { KeepsItsOwn } from "../../pages/block-address";
 import { BLOCKS } from "../../pages/blocks";
 import { PinnedBlock } from "../../pages/content";
 import { type Page, shellQuery } from "../../pages/data";
@@ -273,15 +274,17 @@ function Made({ answer, onClose }: Props) {
       <Part banner={answer.banner} />
       <div className="mt-3">
         {page !== undefined && values !== undefined && (
-          <PageReadContext.Provider value={read}>
-            <PinnedBlock
-              page={page}
-              place={MADE_PLACE}
-              filters={values}
-              theme={theme}
-              blocks={BLOCKS}
-            />
-          </PageReadContext.Provider>
+          <KeepsItsOwn>
+            <PageReadContext.Provider value={read}>
+              <PinnedBlock
+                page={page}
+                place={MADE_PLACE}
+                filters={values}
+                theme={theme}
+                blocks={BLOCKS}
+              />
+            </PageReadContext.Provider>
+          </KeepsItsOwn>
         )}
       </div>
       {answer.page_block !== undefined && (

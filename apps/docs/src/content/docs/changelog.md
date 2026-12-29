@@ -7,6 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **The controls inside an answer in search work.** Pressing Table on a chart, or sorting a table, left the search page and ended on an error. The answer now changes where it stands, and so does a block you added to Your space. A shared link to a page still carries the view and the sorting.
+
 ## 0.9.0 (2026-12-29)
 
 Project format 7. To upgrade: `mb upgrade 0.9.0`. This is a breaking change.

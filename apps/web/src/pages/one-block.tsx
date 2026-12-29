@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ErrorState, Loading } from "../shell/states";
 import { useShownTheme } from "../shell/theme";
+import { KeepsItsOwn } from "./block-address";
 import { BLOCKS } from "./blocks";
 import { PinnedBlock } from "./content";
 import { pageQuery } from "./data";
@@ -90,16 +91,19 @@ export function OneBlock({
   if (page.data === undefined || values === undefined)
     return <Loading what={name} />;
   return (
-    <PageReadContext.Provider value={read}>
-      <PinnedBlock
-        page={page.data}
-        place={place}
-        filters={values}
-        theme={theme}
-        blocks={BLOCKS}
-        choices={choices}
-        {...(namedAbove !== undefined && { namedAbove })}
-      />
-    </PageReadContext.Provider>
+    // By block, so what was set on one never shows on the next in its place.
+    <KeepsItsOwn key={`${page.data.path} ${place}`}>
+      <PageReadContext.Provider value={read}>
+        <PinnedBlock
+          page={page.data}
+          place={place}
+          filters={values}
+          theme={theme}
+          blocks={BLOCKS}
+          choices={choices}
+          {...(namedAbove !== undefined && { namedAbove })}
+        />
+      </PageReadContext.Provider>
+    </KeepsItsOwn>
   );
 }
