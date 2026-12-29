@@ -915,6 +915,7 @@ each test, and one ran steps that its proof does not reach.
 
 No longer measured in `policy_tag_lineage_security_test.py`, but for the test of a
 column that a page reads: a load, a catalog sync and a prune between two runs that
-judge tags. No query of the check reads what they write.
+judge tags. What says which columns are locked reads nothing that they write. What holds
+a run back for the pages it would stop reads the catalog, so its test keeps whole chains.
 `incremental_chain_security_test.py` runs whole chains in a row and asks the api what
 two people see after each.
