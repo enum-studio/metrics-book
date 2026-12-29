@@ -1,0 +1,178 @@
+---
+title: "pip can't find the version you just published"
+description: "The package list is cached for 10 minutes, and since pip 26.2 your own machine keeps it too. Run pip or uv with --refresh-package, and retry the install in deploys."
+headline: "Published, and pip still says there's no such version"
+topic: Tests and tools
+published: 2026-12-30
+cover: { text: "max-age=600", note: "How long your pip may keep yesterday's list" }
+related: [blog/retry-timeout-duplicate-orders, blog/docker-build-cache-fills-disk, blog/playwright-err-network-changed]
+---
+
+You publish 1.0.1, install it, and get `No matching distribution found`. Usually your release is fine, and you're reading a cached copy of the package's version list. Ask for a fresh one:
+
+```bash
+python -m pip install --refresh-package mypackage "mypackage==1.0.1"
+uv pip install --refresh-package mypackage "mypackage==1.0.1"
+```
+
+The flag exists in pip from 26.2. If that still fails, read the error. If it names a dependency you released at the same time, add `--refresh-package` for that one too. Waiting won't fix a wrong Python version or a setting that skips new uploads. If it's neither, PyPI may still be serving an old list, so wait a few minutes.
+
+You're most likely to meet this on a laptop that installed the previous version a moment ago, or in a CI job that runs right after the publishing job and shares its cache. A fresh runner with no cache only sees PyPI's end.
+
+## Two caches between you and the upload
+
+PyPI's answer to "which versions exist" carries a header. This is what it sent on 29 December 2026:
+
+```text
+$ curl -sSI https://pypi.org/simple/pip/ | grep -i '^cache-control'
+cache-control: max-age=600, public
+```
+
+**Your machine** may reuse that list for those 600 seconds without asking again. uv [does](https://github.com/astral-sh/uv/blob/0.14.0/docs/concepts/indexes.md). pip used to check with the server every time, and [changed that in 26.2](https://github.com/pypa/pip/blob/26.3.1/NEWS.rst), released in July 2026. Its release notes put it plainly: newly published packages "will no longer be immediately visible to pip" if the index uses caching.
+
+**PyPI's delivery network** keeps its own copy. On upload PyPI marks it as stale rather than deleting it, and [allows it to be served for up to 5 more minutes](https://github.com/pypi/warehouse/blob/7dc151045aed016c70239bed93aee5b565e17406/warehouse/api/simple.py#L86-L94) while a new one is fetched. A flag on your side can't reach that one. We ran into this in our open-source data stack, Metrics Book: a deploy straight after a release can stop because the new version [isn't in the list yet](https://github.com/enum-studio/metrics-book/blob/27f1921d/docs/operations/public-demo.md).
+
+## See it on your own machine
+
+This script runs a tiny package index on 127.0.0.1 that sends PyPI's header. It installs version 1.0.0, "publishes" 1.0.1 and asks for it at once. It needs `openssl`, and `pip install pip==26.3.1 uv==0.14.0` in a fresh virtual environment. Nothing leaves your machine once those are installed.
+
+```python
+import hashlib, io, json, os, ssl, subprocess, sys, tempfile, threading, zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+def wheel(version):
+    buf, info = io.BytesIO(), f"hello_demo-{version}.dist-info"
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: hello-demo\nVersion: {version}\n")
+        z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        z.writestr(f"{info}/RECORD", "")
+    return buf.getvalue()
+
+files = {f"hello_demo-{v}-py3-none-any.whl": wheel(v) for v in ("1.0.0", "1.0.1")}
+published, log = [], []
+
+class Index(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/simple/hello-demo/":
+            log.append(1)
+            listed = [{"filename": n, "url": f"/files/{n}",
+                       "hashes": {"sha256": hashlib.sha256(files[n]).hexdigest()}} for n in published]
+            body = json.dumps({"meta": {"api-version": "1.0"}, "name": "hello-demo", "files": listed}).encode()
+            kind = "application/vnd.pypi.simple.v1+json"
+        else:
+            body, kind = files[self.path.split("/")[-1]], "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "max-age=600, public")  # what PyPI sends
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command == "GET":
+            self.wfile.write(body)
+
+    do_HEAD = do_GET
+
+    def log_message(self, *args):
+        pass
+
+# pip caches nothing over plain http, so make a certificate authority for a day.
+tls = tempfile.mkdtemp()
+
+def openssl(*args):
+    subprocess.run(["openssl", *args], cwd=tls, check=True, capture_output=True)
+
+with open(f"{tls}/leaf.ext", "w") as f:
+    f.write("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
+openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test CA",
+        "-keyout", "ca.key", "-out", "ca.pem", "-addext", "keyUsage=critical,keyCertSign",
+        "-addext", "basicConstraints=critical,CA:TRUE")
+openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=127.0.0.1",
+        "-keyout", "leaf.key", "-out", "leaf.csr")
+openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
+        "-CAcreateserial", "-days", "1", "-extfile", "leaf.ext", "-out", "leaf.pem")
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Index)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(f"{tls}/leaf.pem", f"{tls}/leaf.key")
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.handle_error = lambda *args: None  # pip hangs up, that's fine
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f"https://127.0.0.1:{server.server_port}/simple/"
+env = {**os.environ, "PIP_CONFIG_FILE": os.devnull, "UV_NO_CONFIG": "1",
+       "SSL_CERT_FILE": f"{tls}/ca.pem"}
+
+def trial(tool, *extra):
+    work = tempfile.mkdtemp()
+
+    def install(version, flags):
+        head = ([tool, "pip", "install", "--python", sys.executable, "--default-index", url]
+                if tool == "uv" else
+                [tool, "install", "--index-url", url, "--cert", f"{tls}/ca.pem"])
+        r = subprocess.run([sys.executable, "-m", *head, "--cache-dir", f"{work}/cache",
+                            "--target", f"{work}/{version}", *flags, f"hello-demo=={version}"],
+                           env=env, capture_output=True)
+        return "installed" if r.returncode == 0 else "not found"
+
+    published[:] = ["hello_demo-1.0.0-py3-none-any.whl"]
+    first = install("1.0.0", [])  # somebody looked before the release
+    assert first == "installed", "1.0.0 failed, so this run proves nothing"
+    published.append("hello_demo-1.0.1-py3-none-any.whl")  # now you publish
+    seen = len(log)
+    result = install("1.0.1", extra)
+    asked = "yes" if len(log) > seen else "no"
+    print(f"{' '.join([tool, *extra]):34} {result:10} asked the index: {asked}")
+
+for tool, off in (("pip", "--no-cache-dir"), ("uv", "--no-cache")):
+    trial(tool)
+    trial(tool, "--refresh-package", "hello-demo")
+    trial(tool, off)
+```
+
+With pip 26.3.1 and uv 0.14.0:
+
+```text
+pip                                not found  asked the index: no
+pip --refresh-package hello-demo   installed  asked the index: yes
+pip --no-cache-dir                 installed  asked the index: yes
+uv                                 not found  asked the index: no
+uv --refresh-package hello-demo    installed  asked the index: yes
+uv --no-cache                      installed  asked the index: yes
+```
+
+`asked the index: no` is the whole bug: the installer never looked. pip 26.2.2 and uv 0.12.8 printed the same six lines. pip 26.1.2 installed 1.0.1 on the first try.
+
+It's quieter when you don't name a version. In the same setup, a plain `install hello-demo` with either tool took 1.0.0 and reported success.
+
+## In a deploy script, retry the install
+
+Don't wait by polling something else. PyPI's JSON API is a different page with its own cache (`max-age=900`), so it can disagree with the list your installer reads. Retry the real command:
+
+```bash
+#!/bin/bash
+# wait.sh <package> <version>: install it, waiting out the caches.
+package=$1 version=$2
+for try in $(seq 30); do
+  python -m pip install --refresh-package "$package" "$package==$version" && exit 0
+  sleep 20
+done
+echo "$package==$version still not installable after 30 tries" >&2
+exit 1
+```
+
+The last two lines matter: without them a deploy goes on with whatever was installed before. No single try has a time limit here, so set one on the CI job. With pip older than 26.2, take out `--refresh-package`, or every try fails on an unknown option.
+
+`--no-cache-dir` for pip and `--no-cache` for uv also work, but then nothing is reused, so every other package is downloaded again.
+
+## npm does the same for 5 minutes
+
+The npm registry sent `cache-control: public, max-age=300`. We ran the same experiment against a small registry of our own, with npm 11.19.0 and 12.2.3, each install in a new project with a shared cache:
+
+| After publishing 1.0.1, within 5 minutes | Result |
+|---|---|
+| `npm install hello-demo@1.0.1` | `ETARGET`, without asking the registry |
+| `npm install hello-demo@latest` | `ETARGET`, although it did ask |
+| `npm install hello-demo@^1.0.0` | installs **1.0.0** and succeeds |
+| any of the three with `--prefer-online` | installs 1.0.1 |
+
+The third row is the one to watch. A deploy that installs a range right after a release can ship the old version and stay green. Pin the exact version, and pass [`--prefer-online`](https://docs.npmjs.com/cli/v11/using-npm/config#prefer-online) in a loop like the one above, around `npm install --prefer-online "$package@$version"`.
+
+We didn't test how quickly npm's own delivery network shows a new version, so keep the loop even with that flag.

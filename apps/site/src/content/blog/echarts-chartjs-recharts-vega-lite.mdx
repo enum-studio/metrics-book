@@ -1,0 +1,200 @@
+---
+title: "ECharts, Chart.js, Recharts, Vega-Lite, Plot or D3 for a dashboard?"
+description: "The same chart built in all six: lines of code, bundle size, drawing on a server without a browser and 100,000 points. ECharts and Chart.js suit most dashboards."
+headline: "One dashboard chart in six libraries, measured"
+topic: Choosing tools
+published: 2026-12-30
+cover: { text: "April is gone", note: "A missing row, in all six charts" }
+related: [blog/last-year-line-wrong-month, blog/shorten-large-numbers-in-a-table, blog/dashboard-to-pdf-playwright]
+---
+
+import Bars from "../../components/article/drawings/Bars.astro";
+
+For a dashboard that also has to draw pictures on a server, take ECharts. For the smallest bundle with ready-made charts, take Chart.js. Recharts suits a React app that only draws charts in the browser, Vega-Lite a chart described as data, Plot quick analysis, and D3 a chart no library has.
+
+We built one chart in all six: this year's line with April missing, last year dotted, and a label at the end of this year's line. We use ECharts in our open-source data stack, Metrics Book. Whichever you take, fill in missing months yourself. With month names as labels, all six silently left April off the axis when its row was missing.
+
+| Tool | Best for | Watch out for | Price | Licence |
+|---|---|---|---|---|
+| [ECharts](https://github.com/apache/echarts/blob/6.1.0/LICENSE) 6.1.0 | Many chart types, server pictures | Importing all of it | Free | Apache 2.0 |
+| [Chart.js](https://github.com/chartjs/Chart.js/blob/v4.6.4/LICENSE.md) 4.6.4 | Small, common charts | Canvas only; labels need a plugin | Free | MIT |
+| [Recharts](https://github.com/recharts/recharts/blob/v3.11.3/LICENSE) 3.11.3 | React apps | Empty output on the server | Free | MIT |
+| [Vega-Lite](https://github.com/vega/vega-lite/blob/v6.5.0/LICENSE) 6.5.0 | Charts written as JSON | Largest bundle | Free | BSD 3-Clause |
+| [Observable Plot](https://github.com/observablehq/plot/blob/v0.6.19/LICENSE) 0.6.19 | Exploring data | No built-in zoom | Free | ISC |
+| [D3](https://github.com/d3/d3/blob/v7.9.2/LICENSE) 7.9.2 | Custom drawings | You build everything | Free | ISC |
+
+These were the newest versions on 29 December 2026.
+
+## A missing month disappears in all six
+
+Check this first, whichever you pick. A database query with no sales in April usually returns no April row, not a row with an empty value. We dropped the row and drew all six again. Every chart went from March straight to May, with one unbroken line and no April on the axis. Nothing warned us. With real dates on a time axis it's harder to spot: the three we tried (ECharts, Vega-Lite and Plot) kept April on the axis and drew a straight line across it.
+
+So build the list of months yourself and fill it from the result:
+
+```js
+const rows = months.map(
+  (month) => result.find((r) => r.month === month) ?? { month, sales: null },
+);
+```
+
+With a `null` in place, ECharts, Chart.js, Recharts, Vega-Lite and Plot left a gap with their default settings. D3 didn't. Its line generator [treats every point as defined](https://github.com/d3/d3-shape/blob/v3.2.1/src/line.js) unless you say otherwise, and in JavaScript `null` becomes 0 in arithmetic. Here's the same five values with and without `.defined()`:
+
+```js
+// gap.mjs
+import { line } from "d3-shape";
+
+const sales = [90, 97, 108, null, 117];
+const path = line()
+  .x((value, i) => i * 10)
+  .y((value) => value);
+
+console.log(path(sales));
+console.log(path.defined((value) => value != null)(sales));
+```
+
+```sh
+npm install d3-shape@3.2.1 && node gap.mjs
+```
+
+```text
+M0,90L10,97L20,108L30,0L40,117
+M0,90L10,97L20,108M40,117Z
+```
+
+The first path dives to 0 at the fourth point. The second lifts the pen. Its last value now stands alone, `M40,117Z`. A single point between two gaps draws nothing you can see, so turn on point markers.
+
+## Lines of code and bundle size
+
+Each program is one file that draws the chart, formatted with Prettier. We counted non-blank lines, imports included, and bundled it with esbuild 0.28.2, minified, then gzipped. The package has `"type": "module"`. With `"commonjs"`, esbuild keeps code you don't use, and D3 goes from 21 KB to 47.
+
+| Tool | Lines | Gzipped | The end label is |
+|---|---|---|---|
+| ECharts | 30 | 166 KB | a setting, `endLabel` |
+| Chart.js | 47 | 53 KB | a plugin you write |
+| Recharts | 28 | 182 KB | a label function |
+| Vega-Lite | 35 | 290 KB | a third layer with a transform |
+| Plot | 27 | 95 KB | `Plot.selectLast` |
+| D3 | 45 | 21 KB | text you place |
+
+<Bars
+  caption="The same chart, bundled and gzipped, 29 December 2026. Recharts includes React and React DOM."
+  unit="KB"
+  bars={[
+    { name: "D3", value: 21 },
+    { name: "Chart.js", value: 53 },
+    { name: "Plot", value: 95 },
+    { name: "ECharts, imported by part", value: 166 },
+    { name: "Recharts with React", value: 182 },
+    { name: "Vega-Lite with Vega", value: 290 },
+    { name: "ECharts, all of it", value: 380, loud: true },
+  ]}
+/>
+
+If your app already ships React, Recharts adds 114 KB. ECharts is the one where the import line matters most: `import * as echarts from "echarts"` more than doubles it. Import `echarts/core` and register the parts you draw, as [we do in one file](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/charts/echarts.ts).
+
+## What each one is like
+
+### ECharts
+
+A charting engine you configure with one large option object. What sets it apart is that the same option draws in the browser and on a server. It's for dashboards with many chart types. It isn't for someone who wants to restyle every mark in CSS or JSX, or for a page where 166 KB is too much.
+
+### Chart.js
+
+A canvas library with a short list of common charts. It's small and quick to learn. It's for internal tools and simple dashboards. It isn't for you if you need SVG, or if labels on lines matter a lot: our label was a plugin that finds the last point and writes on the canvas.
+
+### Recharts
+
+React components: `<LineChart>` with `<Line>` inside. What sets it apart is that a chart reads like the rest of a React app, and it took few lines. On a server-rendered page the chart is missing from the server's HTML, for now.
+
+### Vega-Lite
+
+You describe the chart as JSON, and it compiles to Vega, which draws it. That makes a chart easy to store, check and have a program write. It isn't for a tight bundle budget, and the end label took five transform steps.
+
+### Observable Plot
+
+A short, consistent way to make charts from rows, by the people behind D3. It's for analysis and reports, and needed the fewest lines here. It has tooltips, but it isn't for a dashboard where people expect to zoom: its docs say that's [planned for a later release](https://github.com/observablehq/plot/blob/v0.6.19/docs/features/interactions.md).
+
+### D3
+
+Not a chart library so much as the parts to build one: scales, axes and path generators. It's for a chart nobody ships. It isn't for a team that needs twelve ordinary charts by Friday.
+
+## Drawing on a server without a browser
+
+This matters for email, PDFs, chat messages and AI agents that ask for a picture.
+
+| Tool | What it took in Node 24 |
+|---|---|
+| ECharts | [`ssr: true`](https://echarts.apache.org/handbook/en/how-to/cross-platform/server), then `renderToSVGString()` |
+| Chart.js | A canvas package, as [its docs say](https://www.chartjs.org/docs/latest/getting-started/using-from-node-js.html); we got a PNG from `@napi-rs/canvas` |
+| Recharts | `renderToStaticMarkup` gave an empty `div` |
+| Vega-Lite | A view with `renderer: "none"`, then [`toSVG()`](https://vega.github.io/vega/docs/api/view/) |
+| Plot | Its `document` option, with jsdom |
+| D3 | jsdom, since our code selects elements |
+
+Recharts surprised us. With a fixed width and height, 2.15.4 wrote an SVG and 3.11.3 wrote only the wrapper. There's [an open issue](https://github.com/recharts/recharts/issues/5997), where a maintainer says server rendering has never been explicitly supported. Mounting the chart in jsdom with `createRoot`, and giving it a moment to draw, did give us the SVG.
+
+ECharts has a trap of its own: call `chart.dispose()`. Without it, our script wrote the picture and was still running a minute later, held open by a timer. This one does it right:
+
+```js
+// chart.mjs
+import * as echarts from "echarts";
+import { writeFileSync } from "node:fs";
+
+const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const lastYear = [80, 84, 95, 92, 101, 108, 99, 104, 118, 121, 140, 165];
+const thisYear = [90, 97, 108, null, 117, 126, 119, 128, 139]; // April is missing
+
+const chart = echarts.init(null, null, {
+  renderer: "svg",
+  ssr: true,
+  width: 600,
+  height: 300,
+});
+chart.setOption({
+  animation: false,
+  grid: { left: 40, right: 90, top: 20, bottom: 30 },
+  xAxis: { type: "category", data: months },
+  yAxis: { type: "value" },
+  series: [
+    {
+      type: "line",
+      data: thisYear,
+      endLabel: { show: true, formatter: "This year {c}" },
+    },
+    {
+      type: "line",
+      data: lastYear,
+      lineStyle: { type: "dotted" },
+      showSymbol: false,
+    },
+  ],
+});
+writeFileSync("chart.svg", chart.renderToSVGString());
+chart.dispose();
+```
+
+`npm install echarts@6.1.0 && node chart.mjs` writes `chart.svg`. Our own server [does the same](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/metric-values.ts) and turns the SVG into a PNG when asked.
+
+## 100,000 points
+
+We drew one line of 100,000 points, with no point markers or animation, in headless Chrome 159 on an Apple M5 Pro. These are the middle of three runs on a machine doing other work, so compare them roughly.
+
+| Tool | Time to draw |
+|---|---|
+| D3 (path only, no axes) | 23 ms |
+| Chart.js (canvas) | 29 ms |
+| Plot (SVG) | 42 ms |
+| ECharts, canvas and SVG | 53 and 72 ms |
+| Vega-Lite, canvas and SVG | 112 and 118 ms |
+| Recharts (SVG) | 149 ms |
+
+None of them struggled with one line. A phone is much slower, and markers are another matter: in SVG each one is an element. A screen 600 pixels wide can't show 100,000 values anyway, so group them in the query.
+
+## Which to choose
+
+- Choose ECharts if you want many chart types and the same picture in the browser and from a server.
+- Choose Chart.js if a few plain charts in a small bundle are enough.
+- Choose Recharts if your app is React and charts are only drawn in the browser.
+- Choose Vega-Lite if charts should be data that people or programs write and check.
+- Choose Plot if you're exploring data or writing a report.
+- Choose D3 if the chart you need doesn't exist.

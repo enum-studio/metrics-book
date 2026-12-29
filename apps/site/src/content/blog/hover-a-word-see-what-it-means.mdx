@@ -1,0 +1,66 @@
+---
+title: "Show a metric's definition when people hover its name"
+description: "Point at a name in a report and read what it means in one sentence. How it works in Metrics Book, and how to write a first sentence that can stand alone."
+headline: "Put the definition on the number, not in a data dictionary"
+topic: Metrics
+published: 2026-12-30
+cover: { text: "What customers paid for items", note: "Net sales, in the one line you see on hover" }
+related: [glossary/net-sales, blog/two-right-numbers-one-wrong-query, blog/shorten-large-numbers-in-a-table]
+---
+
+The question "does this include VAT?" comes up while somebody looks at the number. The answer sits in another tool, on a page they'd have to search for. So put it on the number: point at the name, read one sentence, carry on.
+
+In Metrics Book, our open-source BI platform, every metric's name on a report does this. Open the [Management overview](https://demo.metricsbook.io/pages/management/overview?period=last_month) in the demo and rest the pointer on "Net sales" above the first figure. On a phone, tap it: that opens the metric's page, which starts with the same sentence.
+
+> **Total net sales excl VAT**
+> What customers paid for items, after sale prices, discounts and refunds.
+
+Since version 0.8.0 the links inside a definition do the same. On the page for net sales, the formula reads "Net sales before refunds less Refunds". Point at "Refunds" and it says: "Money paid back for bought items after they were ordered." You can look up a word inside the explanation of another word.
+
+A click goes further, to the metric's page. This video shows an agent and a report giving the same number, and the definition behind both:
+
+<Film film="check-a-number" title="Check a number: from the report to its definition" />
+
+## Nobody writes the sentence twice
+
+The text on hover is the first sentence of the metric's own description. That description stands in the file that defines the calculation, so the two are reviewed together. The same sentence appears in the catalog and in search, and an AI agent reads it before it asks for figures.
+
+That's the part to copy, whatever tool you use. If a tooltip is typed into the report, there's one for each report, and after a year they differ.
+
+## A first sentence that can stand alone
+
+One line has to do the work, so it matters what goes first. This was our description of net sales until version 0.7.0, shortened:
+
+```text
+Definition:  What customers paid for items after sale prices, discounts and refunds.
+When to use: To see sales. (then four other metrics to use instead)
+Formula:     ... Gift cards, cancelled and test orders left out. Shipping and VAT excluded.
+Not for:     ... It excludes shipping and VAT ...
+Caveats:     ... Gift cards, cancelled and test orders, shipping and VAT are left out.
+```
+
+The first sentence was fine. After it, the text said three times that VAT is left out, in three places somebody has to keep the same. Now each fact has one place:
+
+```text
+Definition:  What customers paid for items, after sale prices, discounts and refunds.
+Question:    How much did we sell, once refunds are taken off?
+Formula:     Net sales before refunds less Refunds, on the day the order was placed.
+Left out:    shipping, VAT, gift cards, cancelled orders, test orders
+Watch out:   Recent weeks read high. A refund counts on the day of the order,
+             so it can still arrive.
+```
+
+Four things help with the first sentence:
+
+- **Say what is counted, in the reader's words.** "What customers paid for items", not "sum of net line amount".
+- **Don't open with the name.** "Net sales is the net sales amount" uses up the line.
+- **Leave warnings for later.** They need more than one line, and a reader who only wants the meaning shouldn't have to pass them.
+- **Test it on somebody outside the data team.** Show them the sentence without the name and ask which number it is.
+
+## When one sentence isn't enough
+
+Some names need the whole page. "Return rate" can mean the share of items or the share of money, and no single line settles which one a meeting should use. There the hover says which of the two this is, and the page has a list called "Looking for another number?" with the other one and its value.
+
+Two limits you'd notice. The names in a chart's legend don't react, because the chart is drawn as one picture. And nothing on the page tells you that a name can be pointed at until the pointer is on it. We chose not to put a dotted underline under the names, since a report with one under every heading is hard to read. The price is that people have to find it once.
+
+To use it in a project of your own, start the metric's description with its `Definition`, `Question` and `Formula` lines. `mb check` asks for all three, and the first sentence of the definition is what shows on hover. [How to describe a metric](/docs/concepts/metrics/) has the full template.

@@ -17,6 +17,7 @@ DIST = SITE / "dist"
 PAGES = {
     "check-a-number": [
         "ask/",
+        "blog/hover-a-word-see-what-it-means/",
         "glossary/net-sales/",
         "glossary/semantic-layer/",
     ],

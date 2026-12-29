@@ -1,0 +1,169 @@
+---
+title: "How to split a yearly target into months and days so it adds up"
+description: "Weight each day by the matching day last year, move Easter and Black Friday with the calendar, and hand out the last cents by largest remainder. With a script."
+headline: "Split a yearly target so the days add up to the year"
+topic: Metrics
+featured: true
+published: 2026-12-30
+cover: { text: "Easter moved. Did your plan?", note: "365 days that add up to the year" }
+related: [blog/month-to-date-behind-plan, blog/last-year-line-wrong-month, glossary/month-to-date]
+---
+
+Split the year into days, not months. Give each day of next year a weight, which is the sales of the matching day last year. Share the target by those weights in whole cents, and hand the leftover cents to the days that lost the most in rounding. A month's target is then the sum of its days, so months and days can't disagree.
+
+The hard part is the word "matching". Easter moves, weekdays shift, and a plan that copies the same date from last year puts the money in the wrong month.
+
+## Equal days and copied dates both miss
+
+Take a target of 12,000,000 for 2027 and a made-up shop. It sells more at weekends, doubles before Easter, sells four times as much around Black Friday and is closed on 25 December.
+
+| Month | Equal amount per day | Same date as 2026 | Moved events |
+|---|---|---|---|
+| January | 1,019,178 | 941,667 | 937,370 |
+| February | 920,548 | 838,889 | 837,532 |
+| March | 1,019,178 | 1,075,000 | 1,198,059 |
+| April | 986,301 | 1,022,222 | 898,544 |
+| May | 1,019,178 | 944,444 | 934,597 |
+| June | 986,301 | 888,889 | 888,838 |
+| July | 1,019,178 | 926,389 | 940,143 |
+| August | 1,019,178 | 936,111 | 917,957 |
+| September | 986,301 | 890,278 | 891,611 |
+| October | 1,019,178 | 941,667 | 942,917 |
+| November | 986,301 | 1,369,444 | 1,374,162 |
+| December | 1,019,178 | 1,225,000 | 1,238,271 |
+
+Equal days give November 986,301 where this shop would expect about 1.4 million. Every November report would look like a triumph and most other months like a problem.
+
+Copying dates is closer and still wrong in spring. Easter Sunday was 5 April in 2026 and is 28 March in 2027. Copying dates leaves April with 1,022,222. Moving Easter gives April 898,544, and March gets 123,059 more than with copied dates.
+
+## Which day last year matches
+
+The script uses three rules, in this order:
+
+- **A day near a moving event** copies the day that was equally near that event last year. Good Friday copies Good Friday.
+- **A fixed date** that behaves like itself (24, 25, 26 and 31 December, 1 January) copies the same date.
+- **Any other day** copies the same weekday 52 weeks earlier. If that day belonged to an event, or falls outside last year, it steps a week at a time until it finds an ordinary one.
+
+The second half of rule three is the part people miss. Moving a holiday takes two moves: put the peak where the holiday is now, and don't copy last year's peak onto an ordinary week.
+
+Black Friday, the day after the fourth Thursday of November, is usually exactly 52 weeks after the last one. Every five or six years it's 53, as in 2024 and 2030. Counting from the event covers both.
+
+## The script
+
+Plain Python, no packages. Replace `made_up_sales` with your own, one figure for every day of last year, with 0 for closed days. Then put the days you'll be closed next year in `CLOSED`: last year's sales can't tell that 26 December 2027 is a Sunday.
+
+```python
+import math
+from datetime import date, timedelta
+from fractions import Fraction
+
+def easter(y):  # the Gregorian rule
+    a, b, c = y % 19, y // 100, y % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    l = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    n = h + l - 7 * ((a + 11 * h + 22 * l) // 451) + 114
+    return date(y, n // 31, n % 31 + 1)
+
+def black_friday(y):  # the day after the fourth Thursday of November
+    first = date(y, 11, 1)
+    return first + timedelta((3 - first.weekday()) % 7 + 22)
+
+# Events that move, with the days before and after that belong to them.
+MOVING = [(easter, 9, 1), (black_friday, 1, 3)]
+FIXED = {(1, 1), (12, 24), (12, 25), (12, 26), (12, 31)}
+CLOSED = set()  # days without a target, such as date(2027, 12, 26)
+
+def is_special(d):
+    return (d.month, d.day) in FIXED or any(
+        -before <= (d - event(d.year)).days <= after
+        for event, before, after in MOVING)
+
+def day_to_copy(d):
+    last = d.year - 1
+    for event, before, after in MOVING:
+        offset = (d - event(d.year)).days
+        if -before <= offset <= after:
+            return event(last) + timedelta(offset)
+    if (d.month, d.day) in FIXED:
+        return d.replace(year=last)
+    # An ordinary day: the same weekday, about 52 weeks back.
+    for weeks in (0, -1, 1, -2, 2, -3, 3):
+        old = d - timedelta(364) + timedelta(weeks=weeks)
+        if old.year == last and not is_special(old):
+            return old
+
+def same_date(d):  # 29 February copies the 28th
+    return d.replace(year=d.year - 1, day=min(d.day, 28) if d.month == 2 else d.day)
+
+def split(total, weights):
+    """Split a whole number (cents) by weights. The parts add up to total."""
+    whole = sum(weights)
+    exact = [Fraction(total * w, whole) for w in weights]
+    parts = [math.floor(x) for x in exact]
+    rest = total - sum(parts)  # cents still to hand out
+    order = sorted(range(len(parts)), key=lambda i: parts[i] - exact[i])
+    for i in order[:rest]:
+        parts[i] += 1
+    return parts
+
+# Made-up sales for 2026, so the script runs. Use your own.
+def made_up_sales(d):
+    sales = [900, 900, 950, 1000, 1200, 1500, 1100][d.weekday()]  # Mon..Sun
+    if -9 <= (d - easter(d.year)).days <= -1:
+        sales *= 2
+    if -1 <= (d - black_friday(d.year)).days <= 3:
+        sales *= 4
+    if d.month == 12 and d.day < 24:
+        sales = sales * 3 // 2
+    return 0 if (d.month, d.day) == (12, 25) else sales
+
+def days(y):
+    return [date(y, 1, 1) + timedelta(i)
+            for i in range((date(y + 1, 1, 1) - date(y, 1, 1)).days)]
+
+sales = {d: made_up_sales(d) for d in days(2026)}
+plan_days = days(2027)
+target = 12_000_000 * 100  # cents
+
+by_days = split(target, [1] * len(plan_days))
+by_date = split(target, [sales[same_date(d)] for d in plan_days])
+weights = [0 if d in CLOSED else sales[day_to_copy(d)] for d in plan_days]
+by_event = split(target, weights)
+
+def month(parts, m):
+    return sum(p for d, p in zip(plan_days, parts) if d.month == m) / 100
+
+print("month  equal days  same date  events moved")
+for m in range(1, 13):
+    print(f"{m:5} {month(by_days, m):11,.0f} {month(by_date, m):10,.0f}"
+          f" {month(by_event, m):13,.0f}")
+print("days add up to", f"{sum(by_event) / 100:,.2f}")
+
+rounded = sum(round(Fraction(target * w, sum(weights))) for w in weights)
+print("rounding each day on its own:", f"{rounded / 100:,.2f}")
+```
+
+It prints the table above without the month names, and then:
+
+```text
+days add up to 12,000,000.00
+rounding each day on its own: 12,000,000.25
+```
+
+## Why rounding needs a rule
+
+Round each day to the nearest cent by itself and this year comes out 0.25 over. A quarter won't hurt anyone, but somebody will add up the days, find that they don't make the year and stop believing the rest.
+
+The script uses the largest remainder method. Round every share down. Count the cents still missing, and give one each to the shares that had the biggest fraction cut off. A day with no weight, such as a closed day, never gets one. In a spreadsheet it's the same steps: a column rounded down, a column with what was cut off, then sort by the second column, largest first, and add one cent per row from the top until the sum is right.
+
+A simpler rule is fine when the split is even. Our sample shop's budget model splits a period [equally by day and gives the last day the remainder](https://github.com/enum-studio/metrics-book/blob/v0.9.1/templates/ecommerce/transform/models/base_packages/planning_base/marts/fct_planning_base__daily_targets.sql). It doesn't weight by last year's shape.
+
+## Before you use last year's shape
+
+- **Clean the year first.** A week out of stock or a one-off campaign will be copied into the plan. Replace such days with a normal week.
+- **Add your own events.** A holiday on the same date every year goes in `FIXED`. Anything that moves, such as Whit Monday, a school holiday or your own sale, goes in `MOVING` with a function that gives its date each year. Payday comes every month and needs a rule of its own.
+- **Plan growth on purpose.** Sharing by weight grows every day by the same percentage. If a new store opens in May, add weight from May.
+- **Don't re-split the past.** If the year's target changes in June, subtract what the days already past were given, and split the rest over the days still to come. Otherwise a closed month gets a new target, and last month's report changes.
+- **No history?** Use weekday weights from the weeks you have, or equal days, and say which on the report.
+
+Store the daily figures, not only the rule. Then a report for any week is a sum, and [month to date compares days that are over](/blog/month-to-date-behind-plan/).

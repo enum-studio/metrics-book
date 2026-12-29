@@ -1,0 +1,79 @@
+---
+title: "Ask for your company's sales numbers from Claude Code or Codex"
+description: "One command connects a coding agent to your team's metrics. We asked Claude Code and Codex the same question and got the same eight rows, to the euro."
+headline: "The same sales question to Claude Code and Codex"
+topic: AI agents
+featured: true
+published: 2026-12-30
+cover: { text: "€442,643, twice", note: "Net sales, asked in Claude Code and in Codex" }
+related: [glossary/semantic-layer, blog/llm-wrong-numbers-return-ids, blog/mcp-tool-response-too-large]
+---
+
+If you already work in Claude Code or Codex, you can ask it for sales the way you ask it about code. It needs one connection, to a server that knows what your team means by "net sales".
+
+[Metrics Book](/ask/mcp/), our open-source BI platform, is such a server. You can try it now on the public demo, which holds a made-up shop and needs no sign-in:
+
+```bash
+claude mcp add --transport http metrics-book-demo https://demo.metricsbook.io/api/mcp
+```
+
+```bash
+codex mcp add metrics-book-demo --url https://demo.metricsbook.io/api/mcp
+```
+
+The first adds the server for the folder you're in. The second prints a registration error at the end, because Codex tries to sign you in and the demo has no sign-in. The server is added all the same. Then ask in your own words.
+
+## The same question to both
+
+On 29 December 2026 we gave each of them this, and nothing else:
+
+> What were our net sales last month by channel, and how is that against the year before?
+
+Claude Code (with Sonnet) and Codex 0.160.0 (with GPT-6.1-Sol) wrote different texts around the same table:
+
+| Channel | Nov 2026 | Nov 2025 | Change |
+|---|---|---|---|
+| No tracked visit | €106,249 | €117,796 | -9.8% |
+| Direct | €89,526 | €84,258 | +6.3% |
+| Paid search | €57,877 | €54,600 | +6.0% |
+| Email | €56,891 | €51,239 | +11.0% |
+| Organic search | €51,239 | €48,988 | +4.6% |
+| Paid social | €50,088 | €46,370 | +8.0% |
+| Affiliate | €17,700 | €13,160 | +34.5% |
+| Referral | €13,075 | €12,814 | +2.0% |
+| **Total** | **€442,643** | **€429,226** | **+3.1%** |
+
+Each row is rounded to whole euros, so the rows add up to a euro or two off the total.
+
+That's one question, asked once in each. It doesn't prove that they always agree. It shows what they didn't have to decide: whether VAT is in, whether a refund counts, and on which day.
+
+## What happens between the question and the table
+
+Both read the metric's definition, and which channels and dates it can be split by, before they wrote a query. The definition says that net sales is what customers paid for items after sale prices, discounts and refunds, and that shipping, VAT, gift cards, cancelled orders and test orders are left out.
+
+Neither of them gets to write SQL. They write a short query that names the metric and what to split it by, and the server turns that into SQL. That's why the figure is also the one in the report: on the same day, the demo's [Management overview](https://demo.metricsbook.io/pages/management/overview) showed €442.6k for November. The demo's data moves on every day, so your figures will differ a little.
+
+Both also warned about the same thing without being told to. A refund counts on the day of the order, so November can still shrink. That line stands in the metric's own text, under "Watch out".
+
+## Ask for something you don't have
+
+We also asked Claude Code how many subscribers cancelled last month. The shop has no subscriptions. It searched three times and answered:
+
+> I couldn't answer this. The metrics catalog has no subscriber or subscription data.
+
+It had found a cancellation rate for orders, said that this was a different number, and offered to look that up if we meant orders.
+
+## Where it's still rough
+
+- **The first query is often refused.** Claude Code got the form of the query wrong once in the sales question and three times when we asked for the return rate. Codex got it wrong twice. Each time the server said what was wrong and the agent tried again. You wait a little longer. The whole sales answer took Claude Code 33 seconds.
+- **"Channel" can mean two things.** The shop also records whether an order came from the web or a store. Both agents picked the marketing channel and said so. Read that line before you paste the table anywhere.
+- **"Last month" is a choice too.** Both took November, the last whole month. If you ask about the current month, also ask what date the figures run to.
+
+## Set it up for your own numbers
+
+1. Get a Metrics Book running: [the first steps](/docs/). On a server it needs a sign-in provider and an access rule that names you. On your laptop, `mb dev up` prints the address, which starts with `http://localhost`.
+2. Take the two commands above with that address, ending in `/api/mcp`. In Claude Code, type `/mcp`, pick the server and choose Authenticate. In Codex, run `codex mcp login <name>`.
+3. Sign in the way your company does. The agent then sees what you may see, and nothing more.
+4. Ask for a number you know by heart. If it's off, ask the agent for the definition it used. The difference is usually in there.
+
+Claude on the web, ChatGPT and Cursor can connect to a server too. The web apps can't reach your laptop. [The guide](/docs/guides/connecting-mcp/) has the steps for each. An agent can't change a definition through the connection. That's a change in git, which a person reviews.
