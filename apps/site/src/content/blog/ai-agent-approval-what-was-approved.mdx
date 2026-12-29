@@ -1,0 +1,140 @@
+---
+title: "Human approval for AI agents: what did the person approve?"
+description: "A yes to a tool's name says little. Show the person the values the action would use now, take a digest of them, and check it again when they press."
+headline: "Approving an AI agent's action: show the exact values, then check"
+topic: AI agents
+published: 2026-12-29
+cover: { text: "saw 400, sent 600", note: "The price moved between the question and the yes" }
+related: [blog/retry-timeout-duplicate-orders, glossary/writeback, glossary/mcp-server]
+---
+
+Say an assistant asks to send an order for 100 mugs, and you approve. The price was 4 when you read the request and 6 when the order left. You approved a call to `send_order`, and 600 went out where you'd seen 400.
+
+So tie the yes to the values on the screen. Show what the action would use now, take a digest of it, and compare again at the moment of sending. If anything differs, refuse and show the new values.
+
+| Between the question and the send | What should happen |
+|---|---|
+| A value changes: price, stock, address | Show the new one and ask again |
+| The record is edited by someone else | Same |
+| The action itself is redefined | Same |
+| The person loses the right to do it | Nothing is sent |
+| The person clicks twice, or clicks yes and no | One answer counts |
+
+## Compare at the moment of the yes
+
+This sample plays the obvious way first, then the one that checks:
+
+```python
+import hashlib, hmac, json, secrets, sqlite3
+
+SECRET = secrets.token_bytes(32)  # Stays on the server.
+db = sqlite3.connect(":memory:", isolation_level=None)
+db.executescript("""
+create table product (sku text primary key, price int);
+create table request (id int primary key, sku text, qty int, state text);
+create table outbox  (request_id int, sku text, qty int, total int);
+insert into product values ('MUG', 4);
+insert into request values (1, 'MUG', 100, 'waiting');
+""")
+
+def shown(request_id):
+    """Everything the page says, read now, and a digest of all of it."""
+    sku, qty = db.execute(
+        "select sku, qty from request where id = ?", (request_id,)).fetchone()
+    price, = db.execute(
+        "select price from product where sku = ?", (sku,)).fetchone()
+    page = {"request": request_id, "sku": sku, "qty": qty,
+            "price": price, "total": qty * price}
+    text = json.dumps(page, sort_keys=True).encode()
+    return page, hmac.new(SECRET, text, hashlib.sha256).hexdigest()
+
+def approve(request_id, digest):
+    db.execute("begin immediate")  # One writer at a time.
+    try:
+        state, = db.execute(
+            "select state from request where id = ?", (request_id,)).fetchone()
+        if state != "waiting":
+            return "already answered"
+        page, now = shown(request_id)
+        if not hmac.compare_digest(now, digest):
+            return f"refused: it changed, it's {page['total']} now"
+        db.execute("update request set state = 'approved' where id = ?", (request_id,))
+        db.execute("insert into outbox values (?, ?, ?, ?)",
+                   (request_id, page["sku"], page["qty"], page["total"]))
+        return f"sent: {page['total']}"
+    except BaseException:
+        db.execute("rollback")  # No approval without its order.
+        raise
+    finally:
+        if db.in_transaction:
+            db.execute("commit")
+
+# The obvious way: the yes is to the call, send(MUG, 100).
+page, _ = shown(1)
+db.execute("update product set price = 6")  # Somebody changes the price.
+print("saw", page["total"], "and sent", shown(1)[0]["total"])
+
+# The same story, with the yes held to what was shown.
+db.execute("update product set price = 4")
+page, digest = shown(1)
+print("the person sees:", page["total"])
+db.execute("update product set price = 6")
+print("click:", approve(1, digest))
+
+page, digest = shown(1)
+print("the person sees:", page["total"])
+print("click:", approve(1, digest))
+print("click:", approve(1, digest))
+print("orders sent:", db.execute("select count(*) from outbox").fetchone()[0])
+```
+
+On Python 3.13 and 3.15, with nothing to install:
+
+```text
+saw 400 and sent 600
+the person sees: 400
+click: refused: it changed, it's 600 now
+the person sees: 600
+click: sent: 600
+click: already answered
+orders sent: 1
+```
+
+`begin immediate` is SQLite's way of letting one writer in at a time. In Postgres you'd lock the request's row with `for update`. That lock doesn't stop the price from changing, so write the values you checked into the order, as the sample does, and don't read them again.
+
+## Show what the action would do, not what the assistant says
+
+The assistant's own summary of its request proves nothing. Run the action as the person, without doing it, and show what that run decided on: the record's name and current values, the units, old text under new, and whether it may delete something. What the assistant wrote can stand beside that, marked as its own.
+
+Whatever the digest covers has to be on the page in words, so the person can read what they're approving: which note gets hidden, and not only that one will. If they may not read the record, don't give them an Approve button.
+
+Keep the whole request as well: the action, the target, every typed value. If the page reads one thing from your store and the send reads it again from somewhere else, you have two requests. Strip control characters and text direction marks before you store it, so the page can't show something in another order than it'll be sent.
+
+## Put the yes on a page of your own
+
+The tool call changes nothing. It stores the request and answers with a link, and the person opens that in their own browser. Four rules for the page:
+
+- **The person signed in there is the one whose assistant asked.** Check it.
+- **Opening the link does nothing.** Mail scanners and link previews open links too, so only the button counts.
+- **A request ends.** Ours do after a day, or when the assistant's connection ends.
+- **What's on screen stays put.** We got this wrong at first. The open page could fetch new values, for example when you came back from another tab, and Approve then stood for those. The check passed, although nobody had read the new values. Now the page stays as you read it, and says so when something has changed.
+
+Give the assistant a second tool, so it can ask what became of its request.
+
+## Why the client's own approve button isn't enough
+
+Keep it on. The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28, says clients should prompt for confirmation on sensitive operations and show the tool's inputs. But that prompt is about the call: a name and its arguments. It doesn't know today's price, and your server can't see whether anyone pressed it.
+
+MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), where the server asks the person something through the client. In form mode the answer comes back from the client, so you're trusting it to say that a person said yes. URL mode sends the person to your own page, and there `accept` only means they agreed to open the link. You still need everything above on that page.
+
+## When this is too much
+
+You need a table of waiting requests, a page that can run any action dry, expiry and locking. The person has to leave the chat, and a page that asks again after every small change will annoy them if the values move every minute.
+
+Skip it for reads, and for changes that are cheap to undo. Use it when money, goods or messages are sent, or when something is deleted. If you have time for one piece only, take the comparison in the sample.
+
+## How ours is built
+
+In Metrics Book this came with version 0.6.0, for the actions a project has opened to assistants. The digest is an HMAC with a secret only the server has, over [who asked, what was sent, everything the dry run found and the text of the page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/assistant-requests.ts). The request is marked answered [in the same transaction that queues the action](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0179_assistant_request.sql).
+
+We send the link in the tool's answer. Our connector speaks protocol versions up to 2025-11-25 and keeps no session, and in those versions a client says what it supports when it connects. So at the moment of a call we don't know whether it can open a link for you. In 2026-07-28 every request carries that, so a server on the new revision can use URL mode without guessing.

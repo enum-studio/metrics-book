@@ -23,9 +23,9 @@ and where they differ the spec wins:
 
 Today the `duckdb` warehouse rebuilds every mart in full as Parquet per run and
 keeps three generations (spec, Data path). dbt-duckdb's `external`
-materialization has no incremental mode. A large project has a 29.7-billion-row
-daily stock snapshot (6.7 TiB compressed), about 220 incremental models and a
-30-minute budget for its daily run. It cannot rebuild every mart each run.
+materialization has no incremental mode. Take a large project as an example: a
+daily stock snapshot of 20 billion rows (5 TiB compressed), 200 incremental
+models and one hour for its daily run. It cannot rebuild every mart each run.
 DuckLake stores tables as Parquet with a SQL catalog and native snapshots, and
 dbt-duckdb and dlt both write it. Two checks had to pass before it is
 considered: anfra reads it read-only at a pinned snapshot, and builds and
@@ -313,8 +313,8 @@ which is a boundary change of its own.
   load in one sitting. Then an upgrade needs a path that keeps the old runs.
 - The VM numbers differ from the laptop's. The first VM run repeats `bench.py`,
   `scale.py` and `views.py scale`, and a run at a large project's size
-  measures the daily refresh and the publish rewrite against the 30-minute
-  budget.
+  measures the daily refresh and the publish rewrite against the example's one
+  hour.
 
 ## Growing beyond one machine
 

@@ -1,0 +1,112 @@
+---
+title: "Your last-year line is drawn against the wrong month"
+description: "If a chart pairs this year with last year by row position, one missing month shifts everything. Month, week 53, 29 February and weekdays, with SQL to check."
+headline: "Pair this year with last year by date, never by row number"
+topic: Metrics
+published: 2026-12-29
+cover: { text: "Jan 2026 vs Mar 2025?", note: "What pairing by position does" }
+related: [blog/month-to-date-behind-plan, glossary/month-to-date, blog/dashboard-filter-does-nothing]
+---
+
+A line chart with a "last year" line has two lists of numbers, and something has to decide which number goes under which. If it goes by position, the first row with the first row, the chart is right only as long as neither list has a hole and both start at the same time. So join the two years by date, onto a list of all the months.
+
+Here's a shop whose history begins in March 2025, with no sales at all in February 2026. The data is made up. Run the SQL in this post in order, in DuckDB. It works the same on 1.5.6 and 2.0.1.
+
+```sql
+create table sales as
+select month::date as month, amount from (values
+  ('2025-03-01', 30), ('2025-04-01', 40), ('2025-05-01', 50), ('2025-06-01', 60),
+  ('2026-01-01', 110), ('2026-03-01', 130), ('2026-04-01', 140)
+) t(month, amount);
+```
+
+## By position, January meets March
+
+```sql
+with cur as (select *, row_number() over (order by month) n from sales where year(month) = 2026),
+     prev as (select *, row_number() over (order by month) n from sales where year(month) = 2025)
+select strftime(cur.month, '%b') as this_year, cur.amount,
+       strftime(prev.month, '%b') as compared_with, prev.amount as last_year
+from cur join prev using (n) order by cur.month;
+```
+
+| this_year | amount | compared_with | last_year |
+|---|---|---|---|
+| Jan | 110 | Mar | 30 |
+| Mar | 130 | Apr | 40 |
+| Apr | 140 | May | 50 |
+
+Every row is wrong, and the chart looks fine. It shows growth of several times over. The same happens when a charting library gets two arrays and draws them on one axis: index 0 sits above index 0.
+
+## Join on the date, a year apart
+
+```sql
+select strftime(c.month, '%b') as this_year, c.amount, p.amount as last_year
+from sales c
+left join sales p on p.month = c.month - interval 1 year
+where year(c.month) = 2026
+order by c.month;
+```
+
+| this_year | amount | last_year |
+|---|---|---|
+| Jan | 110 | NULL |
+| Mar | 130 | 30 |
+| Apr | 140 | 40 |
+
+January has no value last year, which is true. February is still missing from the chart, though: a query only returns months that have rows, so the line jumps from January to March. Build the list of months first and join both years to it:
+
+```sql
+with months as (select unnest(range(date '2026-01-01', date '2026-05-01', interval 1 month))::date as month)
+select strftime(m.month, '%b') as this_year, c.amount, p.amount as last_year
+from months m
+left join sales c on c.month = m.month
+left join sales p on p.month = m.month - interval 1 year
+order by m.month;
+```
+
+Now February has an empty point, and nothing after it moves. Keep it empty rather than zero unless you know nothing was sold. A missing row can also mean a load that failed.
+
+## Weeks: 52 back, and then there's week 53
+
+With weeks, the tempting join is on the week number. 2026 is a 53-week year in ISO numbering and 2025 isn't, so week 53 has nothing to meet. Going back 364 days, exactly 52 weeks, always lands on the same weekday:
+
+```sql
+with w as (select unnest(['2026-12-21', '2026-12-28', '2027-01-04'])::date as monday)
+select monday, strftime(monday, '%G-W%V') as week,
+       monday - 364 as a_year_back, strftime(monday - 364, '%G-W%V') as which_is
+from w;
+```
+
+| monday | week | a_year_back | which_is |
+|---|---|---|---|
+| 2026-12-21 | 2026-W52 | 2025-12-22 | 2025-W52 |
+| 2026-12-28 | 2026-W53 | 2025-12-29 | 2026-W01 |
+| 2027-01-04 | 2027-W01 | 2026-01-05 | 2026-W02 |
+
+Look at the last two rows. Week 53 is compared with a week called 2026-W01, and week 1 of 2027 with week 2 of 2026. The weekdays and the length are right, the labels aren't. If your company reports by week number, join on the number and decide in advance what week 53 meets. Either choice works if the chart says which one it made.
+
+## 29 February and last year's weekday
+
+Subtracting a year from a leap day has no right answer, and DuckDB picks 28 February:
+
+```sql
+select date '2028-02-29' - interval 1 year as leap_day,
+       date '2028-02-28' - interval 1 year as day_before;
+```
+
+Both columns say 2027-02-28. Join on that and one day of 2027 is used twice, so last year's total is too high by a day. We give 29 February an empty comparison instead.
+
+Days also carry a weekday. 2 March 2026 is a Monday, 2 March 2025 a Sunday. For a shop with busy weekends, comparing by date puts a quiet day against a busy one. Comparing 364 days back keeps the weekday but moves the date, so a fixed holiday no longer meets itself.
+
+| Step of the chart | Compare with | Watch for |
+|---|---|---|
+| Month, quarter, year | the same one a year earlier | a month with one more weekend |
+| Week | 364 days earlier, or the same week number | week 53, and labels after it |
+| Day | the same date, or 364 days earlier | 29 February, weekdays, holidays |
+
+## Test your own chart
+
+Take a filter that leaves a gap, such as a small product in a young market, and look at the last-year line. Then check one point by hand: query last year's value for that one month and compare it with what the chart draws at that place. If they differ, the chart is matching by position, or by something else you didn't mean.
+
+In [Metrics Book](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/page-filters.ts), each point finds its partner by its own date, in a function called `pairSteps`. Months, quarters and years go by the calendar, weeks by 52 weeks, a gap in the middle of the line is an empty point, and 29 February has no partner. Days compared with last year go by calendar date, so weekdays differ, and you have to read the chart by week if that matters. [The tests](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/pair-steps.test.ts) spell out each of these cases, which is a good list to borrow whatever you build with.

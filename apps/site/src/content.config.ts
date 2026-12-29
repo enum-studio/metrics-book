@@ -77,7 +77,7 @@ export const collections = {
       description,
       headline: z.string(),
       topic: z.enum(TOPICS),
-      /** Comes first of the posts of its day; the newest day's first post is the wide one on /blog/. */
+      /** One of the pictures on top of /blog/: the newest is the wide one, the next three are cards. */
       featured: z.boolean().default(false),
       published: z.date(),
       updated: z.date().optional(),

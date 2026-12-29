@@ -895,8 +895,9 @@ catalog reads that, and the README stays a file for GitHub.
 when every column traced. A caller that has not measured it cannot call
 `replace_graph`, so "none" and "not measured" cannot be confused.
 
-A column whose parents sqlglot cannot all name has no edge at all, and so has a
-column that reads a table the catalog has no node for, such as a seed. Showing
+A column whose parents cannot all be named has no edge at all: sqlglot's lineage
+and a second reading of the query (`metrics_book/column_proof.py`) have to agree
+on them. Neither has a column that reads a table the catalog has no node for, such as a seed. Showing
 the parents it did find would pass a part for the whole.
 
 Stops being right: when ops needs the reason as well as the count in the

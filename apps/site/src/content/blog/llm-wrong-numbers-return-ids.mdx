@@ -1,0 +1,148 @@
+---
+title: "Stop an LLM from writing wrong numbers: let it return ids"
+description: "Give the model a list of ids, have it answer with ids in a fixed shape, and let your program check them, write the sentence and fetch every figure."
+headline: "Let the model pick ids, and your program write the numbers"
+topic: AI agents
+published: 2026-12-29
+cover: { text: "m3, m4 by f7", note: "All the model is allowed to say" }
+related: [glossary/semantic-layer, blog/two-right-numbers-one-wrong-query, blog/ai-agent-approval-what-was-approved]
+---
+
+import Talk from "../../components/article/drawings/Talk.astro";
+
+A model can't misquote a figure it never saw and isn't allowed to write. Give it a list of things with short ids, make it answer with ids only, and let your program write the sentence and fetch the numbers.
+
+The search box in Metrics Book has a button that works this way: you type a question, and you get a chart or a table. Follow one question through it: "which categories make us the most margin?"
+
+## A model that writes the sentence can write any number in it
+
+The obvious way is to hand the model your data and print what it says. Say it answers "Outerwear leads with a 46% margin" (a made-up example). To know whether 46 is right, you have to parse the sentence, work out which margin, category and period it means, and run the query yourself. At that point you didn't need the sentence.
+
+So the job of the model gets smaller: read the question, and choose.
+
+<Talk
+  caption="One question, one reply. No figure goes in either direction."
+  left="Your program"
+  right="Model"
+  lines={[
+    { from: "left", text: "A list with ids. No figures. And the question." },
+    { from: "right", text: "Make a table of m3 and m4 by f7, year to date." },
+    { from: "left", text: "Are m3, m4 and f7 on the list? Yes. I'll run the query." },
+  ]}
+/>
+
+## The list the model picks from
+
+The program writes the list for each person, from what that person may see. It holds the charts that pages already have and the metrics, one line each, with a reference such as `b12`, `m3` or `f7`. A metric's line has its names, the first sentence of its definition and the fields it can be split by. There are no rows, no results and no stored values.
+
+That also settles what an injection can do. Text in your data can't instruct the model, because data never reaches it. A definition or the question itself could try. The worst outcome is the wrong chart of things the person may already see.
+
+A value the person types, such as "Germany", comes back as the field plus that word. The program checks that the word really is in the question, then matches it to a stored value itself. No match, or two matches, and nothing is narrowed.
+
+## One fixed shape for the reply
+
+For our question, the reply has this shape (an illustration, with some keys left out):
+
+```json
+{
+  "outcome": "made",
+  "whole": true,
+  "make": { "kind": "table", "metrics": ["m3", "m4"], "rows": "f7", "columns": null },
+  "period": "year_to_date",
+  "missing": []
+}
+```
+
+Claude takes a JSON schema in `output_config.format`. Anthropic's [structured outputs page](https://platform.claude.com/docs/en/build-with-claude/structured-outputs), read on 28 December 2026, says the answer follows it, with exceptions you have to handle. A refusal or the token limit can cut it off, and string lengths aren't enforced. Newer models than Claude 5.5 can also stop with [`schema_enforcement_failed`](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting). Parse only when `stop_reason` is `end_turn`.
+
+[Our schema](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/ask/reply.ts) is the same for every reader and holds no names. Periods and chart kinds are fixed lists in it. The ids are plain strings, so the schema can't know which ones exist. You could put the ids in an `enum`, and then the model can't name one that isn't there. We kept one schema for everyone. A new schema has to be compiled before the model starts, which can add latency, and you'd still have to check that the ids fit together.
+
+There's also a fixed list of reasons for saying no: not measured, not split by that field, no forecast, and a few more. The model picks a code, and the program writes "Gross margin rate is not split by Country".
+
+## Check every id, then build the sentence
+
+A reply in the right shape can still name `m7` when there's no `m7`. So the program looks each id up, checks that the combination makes sense, and only then writes anything. This sample has a stand-in for the model, so you need no key:
+
+```python
+import json
+
+# What the program may show. The model sees the ids and names, never the numbers.
+METRICS = {"m1": "Gross profit", "m2": "Gross margin rate"}
+FIELDS = {"f1": "Product category", "f2": "Country"}
+SPLITS = {"m1": {"f1", "f2"}, "m2": {"f1"}}
+PERIODS = {"year_to_date": "year to date", "last_month": "last month"}
+
+def sentence(reply_text):
+    reply = json.loads(reply_text)
+    if set(reply) != {"metrics", "by", "period"}:
+        raise ValueError("wrong shape")
+    if not reply["metrics"]:
+        raise ValueError("no metric chosen")
+    for m in reply["metrics"]:
+        if m not in METRICS:
+            raise ValueError(f"no metric {m}")
+    by = reply["by"]
+    if by not in FIELDS:
+        raise ValueError(f"no field {by}")
+    for m in reply["metrics"]:
+        if by not in SPLITS[m]:
+            raise ValueError(f"{METRICS[m]} is not split by {FIELDS[by]}")
+    names = " and ".join(METRICS[m] for m in reply["metrics"])
+    return f"{names}, by {FIELDS[by]}, {PERIODS[reply['period']]}"
+
+# Stand-ins for the model's reply. No key, no network.
+for stand_in in [
+    '{"metrics": ["m1", "m2"], "by": "f1", "period": "year_to_date"}',
+    '{"metrics": ["m7"], "by": "f1", "period": "year_to_date"}',
+    '{"metrics": ["m2"], "by": "f2", "period": "last_month"}',
+]:
+    try:
+        print("shown:  ", sentence(stand_in))
+    except (ValueError, KeyError) as why:
+        print("refused:", why)
+```
+
+It prints this on Python 3.13 (ours) and 3.15:
+
+```text
+shown:   Gross profit and Gross margin rate, by Product category, year to date
+refused: no metric m7
+refused: Gross margin rate is not split by Country
+```
+
+The [real check](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/ask/build.ts) does the same with more cases. An unknown reference, a split that a metric's definition doesn't declare or a chart that can't hold the combination gives "no answer". It never falls back to a guess. The figures come from the same query path as any page, with the same access rules.
+
+Above the chart stands a line saying how the question was read: metrics, split, values and period. That line matters, because the model can still pick the wrong metric, and ids won't catch that.
+
+## What we measured, miss included
+
+All runs below are from 23 December 2026, with Claude Sonnet 5.6, on our small sample shop, three runs of each question. "Wrong and shown as whole" is the failure we care about: a wrong or partial answer with nothing saying so.
+
+We started with 30 everyday questions. An early form of the list got 27 of them right in each run. After reading the misses, we added to each metric what it can be split by, and told the model that a chart without the asked split is no answer. It then got 30 of 30, on questions we'd now tuned against.
+
+Then we wrote down a pass mark and ran 87 questions against it. Only the 40 hard ones among them were new to the prompt.
+
+| Run on 87 questions | Result | Needed |
+|---|---|---|
+| 16 of the first 30, that a page answers | 15, 15, 14 | 14 |
+| 9 of them that need a new chart | 8, 7, 8 | 8 |
+| 5 of them that have no answer | 5, 5, 4 | 5 |
+| 17 that one of our pages is made to answer: was that page found? | 12, 12, 12 | 13 |
+| 40 hard ones, wrong and shown as whole | 0 | 0 |
+| All 87, wrong and shown as whole in any run | 5 | at most 4 |
+
+So it didn't reach the pass mark. And before that run, the answer key for two of the 40 hard questions had been made more lenient. With the first key, 7 of the 87 were wrong and shown as whole, not 5.
+
+We allowed ourselves one last test of the same code: 40 new everyday questions, written by agents that hadn't seen the design, with the rules locked before the questions existed. It got 40 of 40 right in all three runs, and none wrong and shown as whole. Five questions got an "only part of your question" warning they didn't need.
+
+The second set was easier: everyday questions, on a well documented sample. None of this says how it does with your users or your definitions.
+
+## Speed, price and what it can't answer
+
+On the earlier measurement that day, one question took 1.7 seconds at the median and 2.9 at the 95th percentile. It cost about USD 0.043 when the list was written to the prompt cache and 0.0034 when it was read from it, at the list prices then. The sample shop's list was about 16,000 tokens with the instructions.
+
+The price of the design is range. The model can't explain why a number moved, ask a follow-up or work out something your list doesn't have. If you want that, you want an assistant with tools, and then you need another way to check its figures.
+
+It's also only as good as the list. Vague definitions give vague choices.
+
+The button came out in 0.5.39 and is off until a project turns it on. We've made real calls to Claude only. The clients for OpenAI and Gemini are tested against stand-ins.

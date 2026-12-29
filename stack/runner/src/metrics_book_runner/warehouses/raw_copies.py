@@ -135,13 +135,14 @@ def made_by_dlt(schemas: Sequence[str]) -> object:
     stored schemas in a database in memory, as its next load would make them in the
     build file, and DuckDB says what they are. None when it cannot."""
     from metrics_book.dlt_json import dlt
-    from metrics_book_runner.warehouses.duckdb_pipeline import DuckdbDestination
 
     # isort: split
     from dlt.common.exceptions import DltException
 
-    with duckdb.connect() as connection:
-        destination = DuckdbDestination(credentials=connection)
+    with duckdb.connect(config={"enable_external_access": False}) as connection:
+        # dlt's own destination: ours sets up each connection it opens, and this one
+        # is open already.
+        destination = dlt.destinations.duckdb(credentials=connection)
         try:
             for text in schemas:
                 schema = dlt.Schema.from_dict(stored_schema(text))
