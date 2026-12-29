@@ -143,7 +143,8 @@ abandoned builds become orphans, and `lake_prepare` deletes them
       It opens the file with plain DuckDB: the extension
       is not loaded, and external access is off. It reads the raw `ducklake_*`
       rows at the latest snapshot and returns them as data, paged under the
-      native reply cap (`native_transport`). It decides nothing:
+      native reply cap (`native_transport`). It refuses a file that is not plain
+      tables, and decides nothing else:
       - the metadata `version` and `data_path`;
       - per table: its schema's and its own `path` and `path_is_relative`,
         and whether it is a view;
@@ -626,11 +627,11 @@ review checks:
   builds through the catalog. Lake data files stay step-writable, as
   `build.duckdb` is today.
 - **The catalog is step-written input** (D4 3.1 to 3.3): no uid 1001 process
-  opens it with DuckDB; the uid 1000 parser decides nothing; the supervisor
-  validates every field by allowlist; the views' schema map is bound, never
-  interpolated. An injected type or default would otherwise be SQL anfra runs
-  with file access, which can read anything anfra can, its credential tmpfs
-  included.
+  opens it with DuckDB; the uid 1000 parser only refuses a file that is not
+  plain tables; the supervisor validates every field by allowlist; the views'
+  schema map is bound, never interpolated. An injected type or default would
+  otherwise be SQL anfra runs with file access, which can read anything anfra
+  can, its credential tmpfs included.
 - **The copy child is not a confused deputy** (D4 3.4): the pinned walk, no
   symlink, no mount crossing, owner, link count and size checked, and no
   absolute or `..` path accepted.

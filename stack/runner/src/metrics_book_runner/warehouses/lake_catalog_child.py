@@ -1,13 +1,14 @@
-"""Read a DuckLake catalog's raw rows, as the step identity, and decide nothing.
+"""Read a DuckLake catalog's raw rows, as the step identity.
 
 The supervisor pipes the catalog's bytes to this process, which runs as uid 1000
 under `python -I`. It writes them to a private file in a folder it makes under
 the lake's folder, never the /tmp tmpfs, opens the file with plain DuckDB (the
 ducklake extension is not loaded and external access is off), and answers with
-the rows of the latest snapshot as JSON lines. The supervisor validates every
-field (warehouses/lake.py); a catalog that is not DuckDB's format, or one that
-takes this process down, costs the attacker nothing beyond uid 1000 and the
-build volume, which a step already has.
+the rows of the latest snapshot as JSON lines. It refuses a file that holds more
+than plain tables. The supervisor validates every field (warehouses/lake.py); a
+catalog that is not DuckDB's format, or one that takes this process down, costs
+the attacker nothing beyond uid 1000 and the build volume, which a step already
+has.
 
 stdin: the catalog's bytes. argv: the folder for the private file and the byte cap.
 stdout: one JSON object a line, {"key": name, "rows": [...]} pages and a last
@@ -54,14 +55,24 @@ QUERIES = {
     "and (end_snapshot is null or end_snapshot > $s)",
 }
 KEYS = (*QUERIES, "inlined", "inlined_deletes")
+# DuckLake keeps its catalog in plain tables: no view, no macro, no computed column.
+# DuckDB's functions go by their full name here.
+NOT_PLAIN_TABLES = (
+    "select exists(select 1 from system.main.duckdb_views() where not internal) "
+    "or exists(select 1 from system.main.duckdb_functions() where not internal) "
+    "or exists(select 1 from system.main.duckdb_tables() "
+    "where system.main.contains(sql, 'GENERATED ALWAYS AS('))"
+)
 INLINED_DATA_COUNT = (
-    "select count(*) from query_table($name) where begin_snapshot <= $s "
+    "select system.main.count_star() from system.main.query_table($name) "
+    "where begin_snapshot <= $s "
     "and (end_snapshot is null or end_snapshot > $s)"
 )
 # A delete is live when it applies to a data file that is live at the snapshot.
 # Rows left for a file an earlier rewrite ended are stale and count for nothing.
 INLINED_DELETE_COUNT = (
-    "select count(*) from query_table($name) as d where d.begin_snapshot <= $s "
+    "select system.main.count_star() from system.main.query_table($name) as d "
+    "where d.begin_snapshot <= $s "
     "and d.file_id in (select data_file_id from ducklake_data_file "
     "where table_id = $table and begin_snapshot <= $s "
     "and (end_snapshot is null or end_snapshot > $s))"
@@ -111,7 +122,8 @@ def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
     names = [
         name
         for (name,) in connection.execute(
-            "select table_name from duckdb_tables()"
+            "select table_name from system.main.duckdb_tables() "
+            "where schema_name = 'main'"
         ).fetchall()
     ]
     data_rows: list[list[Any]] = []
@@ -123,7 +135,7 @@ def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
         if found is None or int(found[1]) != table_id or name not in names:
             refuse("inlined_table")
         count = connection.execute(
-            INLINED_DATA_COUNT, {"name": name, "s": snapshot}
+            INLINED_DATA_COUNT, {"name": f"main.{name}", "s": snapshot}
         ).fetchone()
         assert count is not None
         data_rows.append([table_id, name, count[0]])
@@ -135,7 +147,7 @@ def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
             continue
         count = connection.execute(
             INLINED_DELETE_COUNT,
-            {"name": name, "s": snapshot, "table": int(found[1])},
+            {"name": f"main.{name}", "s": snapshot, "table": int(found[1])},
         ).fetchone()
         assert count is not None
         delete_rows.append([int(found[1]), count[0]])
@@ -163,9 +175,11 @@ def main(argv: list[str]) -> None:
         except duckdb.Error:
             refuse("not_a_catalog")
         with connection:
+            if connection.execute(NOT_PLAIN_TABLES).fetchone() != (False,):
+                refuse("not_plain_tables")
             try:
                 latest = connection.execute(
-                    "select max(snapshot_id) from ducklake_snapshot"
+                    "select system.main.max(snapshot_id) from ducklake_snapshot"
                 ).fetchone()
             except duckdb.Error:
                 refuse("not_a_ducklake")

@@ -626,7 +626,14 @@ def test_the_lake_opens_with_the_lake_step_s_settings_and_utc(
         ours = settings(marts_copy_child.open_lake(folder, extension, MEMORY, 2))
         assert os.umask(0o022) == 0o027
         changed = {name for name in ours if ours[name] != theirs[name]}
-        assert changed <= {"TimeZone"} and ours["TimeZone"] == "UTC"
+        assert changed - {"TimeZone"} == {
+            "allowed_directories",
+            "enable_external_access",
+        }
+        assert ours["TimeZone"] == "UTC"
+        assert ours["enable_external_access"] == "false"
+        # DuckDB adds the folder it spills to.
+        assert ours["allowed_directories"] == f"[{folder}/, {folder}/spill/]"
         with (
             marts_copy_child.open_lake(folder, extension, MEMORY, 2) as connection,
             pytest.raises(duckdb.Error, match="locked"),
@@ -634,6 +641,78 @@ def test_the_lake_opens_with_the_lake_step_s_settings_and_utc(
             connection.execute("set extension_directory = '/tmp'")
     finally:
         os.umask(before)
+
+
+@pytest.fixture
+def outside(copier: Copier, tmp_path: Path) -> Path:
+    """A file beside the lake's folder, whose name starts as the folder's does."""
+    folder = copier.settings.folder
+    file = folder.with_name(f"{folder.name}_outside.txt")
+    file.write_text("outside")
+    return file
+
+
+def test_the_copy_s_duckdb_opens_nothing_outside_the_lake(
+    copier: Copier, outside: Path
+) -> None:
+    folder, extension = copier.settings.folder, os.environ[lake.EXTENSION_DIRECTORY]
+    before = os.umask(0o027)
+    try:
+        with marts_copy_child.open_lake(folder, extension, MEMORY, 2) as connection:
+            for statement in (
+                f"from read_text('{outside}')",
+                f"from read_text('{folder}/../{outside.name}')",
+                f"copy (select 1) to '{outside}.csv'",
+                f"attach '{outside}.duckdb' as other",
+                "from read_text('https://example.com/file.txt')",
+            ):
+                with pytest.raises(duckdb.PermissionException, match="Cannot access"):
+                    connection.execute(statement)
+            assert connection.execute(
+                "select count(*) from lake.marts.fct_orders"
+            ).fetchone() == (4,)
+    finally:
+        os.umask(before)
+    assert sorted(outside.parent.glob(f"{outside.name}*")) == [outside]
+
+
+def test_a_catalog_that_reads_outside_the_lake_is_not_attached(
+    copier: Copier, outside: Path
+) -> None:
+    with duckdb.connect(str(copier.settings.catalog)) as connection:
+        connection.execute("alter table ducklake_metadata rename to kept")
+        connection.execute(
+            "create view ducklake_metadata as select kept.* from kept, "
+            f"read_text('{outside}')"
+        )
+        assert connection.execute("from ducklake_metadata").fetchall()
+    folder, extension = copier.settings.folder, os.environ[lake.EXTENSION_DIRECTORY]
+    before = os.umask(0o027)
+    try:
+        with pytest.raises(duckdb.PermissionException, match="Cannot access"):
+            marts_copy_child.open_lake(folder, extension, MEMORY, 2)
+    finally:
+        os.umask(before)
+
+
+@pytest.mark.parametrize("name", ["spill", "data/linked", "linked"])
+def test_a_link_in_the_lake_s_folder_keeps_it_closed(
+    copier: Copier, tmp_path: Path, name: str
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    link = copier.settings.folder / name
+    link.symlink_to(elsewhere)
+    folder, extension = copier.settings.folder, os.environ[lake.EXTENSION_DIRECTORY]
+    before = os.umask(0o027)
+    try:
+        with pytest.raises(marts_copy_child.CopyError, match="lake_unopened"):
+            marts_copy_child.open_lake(folder, extension, MEMORY, 2)
+    finally:
+        os.umask(before)
+    link.unlink()
+    copier.copy(orders(10))
+    assert copier.rows("select count(*) from lake.marts.fct_orders") == [(10,)]
 
 
 @pytest.mark.parametrize("planted", ["missing", "link"])

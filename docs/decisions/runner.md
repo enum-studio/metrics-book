@@ -368,12 +368,12 @@ All three runs loaded the same row counts. The last passed the existing
 
 **A load's DuckDB reads its own load files and nothing else**
 (`warehouses/duckdb_pipeline.py`). The load runs in a process with the pipeline's
-credentials, on a file that dbt writes to as well. `allowed_directories` names dlt's
-working folder, and the raw lake's folder when the pipeline stores there, and
-`enable_external_access` is off. dlt runs both statements on every connection it
-opens, after `load ducklake`, which DuckDB would refuse later. DuckDB still spills
-to its own temporary folder. A source that needs DuckDB to read another file opens
-a connection of its own (docs/standards/pipelines.md).
+credentials, on a file that dbt writes to as well. `allowed_directories` names the
+`load` folder in dlt's working folder, and the raw lake's folder when the pipeline
+stores there, and `enable_external_access` is off. dlt runs both statements on every
+connection it opens, after `load ducklake`, which DuckDB would refuse later. DuckDB
+still spills to its own temporary folder. A source that needs DuckDB to read another
+file opens a connection of its own (docs/standards/pipelines.md).
 
 ### An emptied table on DuckDB
 

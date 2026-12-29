@@ -495,6 +495,10 @@ def extra(statement: str) -> Callable[[dict[str, Any]], None]:
     return change
 
 
+HIDDEN_MACROS = (
+    "create macro main.duckdb_functions() as table "
+    "select 'x' as function_name, true as internal"
+)
 CHANGED = {
     "view": extra("create view marts.planted as select 1 as x"),
     "macro": extra("create macro marts.planted() as 1"),
@@ -522,6 +526,22 @@ CHANGED = {
     ),
     "table_comment": extra("comment on table marts.fct_orders is 'planted'"),
     "column_comment": extra("comment on column marts.fct_orders.order_id is 'planted'"),
+    # Named like DuckDB's own, each hides itself and one thing more.
+    "macro_that_hides_macros": extra(HIDDEN_MACROS),
+    "macro_that_hides_a_view": extra(
+        f"{HIDDEN_MACROS}; create view marts.planted as select 1 as x; "
+        "create macro main.duckdb_views() as table "
+        "select 'x' as view_name, true as internal"
+    ),
+    "macro_that_hides_a_row": extra(
+        f"{HIDDEN_MACROS}; insert into marts.fct_orders values ('o2', 666); "
+        "create macro main.count_star() as 1"
+    ),
+    "macro_that_hides_a_table": extra(
+        f"{HIDDEN_MACROS}; create table marts.planted as select 1 as x; "
+        "create macro main.duckdb_tables() as table select * "
+        "from system.main.duckdb_tables() where table_name <> 'planted'"
+    ),
 }
 
 

@@ -49,20 +49,24 @@ CLOSED = {
     "allow_community_extensions": False,
 }
 # Anything a file of plain tables does not have. Each is a place SQL can hide.
+# DuckDB's functions go by their full name: the file may hold one with a built-in's.
 OTHERS = {
-    "view": "select view_name from duckdb_views() where not internal",
-    "function": "select function_name from duckdb_functions() where not internal",
-    "sequence": "select sequence_name from duckdb_sequences()",
-    "index": "select index_name from duckdb_indexes()",
-    "type": "select type_name from duckdb_types() where not internal",
-    "constraint": "select constraint_type from duckdb_constraints()",
-    "schema": "select schema_name from duckdb_schemas() where not internal",
-    "comment": "select table_name from duckdb_tables() "
-    "where comment is not null or cardinality(tags) > 0 "
-    "union all select table_name || '.' || column_name from duckdb_columns() "
+    "view": "select view_name from system.main.duckdb_views() where not internal",
+    "function": "select function_name from system.main.duckdb_functions() "
+    "where not internal",
+    "sequence": "select sequence_name from system.main.duckdb_sequences()",
+    "index": "select index_name from system.main.duckdb_indexes()",
+    "type": "select type_name from system.main.duckdb_types() where not internal",
+    "constraint": "select constraint_type from system.main.duckdb_constraints()",
+    "schema": "select schema_name from system.main.duckdb_schemas() where not internal",
+    "comment": "select table_name from system.main.duckdb_tables() "
+    "where comment is not null or system.main.cardinality(tags) > 0 "
+    "union all select table_name || '.' || column_name "
+    "from system.main.duckdb_columns() "
     "where not internal and comment is not null "
-    "union all select schema_name from duckdb_schemas() "
-    "where not internal and (comment is not null or cardinality(tags) > 0)",
+    "union all select schema_name from system.main.duckdb_schemas() "
+    "where not internal "
+    "and (comment is not null or system.main.cardinality(tags) > 0)",
 }
 
 
@@ -180,7 +184,8 @@ def contents(request: dict[str, Any]) -> None:
         # defaults, generated columns and constraints, whatever DuckDB adds next.
         tables = dict(
             connection.execute(
-                "select schema_name || '.' || table_name, sql from duckdb_tables()"
+                "select schema_name || '.' || table_name, sql "
+                "from system.main.duckdb_tables()"
             ).fetchall()
         )
         rows = {

@@ -7635,7 +7635,9 @@ sealed copies of its files. The boundary moved in five places
   DuckDB. The supervisor copies its bytes after checking it is a regular file of
   uid 1000 with one link and at most `LAKE_CATALOG_MAX_BYTES` (1 GiB by default).
   A uid 1000 child parses the raw `ducklake_*` rows with the extension unloaded
-  and external access off, and returns them as data. It decides nothing. The
+  and external access off, and returns them as data. It decides one thing:
+  DuckLake keeps its catalog in plain tables, so a file that holds a view, a macro or
+  a computed column is refused. It calls DuckDB's functions by their full name. The
   supervisor checks every field against an allowlist and refuses the rest with
   `publish.lake_refused`: table names, versions, paths, file names, column types
   and defaults, and no delete file or inlined row. The views' schema map is a SQL
@@ -7692,14 +7694,14 @@ hold, on the same volume, written by the same identity.
 - **Schema names and dlt's own tables are read without DuckDB's settings locked.** A
   load, prune and the source catalog open the lake as the step identity to ask which
   schemas and tables it holds, as they do the build file.
-- **A load's DuckDB opens no file but the load's own.** dbt and the load write to
-  the same files, and only the load holds a pipeline's credentials. So every
-  connection dlt opens is held to its working folder, and for the raw lake to that
-  lake's folder too, with no host (`warehouses/duckdb_pipeline.py`). DuckDB does not
-  give either back while the database is open. The checks the load child runs first
-  close outside access too: as they open the build file, and before they attach the
-  lake, because DuckLake reads the catalog's tables as it attaches. dlt's reader of
-  the lake, its upkeep and its weekly copy attach first, and hold no credential.
+- **A load's DuckDB opens no file but the load's own.** dbt and the load write to the
+  same files, and only the load holds a pipeline's credentials. So every connection
+  dlt opens is held to its folder of load files, and for the raw lake to that lake's
+  folder too, with no host (`warehouses/duckdb_pipeline.py`). DuckDB does not give
+  either back while the database is open. The checks the load child runs first close
+  outside access too: as they open the build file, and before they attach the lake,
+  because DuckLake reads the catalog's tables as it attaches. dlt's reader of the
+  lake, its upkeep and its weekly copy attach first, and hold no credential.
 - **The load child gets one name more**, `MB_DUCKDB_EXTENSION_DIR`: the jobs image's
   folder of pinned extensions, which root owns. It is no secret, and without it a
   load is refused, never fetched for.
@@ -9137,24 +9139,25 @@ reads anywhere.
   answer and only compares it: none of it reaches SQL.
   The copy connects to three fixed hosts: `oauth2.googleapis.com`,
   `bigquery.googleapis.com` and `bigquerystorage.googleapis.com`. `egress` does not
-  hold it to them; the code does. Its bytes are bounded by
-  `max_copy_bytes_per_run`, counted from table and partition metadata: the changed
-  partitions of a mart that is copied in part, and the whole of any other. Before a
-  row is read they are reserved in the day's allowance, each mart that is read for at
-  least the 10 MiB that BigQuery bills a query for, and its query may bill no more
-  than was reserved for it. The two readings of the partitions' metadata are outside this limit: each
-  may bill 100 MiB, and reserves it of the same allowance. When the rows of a mart copied in
-  part differ, a second step reads it whole, once. When BigQuery would read more than a
-  mart's changed partitions, that step reads every mart whole that was to be copied in
-  part. Its plan is reserved first, and
-  both plans fit the same limit. The manifest that names the marts is read only once
-  no process that ran the project's code is left.
-  Column names and types reach SQL only as quoted identifiers and through the
-  core's own type table. A partition's id reaches SQL only as dates that the core
-  parsed from it. The step checks them again, refuses any other plan, and binds them
-  as parameters in the query and in the lake's delete. The catalog it writes is as
-  untrusted to the supervisor as the one a DuckDB build writes, and publish checks it
-  the same way.
+  hold it to them; the code does. Its DuckDB opens the lake's folder and nothing else,
+  neither a file nor a host, from before it attaches the lake. A link in that folder
+  would lead out of it, so the step refuses a folder that holds one. Its bytes are
+  bounded by `max_copy_bytes_per_run`, counted from table and partition metadata: the
+  changed partitions of a mart that is copied in part, and the whole of any other.
+  Before a row is read they are reserved in the day's allowance, each mart that is
+  read for at least the 10 MiB that BigQuery bills a query for, and its query may bill
+  no more than was reserved for it. The two readings of the partitions' metadata are
+  outside this limit: each may bill 100 MiB, and reserves it of the same allowance.
+  When the rows of a mart copied in part differ, a second step reads it whole, once.
+  When BigQuery would read more than a mart's changed partitions, that step reads
+  every mart whole that was to be copied in part. Its plan is reserved first, and both
+  plans fit the same limit. The manifest that names the marts is read only once no
+  process that ran the project's code is left. Column names and types reach SQL only
+  as quoted identifiers and through the core's own type table. A partition's id
+  reaches SQL only as dates that the core parsed from it. The step checks them again,
+  refuses any other plan, and binds them as parameters in the query and in the lake's
+  delete. The catalog it writes is as untrusted to the supervisor as the one a DuckDB
+  build writes, and publish checks it the same way.
 - The `raw_copy` step of the job `copy_raw` brings a BigQuery project's raw tables and
   dbt snapshots into `build.duckdb`, before the project moves to DuckDB alone (the same
   spec, D16). It gets the owner's credential as `marts_copy` does and connects to the

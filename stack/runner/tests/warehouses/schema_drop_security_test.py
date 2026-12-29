@@ -121,6 +121,42 @@ def test_unknown_dependent_preserves_all_candidates(proven: Proven) -> None:
                 connection.execute(statement)
 
 
+@pytest.mark.parametrize(
+    ("name", "macro"),
+    [
+        ("current_database", "() as 'other'"),
+        (
+            "duckdb_tables",
+            "() as table select null as schema_name, null as table_name, "
+            "false as internal, null as database_name where false",
+        ),
+        (
+            "duckdb_functions",
+            "() as table select null as schema_name, null as function_name, "
+            "false as internal, null as database_name where false",
+        ),
+    ],
+)
+def test_a_macro_with_a_built_ins_name_hides_nothing_from_a_prune(
+    proven: Proven, name: str, macro: str
+) -> None:
+    runs, proof = proven
+    warehouse = runs.warehouse
+    before = inventory(runs).relations
+    plan = warehouse.plan_prune(proof, EMPTY, frozenset())
+    with warehouse.prune_session(write=True) as connection:
+        connection.execute(f"create macro main.{name}{macro}")
+
+    with warehouse.prune_session(write=False) as connection:
+        found = warehouse.prune_catalog(connection, resolve_dependencies=False)
+    assert found.relations == before
+    assert warehouse.plan_prune(proof, EMPTY, frozenset()).exclusions == (
+        ("prune_unresolved_dependent", f"main.{name}"),
+    )
+    with pytest.raises(WarehouseError, match="prune_changed"):
+        warehouse.apply_prune(plan)
+
+
 def test_proven_stale_views_drop_before_raw_schema_without_cascade(
     proven: Proven,
 ) -> None:

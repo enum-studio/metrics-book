@@ -1662,8 +1662,9 @@ class DuckdbWarehouse(PruningWarehouse):
 
     def prune_schema_exists(self, connection: Any, schema: str) -> bool:
         row = connection.execute(
-            "select exists(select 1 from duckdb_schemas() where schema_name = ?"
-            " and database_name = current_database())",
+            "select exists(select 1 from system.main.duckdb_schemas() "
+            "where schema_name = ? "
+            "and database_name = system.main.current_database())",
             [schema],
         ).fetchone()
         if row is None or len(row) != 1 or type(row[0]) is not bool:
@@ -1720,34 +1721,43 @@ class DuckdbWarehouse(PruningWarehouse):
             return read_catalog(
                 connection.session.call("catalog", resolve_dependencies)
             )
-        (database,) = connection.execute("select current_database()").fetchone()
+        # DuckDB's functions by their full name: a macro in the file may have a
+        # built-in's.
+        (database,) = connection.execute(
+            "select system.main.current_database()"
+        ).fetchone()
         rows = connection.execute(
-            "select schema_name, table_name, 'table', null from duckdb_tables()"
-            " where not internal and database_name = current_database() "
-            "union all select schema_name, view_name, 'view', sql from duckdb_views()"
-            " where not internal and database_name = current_database() "
-            "union all select schema_name, sequence_name, 'other', null"
-            " from duckdb_sequences() where database_name = current_database() "
-            "union all select schema_name, index_name, 'other', null"
-            " from duckdb_indexes() where database_name = current_database() "
+            "select schema_name, table_name, 'table', null "
+            "from system.main.duckdb_tables() "
+            "where not internal and database_name = $1 "
+            "union all select schema_name, view_name, 'view', sql "
+            "from system.main.duckdb_views() "
+            "where not internal and database_name = $1 "
+            "union all select schema_name, sequence_name, 'other', null "
+            "from system.main.duckdb_sequences() where database_name = $1 "
+            "union all select schema_name, index_name, 'other', null "
+            "from system.main.duckdb_indexes() where database_name = $1 "
             "union all select schema_name, type_name, 'other', null "
-            "from duckdb_types() where not internal "
-            "and database_name = current_database()"
+            "from system.main.duckdb_types() where not internal "
+            "and database_name = $1",
+            [database],
         ).fetchall()
         relations = {(schema, name): kind for schema, name, kind, _ in rows}
         schemas = frozenset(
             row[0]
             for row in connection.execute(
-                "select schema_name from duckdb_schemas() where "
-                "database_name = current_database() and not internal"
+                "select schema_name from system.main.duckdb_schemas() "
+                "where database_name = $1 and not internal",
+                [database],
             ).fetchall()
         )
         if not resolve_dependencies:
             return Catalog(relations, {}, schemas)
         macro = connection.execute(
-            "select schema_name, function_name from duckdb_functions() "
-            "where not internal and database_name = current_database() "
-            "order by schema_name, function_name limit 1"
+            "select schema_name, function_name from system.main.duckdb_functions() "
+            "where not internal and database_name = $1 "
+            "order by schema_name, function_name limit 1",
+            [database],
         ).fetchone()
         if macro is not None:
             raise PruneBlockerError("prune_unresolved_dependent", ".".join(macro))
@@ -4249,7 +4259,7 @@ def refuse_planted_in(folder: Path) -> None:
     """Refuses anything in the raw lake's folder but folders and regular files. It
     names that one path, for what is beside it is data no other place holds."""
     try:
-        planted = first_not_plain(folder)
+        planted = lake.first_not_plain(folder)
     except OSError as error:
         raise build_file_unsafe(Path(error.filename or folder)) from error
     if planted is not None:
@@ -4305,30 +4315,11 @@ def refuse_unless_plain_files(top: Path) -> None:
     docs/security/threat_model.md (B5) states the remaining availability limit.
     """
     try:
-        plain = first_not_plain(top) is None
+        plain = lake.first_not_plain(top) is None
     except OSError as error:
         raise WarehouseError(f"{top.name} could not be read") from error
     if not plain:
         raise WarehouseError(f"{top.name} holds something other than regular files")
-
-
-def first_not_plain(top: Path) -> Path | None:
-    """The first path that is neither a folder nor a regular file: top itself, or one
-    under it."""
-
-    def unlistable(error: OSError) -> None:
-        # os.walk skips a folder it cannot list unless told otherwise, and a step can
-        # make one that DuckDB can still pass through to a FIFO or a link inside.
-        raise error
-
-    if not stat.S_ISDIR(top.lstat().st_mode):
-        return top
-    for root, folders, files in os.walk(top, onerror=unlistable):
-        for name in (*folders, *files):
-            mode = os.lstat(Path(root) / name).st_mode
-            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
-                return Path(root) / name
-    return None
 
 
 def read_marts(

@@ -44,6 +44,12 @@ def confine(credentials: DuckDbBaseCredentials, *folders: str | Path | None) -> 
     )
 
 
+def load_files(working_dir: str | None) -> Path | None:
+    """The folder of a pipeline's load files, not its parent, where dlt keeps its
+    trace and state."""
+    return Path(working_dir) / "load" if working_dir else None
+
+
 def holds_nothing(path: Path) -> bool:
     """Whether a load file is a whole JSON lines file without a byte in it. Only
     a compressed file, dlt's default, says where it ends. One that was cut short,
@@ -77,7 +83,7 @@ class Client(DuckDbClient):
         capabilities: DestinationCapabilitiesContext,
     ) -> None:
         super().__init__(schema, config, capabilities)
-        confine(config.credentials, config.pipeline_working_dir)
+        confine(config.credentials, load_files(config.pipeline_working_dir))
 
     def create_load_job(
         self,
@@ -118,7 +124,11 @@ class LakeClient(DuckLakeClient):
         # The lake's data folder is beside its catalog.
         catalog = config.credentials.catalog.database
         assert catalog, "a lake without a path would open the working folder"
-        confine(config.credentials, config.pipeline_working_dir, Path(catalog).parent)
+        confine(
+            config.credentials,
+            load_files(config.pipeline_working_dir),
+            Path(catalog).parent,
+        )
 
     def create_load_job(
         self,

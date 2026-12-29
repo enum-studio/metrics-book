@@ -360,19 +360,20 @@ def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
+            "enable_external_access": False,
             "extension_directory": extension,
         },
     )
     try:
         for (table,) in connection.execute(
-            "select table_name from duckdb_tables()"
+            "select table_name from system.main.duckdb_tables()"
         ).fetchall():
             kind = table.removeprefix("ducklake_")
             # The rows of small writes, which every read of the lake includes.
             if kind in OWN_TO_EACH | COVERED or kind.startswith("inlined_"):
                 continue
             ended = connection.execute(
-                "select count(*) from duckdb_columns() "
+                "select system.main.count_star() from system.main.duckdb_columns() "
                 "where table_name = ? and column_name = 'end_snapshot'",
                 [table],
             ).fetchone() == (1,)
@@ -403,7 +404,7 @@ def described(connection: Any, alias: str) -> dict[str, list[tuple[Any, ...]]]:
 def tables(connection: Any, alias: str) -> list[tuple[str, str]]:
     """The schema and name of each table."""
     found: list[tuple[str, str]] = connection.execute(
-        "select schema_name, table_name from duckdb_tables() "
+        "select schema_name, table_name from system.main.duckdb_tables() "
         "where database_name = ? order by 1, 2",
         [alias],
     ).fetchall()

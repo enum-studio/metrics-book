@@ -408,12 +408,16 @@ def count_statement(mart: str) -> str:
 
 
 def open_lake(folder: Path, extension: str, memory: str, threads: int) -> Any:
-    """The restored lake, with lake_step.attach's settings and the session in UTC."""
+    """The restored lake, with lake_step.attach's settings, the session in UTC and no
+    file or host outside the lake's folder."""
     os.umask(0o027)
     # Attaching a catalog that is not there would make an empty lake.
     if not lake_step.plain_file(folder / lake_step.CATALOG):
         raise CopyError(LAKE_UNOPENED)
     lake_step.plain_file(folder / lake_step.WAL)
+    # DuckDB follows a link out of the folder it is held to.
+    if lake.first_not_plain(folder) is not None:
+        raise CopyError(LAKE_UNOPENED)
     connection = duckdb.connect(
         config={
             "memory_limit": memory,
@@ -428,6 +432,9 @@ def open_lake(folder: Path, extension: str, memory: str, threads: int) -> Any:
     connection.load_extension("ducklake")
     # Partitions are cut at BigQuery's days, which are UTC, wherever the server is.
     connection.execute("set TimeZone = 'UTC'")
+    # The rows come through the client. Attaching reads the catalog, so this is first.
+    for statement in ddl.confinement(folder):
+        connection.execute(statement)
     connection.execute(lake_step.attach_statement(folder))
     connection.execute("set lock_configuration = true")
     return connection

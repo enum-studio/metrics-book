@@ -179,7 +179,7 @@ def orders(
   connection = duckdb.connect(config={"temp_directory": os.environ["TMPDIR"]})
   ```
 
-- The load's own DuckDB opens dlt's files and nothing else, so
+- The load's own DuckDB opens its own load files and nothing else, so
   `dlt.current.pipeline().sql_client()` cannot read another file or attach a
   database: DuckDB answers "file system operations are disabled by configuration".
   A source that needs one opens its own connection, as above, and yields the rows
