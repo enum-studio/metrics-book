@@ -78,7 +78,7 @@ If Shared is large and you have few images, check your version. Up to BuildKit 0
 
 ## Clean in this order
 
-Images first, because removing one hands its layers back to the cache.
+Images first, because removing one hands its layers back to the cache. We checked these commands and the settings above against Docker's docs and source code, but didn't run this exact list for this post. So look at what each prune says it will remove before you confirm.
 
 1. `docker container prune` removes stopped containers, which otherwise keep their images. Whatever they wrote outside a volume goes with them, logs included, so read `docker ps -a` first.
 2. `docker image prune` removes images with no tag. To go further, `docker image prune -a --filter until=72h` removes every image older than three days that no container uses, pulled or built here, also those you never pushed anywhere. With the containerd image store the age counts from when the image arrived on this machine, and not from the date in `docker image ls`.
