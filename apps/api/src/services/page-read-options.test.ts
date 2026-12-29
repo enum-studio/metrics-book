@@ -178,10 +178,18 @@ function read(
     described,
     lanes,
     async run(options?: PageReadOptions, chosen: Record<string, string> = {}) {
+      const listed = page.filters ?? ["period", "compare", "market"];
       const started = await pageRead.start(
         principal,
         "sales/overview",
-        { filters: { market: ["DK"], ...chosen } },
+        {
+          // A page refuses a filter it does not list.
+          filters: Object.fromEntries(
+            Object.entries({ market: ["DK"], ...chosen }).filter(([name]) =>
+              listed.includes(name),
+            ),
+          ),
+        },
         "request-1",
         options,
       );

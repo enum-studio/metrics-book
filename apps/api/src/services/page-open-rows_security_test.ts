@@ -490,20 +490,27 @@ describe("the open rows of an export", () => {
 
   it("writes the values it is filtered by as text", async () => {
     const value = "![x](//evil.example)\n\n# Heading";
-    const { text } = await read(
-      { currency: value, country: [value] },
-      {
-        page: {
-          filters: ["period", "compare", "currency", "country"],
-          filter_definitions: [
-            { name: "period", kind: "period", default: "last_month" },
-            { name: "compare", kind: "compare", default: "none" },
-            { name: "currency", kind: "currency", default: "EUR" },
-            { name: "country", kind: "dimension", dimension: CATEGORY },
-          ],
+    const inCurrency = (currency: string) =>
+      read(
+        { currency: value, country: [value] },
+        {
+          page: {
+            filters: ["period", "compare", "currency", "country"],
+            filter_definitions: [
+              { name: "period", kind: "period", default: "last_month" },
+              { name: "compare", kind: "compare", default: "none" },
+              { name: "currency", kind: "currency", default: currency },
+              { name: "country", kind: "dimension", dimension: CATEGORY },
+            ],
+          },
         },
-      },
-    );
+      );
+    // Only the page's own currency is written. A caller's other one is refused.
+    await expect(inCurrency("EUR")).rejects.toMatchObject({
+      code: "pages.filter_value_unknown",
+      field: "filters.currency",
+    });
+    const { text } = await inCurrency(value);
     const written = "!\\[x\\](//evil.example) # Heading";
     expect(text).toContain(`Currency: ${written}.`);
     expect(text).toContain(`country: ${written}.`);

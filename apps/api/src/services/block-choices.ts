@@ -150,6 +150,27 @@ export function refuseBlockViews(sections: Sections, search: FilterSearch) {
   }
 }
 
+/** Refuses a picture's choice in any other file, which shows each block as its page opens it. */
+export function refuseUnusedViews(search: FilterSearch) {
+  for (const [key, given] of Object.entries(search)) {
+    const asked = blockViewOf(key);
+    if (asked === undefined) continue;
+    throw new ServiceError(
+      400,
+      "pages.choice_not_offered",
+      `Only a picture of a block shows it by ${asked.view}.`,
+      undefined,
+      {
+        field: `filters.${key.slice(0, 80)}`,
+        value: [given].flat().join(",").slice(0, 80),
+        rule: "A page as text, a PDF or slides shows each block as the page opens it. Its trends take a step, its tables a split and open rows.",
+        suggestion:
+          "Leave the key out, or export the block with format png and block.",
+      },
+    );
+  }
+}
+
 /** The open rows of one table as an export draws it, and the place their filters name. */
 export type TableOpenRows = OpenRows & { place: string };
 

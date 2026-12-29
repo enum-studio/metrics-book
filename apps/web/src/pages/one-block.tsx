@@ -11,6 +11,7 @@ import {
   blockChoices,
   offeredBlockChoices,
   openFilters,
+  pageOwnFilters,
 } from "./filters";
 import { PageReadContext, pageReadQuery } from "./page-read";
 import { usePageFilters } from "./use-filters";
@@ -42,14 +43,10 @@ export function useOneBlock(
   }, [kept, place, page.data?.sections, values]);
   const own = useMemo(
     () => ({
-      ...Object.fromEntries(
-        Object.entries(kept).filter(([name]) =>
-          (page.data?.filters ?? []).includes(name),
-        ),
-      ),
+      ...pageOwnFilters(page.data, kept),
       ...choices.chosen,
     }),
-    [kept, page.data?.filters, choices],
+    [kept, page.data, choices],
   );
   // Kept before the page came to need a filter, the block has no value for it.
   const [open] = openFilters(page.data?.filter_definitions ?? [], own);

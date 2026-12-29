@@ -99,6 +99,10 @@ edits (`mb help layouts`). With `--png` it downloads the deployed PNG, with its
 UTC `rendered_at` and deployed `git_sha`, which local edits reach by a deployment.
 Export with `mb page export partners/overview --markdown --out overview.md --json`.
 Repeat `--filter country=DK` for filters, and use `--parameter P-1` for an entity.
+A filter the page does not list, a period or comparison without that name (periods
+are names such as `last_month`, never dates) and, in Markdown and `get_page`, a value
+no row has are refused with what the page takes (`pages.filter_not_offered`,
+`pages.filter_value_unknown`). Send the `suggestion`; do not drop the filter.
 A dimension filter in `shell.yml` may set `default: DK`, one value: each page that
 lists the filter opens on it, in the web app, page reads, exports and `get_page`.
 A page that leaves the filter out of its `filters` is not narrowed. To read every
