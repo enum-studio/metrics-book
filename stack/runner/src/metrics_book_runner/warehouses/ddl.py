@@ -155,7 +155,17 @@ def allow_only_directory(
     connection: duckdb.DuckDBPyConnection, *directories: Path
 ) -> None:
     """Shuts the connection off from every file outside directories, for good."""
+    for statement in (*confinement(*directories), "set lock_configuration = true"):
+        connection.execute(statement)
+
+
+def confinement(*directories: Path | str) -> tuple[str, str]:
+    """The statements that leave a connection no file outside directories, and no
+    host. DuckDB takes neither back while the database is open. The list is made by
+    DuckDB's own function, named in full: a file that is open already may hold
+    names of its own."""
     allowed = ", ".join(string_literal(f"{folder}/") for folder in directories)
-    connection.execute(f"set allowed_directories = [{allowed}]")
-    connection.execute("set enable_external_access = false")
-    connection.execute("set lock_configuration = true")
+    return (
+        f"set allowed_directories = system.main.list_value({allowed})",
+        "set enable_external_access = false",
+    )

@@ -1,10 +1,9 @@
-"""Column lineage of dbt models, traced with sqlglot over their compiled SQL."""
+"""Column lineage of dbt models, traced over their compiled SQL: with sqlglot, and
+only as far as `column_proof`, a second reading of the same query, agrees."""
 
 import logging
-import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from typing import Literal
 
 from sqlglot import exp
@@ -15,6 +14,15 @@ from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import Scope, build_scope, traverse_scope
 from sqlglot.schema import MappingSchema
 
+from metrics_book.column_proof import (
+    STUMBLED,
+    STUMBLES,
+    ColumnReader,
+    Proof,
+    not_understood,
+    parts_of,
+    relation_parts,
+)
 from metrics_book.undeclared_reads import undeclared_reads
 
 EdgeType = Literal["pass_through", "rename", "transformation"]
@@ -98,6 +106,7 @@ class _Relation:
     columns: tuple[tuple[str, str], ...]
     partial: bool
     open: bool
+    in_order: bool
 
 
 @dataclass(frozen=True)
@@ -169,13 +178,6 @@ def _fixed(model: CompiledModel) -> CompiledModel:
     return replace(model, columns=tuple(model.columns))
 
 
-@lru_cache(maxsize=16_384)
-def _relation_parts(relation: str, dialect: str) -> tuple[str, ...]:
-    return _parts(
-        normalize_identifiers(exp.to_table(relation, dialect=dialect), dialect)
-    )
-
-
 class _Known:
     """The relations a trace may read, and which of them one query reads."""
 
@@ -185,12 +187,14 @@ class _Known:
         dialect: str,
         partial: Collection[str] = (),
         open_relations: Collection[str] = (),
+        in_order: Collection[str] = (),
     ) -> None:
         self.schema = schema
         self.dialect = dialect
         self.partial = partial
         self.open_relations = open_relations
-        self.names = {_relation_parts(r, dialect): r for r in schema}
+        self.in_order = in_order
+        self.names = {relation_parts(r, dialect): r for r in schema}
         # Two spellings of one relation, or names of different depths, make
         # sqlglot's answer depend on the whole schema.
         self.unambiguous = (
@@ -209,6 +213,7 @@ class _Known:
                     tuple(columns.items()),
                     name in self.partial,
                     name in self.open_relations,
+                    name in self.in_order,
                 )
             )
         return tuple(found)
@@ -227,25 +232,31 @@ class _Known:
         for table in query.find_all(exp.Table):
             if not isinstance(table.this, exp.Identifier):
                 return None
-            relation = self.names.get(_parts(table))
+            relation = self.names.get(parts_of(table))
             if relation is not None:
                 read[relation] = None
             elif len(table.parts) > 1 or table.name.lower() not in ctes:
                 return None
         try:
             scopes = traverse_scope(query)
-        except SqlglotError:
+        except _FAILURES:
             return None
         # A CTE's name read where that CTE is not in scope is a relation's.
         for scope in scopes:
             for source in scope.sources.values():
-                if isinstance(source, exp.Table) and _parts(source) not in self.names:
+                if isinstance(source, exp.Table) and parts_of(source) not in self.names:
                     return None
         return self.describe(read) if read else None
 
 
 class _TraceError(Exception):
     """A column whose parents sqlglot cannot name; the message is the reason."""
+
+
+# What tracing a query raises where it cannot: sqlglot a ValueError for a branch
+# without the column and an AssertionError for a statement in a query's place, and
+# Python a RecursionError for a query nested too deeply.
+_FAILURES = (*STUMBLES, _TraceError, RecursionError)
 
 
 class _Warnings(logging.Handler):
@@ -263,8 +274,11 @@ class _Tracer:
         schema: Mapping[str, Mapping[str, str]],
         dialect: str,
         open_relations: Collection[str] = (),
+        partial: Collection[str] = (),
+        in_order: Collection[str] = (),
     ) -> None:
         self.dialect = dialect
+        self.reader = ColumnReader(schema, dialect, partial, open_relations, in_order)
         # Relations whose schema may leave columns out, such as a dbt source
         # declaring only some: reading another of their columns is an edge.
         self.open_relations = frozenset(open_relations)
@@ -275,7 +289,7 @@ class _Tracer:
                 exp.to_table(relation, dialect=dialect), dialect
             )
             self.schema.add_table(table, dict(columns), dialect=dialect)
-            self.relation_names[_parts(table)] = relation
+            self.relation_names[parts_of(table)] = relation
 
     def qualify(self, parsed: exp.Expr) -> exp.Expr:
         return qualify(
@@ -291,12 +305,16 @@ class _Tracer:
         model: CompiledModel,
         parsed: exp.Expr | None = None,
         statement: exp.Expr | None = None,
+        proof: Proof | None = None,
     ) -> tuple[list[ColumnEdge], list[UnresolvedColumn]]:
-        """`parsed` is the model's SQL already parsed, and `statement` what
-        `qualify` made of it, which this call may change."""
+        """`parsed` is the model's SQL already parsed, `statement` what `qualify`
+        made of it, which this call may change, and `proof` its second reading.
+        A column is traced only where the two readings agree."""
         try:
             if parsed is None:
                 parsed = _parse(model.compiled_sql, self.dialect)
+            if proof is None:
+                proof = self.reader.read(parsed, model.compiled_sql)
             renamed = _renamed_relation(parsed)
             if renamed:
                 raise _TraceError(renamed)
@@ -309,7 +327,7 @@ class _Tracer:
             scope = build_scope(statement)
             if scope is None:
                 raise _TraceError("the compiled SQL is not a query")
-        except (SqlglotError, _TraceError) as error:
+        except _FAILURES as error:
             reason = f"the compiled SQL cannot be analysed: {_describe(error)}"
             return [], [UnresolvedColumn(model.name, c, reason) for c in model.columns]
 
@@ -318,7 +336,8 @@ class _Tracer:
         for column in model.columns:
             try:
                 parents = self._column_parents(column, statement, scope)
-            except (_TraceError, SqlglotError) as error:
+                _agree(column, parents, proof)
+            except _FAILURES as error:
                 reason = _describe(error)
                 unresolved.append(UnresolvedColumn(model.name, column, reason))
                 continue
@@ -374,7 +393,7 @@ class _Tracer:
             return cached
         # A whole row, a nested * or COLUMNS() reads columns lineage() does not
         # name, so the item may carry any of them.
-        opaque = _opaque(node.expression)
+        opaque = _opaque(node.expression, self.dialect)
         if opaque:
             raise _TraceError(opaque)
         if not node.downstream and _reads_columns(node.expression):
@@ -412,7 +431,7 @@ class _Tracer:
         if read is None:
             raise _TraceError(f"{leaf.name} is not a column the select item reads")
         column = read.name
-        key = _parts(table)
+        key = parts_of(table)
         relation = self.relation_names.get(key, ".".join(key))
         known = self.schema.find(table, raise_on_missing=False)
         if (
@@ -429,25 +448,28 @@ def column_edges(
     schema: Mapping[str, Mapping[str, str]],
     dialect: str,
     kept: KeptTraces | None = None,
+    in_order: Collection[str] = (),
 ) -> ColumnTrace:
     """Traces each model's columns to the physical columns they read.
 
     `schema` maps a relation name, written as dbt's `relation_name` writes it,
     to its columns and their types. It must hold every relation the models
     read, or their `select *` cannot be expanded. `dialect` is the
-    warehouse's `sql_dialect`.
+    warehouse's `sql_dialect`. `in_order` names the relations whose columns the
+    schema lists in the order the warehouse stores them.
 
     Returns a `ColumnTrace`: `edges` holds one `ColumnEdge` per physical
     parent column of each model column, and `unresolved` holds an
-    `UnresolvedColumn(model, column, reason)` for each model column sqlglot
-    cannot trace. Such a column has no edge, and neither has one it traces
-    in part, so a reader never takes a part for the whole. When the SQL does
+    `UnresolvedColumn(model, column, reason)` for each model column that
+    cannot be traced: sqlglot and `column_proof` have to agree on it. Such a
+    column has no edge, and neither has one traced in part, so a reader never
+    takes a part for the whole. When the SQL does
     not parse or qualify, every column of that model is unresolved.
 
     A model whose SQL and relations equal those of its trace in `kept` is not
     traced again.
     """
-    known = _Known(schema, dialect)
+    known = _Known(schema, dialect, in_order=in_order)
     whole: _Tracer | None = None
     edges: list[ColumnEdge] = []
     unresolved: list[UnresolvedColumn] = []
@@ -460,10 +482,11 @@ def column_edges(
                 parsed = None
             relations = known.read_by(parsed) if parsed else None
             if relations is None:
-                whole = whole or _Tracer(schema, dialect)
+                whole = whole or _Tracer(schema, dialect, in_order=in_order)
                 found = whole.trace(model, parsed)
             else:
-                found = _Tracer(_described(relations), dialect).trace(model, parsed)
+                read = _Tracer(_described(relations), dialect, in_order=in_order)
+                found = read.trace(model, parsed)
             trace = ModelTrace(None, (), tuple(found[0]), tuple(found[1]))
             if kept:
                 kept.keep("edges", model, dialect, relations, trace)
@@ -473,7 +496,14 @@ def column_edges(
 
 
 def _parse(sql: str, dialect: str) -> exp.Expr:
-    parsed: exp.Expr = exp.maybe_parse(sql, dialect=dialect)
+    try:
+        parsed: exp.Expr = exp.maybe_parse(sql, dialect=dialect)
+    except RecursionError as error:
+        raise SqlglotError(_TOO_DEEP) from error
+    except SqlglotError:
+        raise
+    except STUMBLES as error:
+        raise SqlglotError(STUMBLED) from error
     return parsed
 
 
@@ -534,7 +564,8 @@ def _trace_parsed(
     partial: Collection[str],
     open_relations: Collection[str],
 ) -> ModelTrace:
-    tracer = _Tracer(schema, dialect, open_relations)
+    tracer = _Tracer(schema, dialect, open_relations, partial)
+    proof = tracer.reader.read(parsed, model.compiled_sql)
     ctes = {cte.alias_or_name.lower() for cte in parsed.find_all(exp.CTE)}
     relations: list[str] = []
     for table in parsed.find_all(exp.Table):
@@ -543,7 +574,7 @@ def _trace_parsed(
             continue
         if not table.args.get("db") and table.name.lower() in ctes:
             continue
-        key = _parts(normalize_identifiers(table.copy(), dialect))
+        key = parts_of(normalize_identifiers(table.copy(), dialect))
         relations.append(tracer.relation_names.get(key, ".".join(key)))
     relations = list(dict.fromkeys(relations))
     unknown = [r for r in relations if r not in schema or r in partial]
@@ -555,11 +586,17 @@ def _trace_parsed(
     statement: exp.Expr | None = None
     reason = ""
     duplicated: set[str] = set()
+    try:
+        unnamed = _unnamed_item(parsed)
+    except _FAILURES as error:
+        unnamed = f"the compiled SQL cannot be analysed: {_describe(error)}"
     if starred and unknown:
         reason = f"a * reads {unknown[0]}, whose columns are not all declared"
+    elif not isinstance(parsed, exp.Query):
+        reason = "the model is no select: write one that names each column"
     elif by_name := _by_name(parsed):
         reason = by_name
-    elif unnamed := _unnamed_item(parsed):
+    elif unnamed:
         reason = unnamed
     else:
         try:
@@ -575,7 +612,10 @@ def _trace_parsed(
                 outputs, reason, duplicated = _output_names(
                     [item.alias_or_name for item in selects], dialect
                 )
-        except SqlglotError as error:
+                if outputs is not None and not _same_names(outputs, proof):
+                    outputs = None
+                    reason = proof.doubt or "its outputs can be named in two ways"
+        except _FAILURES as error:
             reason = f"the compiled SQL cannot be analysed: {_describe(error)}"
     names = list(model.columns)
     seen = {spelled(name, dialect) for name in names}
@@ -587,6 +627,7 @@ def _trace_parsed(
         CompiledModel(model.name, model.relation, model.compiled_sql, names),
         parsed,
         statement,
+        proof,
     )
     if duplicated:
         # The warehouse renames all but one of them, and which is which is
@@ -607,7 +648,7 @@ def _trace_parsed(
             partial,
             dialect,
         )
-    except SqlglotError as error:
+    except _FAILURES as error:
         # What it reads is unknown, so no column of it counts as traced.
         outputs = None
         reason = f"the compiled SQL cannot be analysed: {_describe(error)}"
@@ -621,6 +662,24 @@ def _trace_parsed(
         reason,
         undeclared,
     )
+
+
+def _agree(column: str, parents: _Parents, proof: Proof) -> None:
+    """Raises unless the second reading is sure of the column and names no origin
+    that lineage() left out."""
+    second = proof.column(column.lower())
+    if second.doubt:
+        raise _TraceError(second.doubt)
+    first = {(relation, name.lower()) for relation, name in parents}
+    if left_out := sorted(second.origins - first):
+        read = ".".join(left_out[0])
+        raise _TraceError(f"the SQL can be read two ways, and one reads {read} too")
+
+
+def _same_names(outputs: Sequence[str], proof: Proof) -> bool:
+    return proof.columns is not None and [name.lower() for name in outputs] == [
+        column.name for column in proof.columns
+    ]
 
 
 def _output_names(
@@ -686,58 +745,11 @@ def _by_name(query: exp.Expr) -> str:
     return ""
 
 
-# The functions sqlglot types that read the session rather than a column:
-# whatever a hook or a setting put there may be a tagged value.
-_SESSION = re.compile(r"(Current|Session)\w*")
-_CLOCK = frozenset(
-    {"CurrentDate", "CurrentDatetime", "CurrentTime", "CurrentTimestamp"}
-    | {"CurrentTimestampLTZ"}
-)
-# Every node type the tracer understands, apart from typed functions: each
-# carries no value but the columns lineage() names beneath it.
-_UNDERSTOOD: tuple[type[exp.Expr], ...] = (
-    exp.Column,
-    exp.Alias,
-    exp.Identifier,
-    exp.Literal,
-    exp.Boolean,
-    exp.Null,
-    exp.Var,
-    exp.DataType,
-    exp.DataTypeParam,
-    exp.Interval,
-    exp.Binary,
-    exp.Unary,
-    exp.Between,
-    exp.In,
-    exp.Case,
-    exp.Distinct,
-    exp.Window,
-    exp.WindowSpec,
-    exp.Order,
-    exp.Ordered,
-    exp.Bracket,
-    exp.Tuple,
-    exp.Slice,
-    exp.Filter,
-    exp.Where,
-    exp.AtTimeZone,
-    exp.IgnoreNulls,
-    exp.RespectNulls,
-    exp.Limit,
-    exp.HavingMax,
-)
-
-
-def _opaque(item: exp.Expr) -> str:
+def _opaque(item: exp.Expr, dialect: str) -> str:
     """Why a select item may carry a value lineage cannot name; empty when
-    every node of it is one the tracer understands.
+    every node of it is understood.
 
-    The list is of what is understood, never of what is not: a column, an
-    alias, a literal, an operator, CASE, CAST, COALESCE and a function sqlglot
-    types. A whole row, a nested *, COLUMNS(), a positional column, a
-    parameter, an untyped function such as a UDF, a macro or getvariable(),
-    and a function reading the session are each opaque."""
+    `not_understood` holds the list of what is."""
     stack: list[exp.Expr] = [item]
     while stack:
         node = stack.pop()
@@ -745,42 +757,27 @@ def _opaque(item: exp.Expr) -> str:
             # lineage() traces a scalar subquery's own select items, each
             # checked as it is reached; one it cannot place it warns about.
             continue
-        reason = _not_understood(item, node)
+        reason = not_understood(item, node, dialect)
         if reason:
             return reason
         stack.extend(node.iter_expressions())
     return ""
 
 
-def _not_understood(item: exp.Expr, node: exp.Expr) -> str:
-    name = type(node).__name__
-    if isinstance(node, exp.TableColumn):
-        return f"{item.sql()} reads the whole row of {node.sql()}"
-    if isinstance(node, exp.Columns):
-        return f"{item.sql()} reads columns by pattern through COLUMNS()"
-    if isinstance(node, exp.Star):
-        if isinstance(node.parent, exp.Count) and not any(node.args.values()):
-            return ""
-        return f"{item.sql()} reads every column through *"
-    if isinstance(node, exp.Column) and isinstance(node.this, exp.Star):
-        return f"{item.sql()} reads every column through *"
-    if isinstance(node, (exp.Anonymous, exp.AnonymousAggFunc)):
-        called = node.name or "a function"
-        return f"{item.sql()} calls {called}, which the tracer cannot see into"
-    if isinstance(node, exp.Func):
-        if _SESSION.fullmatch(name) and name not in _CLOCK:
-            return f"{item.sql()} reads the session through {node.sql()}"
-        return ""
-    if isinstance(node, _UNDERSTOOD) or name.startswith("JSONPath"):
-        return ""
-    return f"{item.sql()} holds {node.sql()}, which the tracer does not understand"
-
-
 def _reads_columns(item: exp.Expr) -> bool:
     return any(isinstance(node, exp.Column) for node in item.walk())
 
 
-def _describe(error: SqlglotError | _TraceError) -> str:
+_TOO_DEEP = "the query is nested too deeply"
+
+
+def _describe(error: Exception) -> str:
+    if isinstance(error, RecursionError):
+        return _TOO_DEEP
+    if isinstance(error, (AttributeError, LookupError, TypeError)):
+        return STUMBLED
+    if isinstance(error, AssertionError):
+        return "a statement stands in it where a query does"
     # A parse error's text quotes the SQL with terminal colours; keep the place.
     if isinstance(error, ParseError) and error.errors:
         first = error.errors[0]
@@ -861,10 +858,6 @@ def _name_branch(branch: exp.Expr, names: Sequence[str]) -> None:
 
 def _stronger(first: _Hop, second: _Hop) -> _Hop:
     return first if _STRENGTH[first] >= _STRENGTH[second] else second
-
-
-def _parts(table: exp.Table) -> tuple[str, ...]:
-    return tuple(part.name for part in table.parts)
 
 
 def spelled(name: str, dialect: str) -> str:
