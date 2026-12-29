@@ -19,6 +19,8 @@ People connect from the app: Settings, "My connected apps", "Connect an app" sho
 | Codex | `codex mcp add metrics-book --url <URL>`, then `codex mcp login metrics-book`. |
 | Cursor | Add `{"mcpServers": {"metrics-book": {"url": "<URL>"}}}` under Cursor Settings, MCP, then Connect. |
 
+A project that is open without sign-in, such as the [public demo](https://demo.metricsbook.io), needs no sign-in here either. Add the URL and stop there: the connector offers no OAuth, so there is nothing to authenticate and `codex mcp login` has nothing to do.
+
 Client menus change; the server URL and OAuth contract are the same for all of them. A client must support Streamable HTTP, OAuth discovery, PKCE S256 and the resource parameter. Metrics Book supports Client ID Metadata Documents and dynamic registration as a fallback. The command line, `mb login`, signs in with a device code instead.
 
 1. Open the connection in your client and follow its sign-in link.
