@@ -40,7 +40,8 @@ Points 1 and 2 were tried on 29 December 2026 with dbt OSS 2.0.15; [what was tri
    It also changes threading, compile error handling and unit test order.
 
 v2's missing Postgres adapter was a reason too.
-It no longer is: a project builds on DuckDB, BigQuery or Snowflake.
+It no longer is: a project builds in DuckDB or BigQuery.
+Snowflake is planned, and `mb check` refuses it.
 
 The core's sqlglot column lineage covers what Fusion's proprietary lineage would add, so a move would gain no open feature the stack lacks.
 
@@ -71,7 +72,7 @@ The settings were read back from inside the build with `current_setting`.
 dbt 1.12 applied all of them.
 Each version also built on a lake the other had written.
 
-Not tried: the runner itself, the jobs image or Linux, the example project, publishing a built lake, the lineage and catalog readers, profiling, a lake with a Postgres catalog, BigQuery and Snowflake.
+Not tried: the runner itself, the jobs image or Linux, the example project, publishing a built lake, the lineage and catalog readers, profiling, a lake with a Postgres catalog, BigQuery, and Snowflake, which is planned.
 
 Sources, read 29 November 2026. The adapter's behaviour above is from our own runs, which differ from the third one:
 - [dbt Core v2 is here](https://docs.getdbt.com/blog/dbt-core-v2-is-here) (dbt Labs)
