@@ -6,6 +6,10 @@ A publish draws every page once per role and theme, and the chain waits for it.
 Thirteen end-to-end groups drew them for no test. They now set `reports: previews: false`, as a
 project may (`without_previews` in `stack/e2e/e2e_selection.py`). No test is removed.
 
+Measured one after the other on the same quiet server, with 4 workers:
+`test_semantic_filters.py` took 36 minutes before and 18 after, 128 and 58 worker minutes.
+The groups that start one stack for many tests gain little.
+
 | Group | No longer measured | Still measured |
 |---|---|---|
 | `main_semantic` and its six oracle groups, `main_conventions`, `anfra_upgrade`, `anfra_upgrade_grouped` | That the main copy's 16 report previews pass on their stacks too, and the preview attribute check inside the `mb check` of `test_conventions` (`preview_attributes_security_test.py` proves it) | The same copy's previews in `main`: `template_previews_security_test.py`, `preview_store_security_test.py` |
