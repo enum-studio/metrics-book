@@ -62,6 +62,8 @@ elif args[0] == "run" and "--detach" not in args:
         if "/new" in mounts:
             script = script.replace("/new", mounts["/new"])
         sys.exit(subprocess.run(["sh", "-c", script]).returncode)
+    if "/new" in mounts:
+        sys.exit("broken" in Path(mounts["/new"]).read_text())
     if args[-2:-1] == ["-rf"]:
         shutil.rmtree(args[-1])
     built = re.search(r"demo_stack\.py build \S+ (\S+) ", args[-1])
@@ -269,6 +271,38 @@ def test_a_stack_whose_sender_is_not_up_says_why_and_is_not_switched_to(
     assert "the sender is not up: jobs runs no action worker" in done.stderr
     assert demo.caddyfile.read_text() == "old\n"
     assert not (demo.root / "live").exists()
+
+
+def test_a_switch_keeps_the_edges_other_sites_and_drops_a_broken_one(
+    demo: Demo,
+) -> None:
+    sites = demo.caddyfile.parent / "sites"
+    sites.mkdir()
+    good = "counts.example.com {\n\treverse_proxy 127.0.0.1:18999\n}\n"
+    (sites / "a.caddy").write_text("broken {\n")
+    (sites / "b.caddy").write_text(good)
+    (sites / "c.txt").write_text("notes\n")
+    (sites / "d.caddy").symlink_to(sites / "gone")
+    (sites / "e.caddy").mkdir()
+
+    done = demo.run("deploy", "0.5.40", app=APP)
+
+    assert done.returncode == 0, done.stderr
+    served = caddyfile(("demo.metricsbook.io", 18790), ("orders.example.com", 18791))
+    assert demo.caddyfile.read_text() == f"{served}\n{good}"
+    assert f"WARNING: {sites}/a.caddy does not validate" in done.stderr
+    assert f"WARNING: {sites}/d.caddy does not validate" in done.stderr
+    assert f"WARNING: {sites}/e.caddy does not validate" in done.stderr
+    assert "b.caddy" not in done.stderr
+    stack = (demo.root / "live").read_text().strip()
+    assert not list(Path(stack).glob("Caddyfile.*"))
+
+    # The live stack again takes up a changed site, and is not offered for removal.
+    (sites / "b.caddy").write_text(good.replace("counts", "count"))
+    again = demo.run("switch", stack)
+    assert again.returncode == 0, again.stderr
+    assert "\ncount.example.com {" in demo.caddyfile.read_text()
+    assert "previous stack" not in again.stderr
 
 
 def test_a_try_is_checked_and_never_live(demo: Demo) -> None:
