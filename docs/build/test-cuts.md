@@ -916,3 +916,13 @@ writes, with their hostile cases, by `look.test.tsx` and
 No longer measured: that the `dbt build` step of a chain records
 `full_refresh: true`. `test_transform.py::test_a_full_refresh_rebuilds_an_incremental_mart_that_lost_a_column`
 still reads that record.
+
+## Shorter runner tests, with every case kept (29 December 2026)
+
+No test, case or assertion is removed. Three files made the same real runs again for
+each test.
+
+| Test file | Before | Now |
+|---|---|---|
+| `raw_copy_security_test.py`, `test_raw_copy.py` | Each test built, copied and published the same project first | One such run for each worker. A test gets a copy of the folder it left, at the same path, and of what the stand-ins of BigQuery and Postgres held |
+| `build_file_steps_security_test.py` | Each test built and published three times in a container of its own | Three such runs for each worker. A test still gets its own container, with a copy of the volumes, the build file and the rows in Postgres |
