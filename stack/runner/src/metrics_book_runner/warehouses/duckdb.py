@@ -1495,7 +1495,12 @@ class DuckdbWarehouse(PruningWarehouse):
         if not in_lake:
             found = schema in self.raw_lake.loaded_schemas()
         elif self.build_path.exists():
-            with duckdb.connect(str(self.build_path), read_only=True) as connection:
+            # The load child asks, and holds the pipeline's credentials.
+            with duckdb.connect(
+                str(self.build_path),
+                read_only=True,
+                config={"enable_external_access": False},
+            ) as connection:
                 found = schema in raw_lake.loaded_schemas(connection)
         else:
             found = False

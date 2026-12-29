@@ -1221,7 +1221,8 @@ before publish. The suggestion is to read `{{ this }}` in a subquery.
 `policy_tags.lineage_untagged`: field `<file>:<model>.<column>.meta.policy_tags`,
 value the tag. Masking applies only declared tags, so a column whose lineage
 reaches a column carrying a tag carries it too or declassifies it with a
-reason. `mb check` traces the SQL `dbt compile` writes offline, and fails
+reason. `mb check` traces the SQL `dbt compile` writes offline. It reads each
+query twice, trusts an origin only where both readings agree, and fails
 closed: a column it cannot trace takes every tag upstream of its model, a model
 reading a relation outside its `depends_on` reaches every tag, and a model
 reading its own table, as an incremental one does, takes every tag above it and

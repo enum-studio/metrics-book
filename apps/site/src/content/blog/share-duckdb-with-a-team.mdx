@@ -1,0 +1,122 @@
+---
+title: "DuckDB for a whole team: ways to share one database"
+description: "A read-only file, a file over HTTP, Quack, DuckLake, MotherDuck or your own API. The same small job through each, what happened, and which to choose."
+headline: "DuckDB for a whole team: six ways to share one database"
+topic: DuckDB and dbt
+published: 2026-12-29
+cover: { text: "one database, many people", note: "Six ways to share DuckDB, five tested" }
+related: [blog/swap-duckdb-file-while-reading, blog/duckdb-tables-or-parquet-views, glossary/headless-bi]
+---
+
+DuckDB runs inside your program, so to share one database you have to decide who opens the file and who may write. If the data changes on a schedule and everyone's on one machine, a read-only file is enough. If several people write, look at Quack or DuckLake. If readers need different rights, or aren't people, put an API in front.
+
+We build one of these options, an API in front of DuckDB (Metrics Book), so weigh our view of that one accordingly.
+
+The job we gave each option is small. A table holds three orders worth 60. A colleague reads the total. An analyst adds an order of 40. The colleague, still connected, reads again, and then tries to delete the orders. We ran five options on DuckDB 1.5.6 and 2.0.1, all on one Mac on 29 December 2026. The sixth we only read about.
+
+| Option | Best for | Colleague saw the new order | Colleague could delete | Licence and price |
+|---|---|---|---|---|
+| One read-only file | Data that changes on a schedule | The analyst couldn't write | Not in read-only mode | DuckDB, MIT, free |
+| File over HTTP or S3 | Publishing to people elsewhere | Only after reconnecting | No | MIT, you pay storage |
+| Quack server | People who write SQL and write data | Yes | Yes | MIT, you run a server |
+| DuckLake with Postgres | Several writers, growing data | Yes | Yes, unless the Postgres role forbids it | MIT, you run Postgres |
+| Your own API | Fixed questions, many kinds of reader | Yes | Not unless you build it | Whatever you build |
+| MotherDuck | No servers to run | Not tested | Not tested | Commercial, free tier |
+
+## One file that everyone opens read-only
+
+**What it is.** A `.duckdb` file on a server or a shared disk, opened with `read_only=True`. **What sets it apart:** there is nothing to run.
+
+In our job the colleague read 60, and the analyst's write failed with `Could not set lock on file`. DuckDB [allows many reading processes or one writing](https://duckdb.org/docs/1.5/connect/concurrency). To update, build a new file under a new name and switch readers to it, as in [replacing a DuckDB file under readers](/blog/swap-duckdb-file-while-reading/). The read-only flag is the reader's own choice, so file permissions are what keep a colleague from writing. Someone who forgets the flag also takes the write lock, and shuts everybody else out.
+
+**Who it's for:** a team on one machine, with data loaded nightly or hourly. **Who it isn't for:** anyone who needs a change to show up now. We didn't test the file on a network share, and DuckDB's page advises care there.
+
+## A file on a web server or object storage
+
+**What it is.** You upload the file, and each person [attaches its URL](https://duckdb.org/docs/1.5/guides/network_cloud_storage/duckdb_over_https_or_s3.html) through the `httpfs` extension. It is always read-only. **What sets it apart:** readers need no access to your machine, only to the file.
+
+We served the file from a small local web server. The connected colleague still read 60 after the analyst's write, and a new connection read 100. Delete was refused. Don't count on a connected reader keeping the old number: upload each version under a new name.
+
+**Who it's for:** handing a finished data set to people in other places. **Who it isn't for:** frequent updates, or data with different rights for different people. Whoever can fetch the file can read all of it.
+
+## Quack, DuckDB's own server
+
+**What it is.** [Quack](https://duckdb.org/docs/2.0/quack/overview.html) is an extension that lets one DuckDB serve others over HTTP. The DuckDB 1.5 pages call it beta, and the [2.0 pages](https://duckdb.org/docs/2.0/connect/concurrency.html) say 2.0 ships a polished version. **What sets it apart:** it's still plain SQL on a DuckDB file, with many writers.
+
+Run this to see it. It installs the extension, starts a server and connects twice:
+
+```python
+import subprocess, sys
+import duckdb
+
+server = subprocess.Popen([sys.executable, "-c", """
+import duckdb, sys
+db = duckdb.connect()
+db.execute("create table orders as from (values (1,10),(2,20),(3,30)) t(id, amount)")
+db.execute("install quack; load quack")
+db.execute("call quack_serve('quack:localhost', token='made-up-token-0123456789')")
+print("up", flush=True)
+sys.stdin.read()
+"""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+server.stdout.readline()
+
+def person():
+    db = duckdb.connect()
+    db.execute("load quack; attach 'quack:localhost' as shop (token 'made-up-token-0123456789')")
+    return db
+
+colleague, analyst = person(), person()
+total = "select sum(amount) from shop.orders"
+print("before:", colleague.execute(total).fetchone()[0])
+analyst.execute("insert into shop.orders values (4,40)")
+print("after: ", colleague.execute(total).fetchone()[0])
+try:
+    print("deleted:", colleague.execute("delete from shop.orders").fetchone()[0])
+except Exception as e:
+    print("delete failed:", str(e).splitlines()[0])
+server.stdin.close()
+server.wait()
+```
+
+It prints 60 and 100. Then 2.0.1 deletes all four rows, while 1.5.6 fails with `Can only delete from base table`. That's a limit of the attached table in 1.5 and not a permission: the same colleague can send `delete from orders` through `quack_query`, and every row goes.
+
+A token lets a person in, and by default they may then do anything. You can plug in [a function that decides per query](https://duckdb.org/docs/2.0/quack/security.html), or attach the database read-only on the server, for everyone. The function gets the SQL text, so rules per table are yours to build, and the docs call their own read-only example, which looks at how the query starts, illustrative and not a robust filter. They also advise a proxy that handles TLS in front of it for anything beyond your own machine.
+
+**Who it's for:** a few trusted people or jobs who all write SQL. **Who it isn't for:** readers who may see only some rows or columns.
+
+## DuckLake with a shared catalog
+
+**What it is.** [DuckLake](https://ducklake.select/faq) keeps data in Parquet files and the list of them in a database, here Postgres. Each person runs their own DuckDB against both. **What sets it apart:** several people write at once, and no DuckDB server sits in the middle.
+
+The colleague saw 100 and could delete everything, since we gave both the same Postgres user. A second Postgres role with only `select` on the catalog's tables made inserts and deletes fail with `Failed to commit DuckLake transaction`. Our table was so small that DuckLake kept its rows in the catalog. With rows in Parquet files you also have to set rights on the files, because DuckLake [leaves access control](https://ducklake.select/docs/stable/duckdb/guides/access_control) to the catalog database and the file storage. Whoever can read the catalog can read the rows kept in it, for every table.
+
+**Who it's for:** several jobs or people writing to tables that keep growing. **Who it isn't for:** a small team with one nightly load, which would now run Postgres, look after file storage and clean up old files.
+
+## An API of your own in front
+
+**What it is.** One process owns the database, and people ask it questions over HTTP. **What sets it apart:** they can only ask what you offer.
+
+Our test was a Python server of under 30 lines with one address, `/total`. The colleague read 60, then 100. A `DELETE` got a 501 and another address got a 404. The rights came from what the server didn't have. The moment you accept SQL from callers, you're back to deciding what that SQL may do, so keep the list of questions fixed or put a layer that understands them in between.
+
+Ours is that sort of layer: metrics are defined in files, and a request is written in a query language over those metrics, never in SQL. We didn't run it for this guide.
+
+**Who it's for:** dashboards, apps and AI agents that need the same numbers, and people who don't write SQL. **Who it isn't for:** an analyst who wants to explore raw tables, or a team with nobody to run a service. Ours in particular wants a server with containers and a repository of definitions, which is a lot for three people and one table.
+
+## MotherDuck, hosted
+
+**What it is.** A commercial cloud service built on DuckDB. We read its pages and didn't run it. **What sets it apart:** someone else runs it. A [share](https://motherduck.com/docs/key-tasks/sharing-data/sharing-overview/) gives others a read-only copy of a database. It can follow the original by itself, usually within a few minutes. From DuckDB 1.5.4 and older you have to ask for that, with `UPDATE AUTOMATIC`.
+
+[Prices](https://motherduck.com/pricing/) read on 29 December 2026: a free Lite plan for up to 3 internal users with 10 GB of storage and 10 hours of compute a month, and Business at $250 a month per organization for up to 10 internal users, plus usage.
+
+**Who it's for:** a team that would rather pay than run a server. **Who it isn't for:** data that has to stay on your own machines.
+
+## Choosing, and what works together
+
+- Choose a **read-only file** if the data changes on a schedule and everyone is on one machine.
+- Choose a **file on object storage** if readers are elsewhere and may see all of it.
+- Choose **Quack** if a few trusted people need to read and write the same tables now.
+- Choose **DuckLake** if many processes write and the data will outgrow one file.
+- Choose an **API** if readers need different rights, or aren't people.
+- Choose **MotherDuck** if nobody wants to run anything.
+
+These combine. We build with DuckLake, then serve each version as a plain DuckDB file behind an API, so writers and readers never share a file. That's more moving parts than most teams need at the start. Start with a read-only file and a scheduled rebuild, and move on when people need changes sooner than a rebuild can give them.

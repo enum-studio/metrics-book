@@ -3,7 +3,14 @@
 // page to the next.
 import type { CollectionEntry } from "astro:content";
 
-export const TOPICS = ["DuckDB", "Metrics", "Agents", "Node.js"] as const;
+/** The blog's groups, in the order /blog/ shows them. */
+export const TOPICS = [
+  "DuckDB and dbt",
+  "Metrics",
+  "AI agents",
+  "Postgres and Node.js",
+  "Tests and tools",
+] as const;
 
 /** The glossary's groups, in the order /glossary/ shows them. */
 export const SHELVES = [

@@ -1,0 +1,138 @@
+---
+title: "Drizzle silently skips a migration: it goes by time, not name"
+description: "Drizzle ORM 0.45 runs only migrations dated after the newest one your database has. A merged branch with an older date never runs. How to find it and stop it."
+headline: "Drizzle skips your migration and says nothing"
+topic: Postgres and Node.js
+published: 2026-12-29
+cover: { text: "1000 < 2000: skipped", note: "An older date is never run" }
+related: [blog/postgres-connection-crashes-node, blog/postgres-has-anything-changed, blog/retry-timeout-duplicate-orders]
+---
+
+Your migration is merged, the file is there, `migrate()` finished without a word, and the table doesn't exist. In Drizzle ORM 0.45.4, the newest stable release, one cause is its date. The migrator reads the latest date your database has recorded and runs only what's later. File names, numbers and hashes don't come into it. To repair it, give the skipped entry a later date. To stop it, compare the dates with your main branch in the build.
+
+## Two branches are enough
+
+Take two made-up branches that each add a migration. `drizzle-kit generate` stores the time of generation as `when` in `meta/_journal.json`.
+
+| When | What happens |
+|---|---|
+| Monday | Branch A generates `0001_add_refunds` |
+| Tuesday | Branch B generates `0001_add_coupons` |
+| Wednesday | B is merged and deployed. Production records Tuesday's time |
+| Thursday | A is merged. Its file is renumbered to `0002`, its `when` still says Monday |
+| Deploy | Monday is older than Tuesday, so `0002` is skipped |
+
+Nothing fails at the deploy. It fails later, at the first query that needs the table.
+
+Your tests won't see it either. An empty database has no latest date, so it runs every migration in the journal. Only a database that lived through the merges in this order is missing one.
+
+## See it happen
+
+This runs on [PGlite](https://pglite.dev), Postgres compiled to run inside Node, so you don't need a server. Install it with `npm i drizzle-orm@0.45.4 @electric-sql/pglite@0.6.4` and save this as `skip.mjs`:
+
+```js
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+
+const migrationsFolder = mkdtempSync(join(tmpdir(), "skip-"));
+mkdirSync(join(migrationsFolder, "meta"));
+const entries = [];
+function add(tag, when, sql) {
+  writeFileSync(join(migrationsFolder, `${tag}.sql`), sql);
+  entries.push({ idx: entries.length, when, tag, breakpoints: true });
+  writeFileSync(join(migrationsFolder, "meta/_journal.json"),
+    JSON.stringify({ entries }));
+}
+async function tables(client) {
+  const found = await client.query(
+    "select table_name from information_schema.tables where table_schema = 'public'");
+  return found.rows.map((row) => row.table_name);
+}
+
+const live = new PGlite();
+
+// Branch B: generated later, merged and deployed first.
+add("0001_add_coupons", 2000, "create table coupons (code text);");
+await migrate(drizzle(live), { migrationsFolder });
+
+// Branch A: generated earlier, merged second, renumbered.
+add("0002_add_refunds", 1000, "create table refunds (id int);");
+await migrate(drizzle(live), { migrationsFolder }); // no error, no warning
+
+const empty = new PGlite();
+await migrate(drizzle(empty), { migrationsFolder });
+
+console.log("live database: ", await tables(live));
+console.log("empty database:", await tables(empty));
+```
+
+`node skip.mjs` prints:
+
+```text
+live database:  [ 'coupons' ]
+empty database: [ 'coupons', 'refunds' ]
+```
+
+The reason is [a few lines of the migrator](https://github.com/drizzle-team/drizzle-orm/blob/0.45.4/drizzle-orm/src/pg-core/dialect.ts): it selects one row, ordered by `created_at` descending, and applies a migration only if that row's date is lower than the migration's `when`. It stores a hash of each file and never compares it. This has been [reported to Drizzle](https://github.com/drizzle-team/drizzle-orm/issues/5769) and the issue was open on 29 December 2026.
+
+## Find out whether it already happened
+
+The database keeps the `when` of every migration it ran, in `drizzle.__drizzle_migrations`. So any date in your journal that's missing there never ran:
+
+```bash
+comm -23 <(jq -r '.entries[].when' drizzle/meta/_journal.json | sort) \
+         <(psql "$DATABASE_URL" -Atc 'select created_at from drizzle.__drizzle_migrations' | sort)
+```
+
+No output is good. Each number it prints is a migration that this database hasn't had. Run it against production, not only against your own machine. A migration you haven't deployed yet shows up too, and that's expected.
+
+To repair a skipped one, give its journal entry a `when` later than all the others. Databases that did run it will now run it again, so make the SQL safe to repeat first, with `create table if not exists` and the like. A migration that changes data needs more thought than that.
+
+## A check for your build
+
+`drizzle-kit check` in [0.31.11](https://github.com/drizzle-team/drizzle-orm/issues/6301) warns about this. When we tried it on a merged journal, it printed the warning, then `Everything's fine`, and exited with code 0. A build stays green. Version 0.31.10 doesn't have the warning.
+
+The warning also compares only the order inside your journal. If the merge puts A's entry above B's, the dates rise nicely, the check says nothing, and production still skips A.
+
+What matters is what's already on `main`, so compare with that. Save this as `check-journal.mjs` beside your `drizzle` folder:
+
+```js
+// Fails when a new migration isn't dated after every migration on main.
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const file = "drizzle/meta/_journal.json";
+const onMain = execSync(`git ls-tree --name-only origin/main -- ${file}`).length > 0;
+const main = onMain ? JSON.parse(execSync(`git show origin/main:./${file}`)).entries : [];
+const mine = JSON.parse(readFileSync(file)).entries;
+let last = Math.max(0, ...main.map((entry) => entry.when));
+
+for (const { tag, when } of mine) {
+  if (main.some((entry) => entry.tag === tag)) continue;
+  if (when <= last) {
+    console.error(`${tag}: when ${when} must be above ${last}`);
+    process.exitCode = 1;
+  }
+  last = when;
+}
+```
+
+On the example above it prints `0002_add_refunds: when 1000 must be above 2000` and exits with 1.
+
+Run it on the pull request, with `origin/main` fetched. Two open pull requests can each pass and still collide, so require a branch to be up to date before it's merged. A check that runs on `main` after the merge would compare the file with itself and pass.
+
+When it fails, the easy fix for a generated migration is to delete your files, take `main`, and run `generate` again. The new file gets a new date. A hand-written one needs its `when` raised.
+
+Watch your development database too. If it ran your branch's migration, it now holds a later date than some of what's on `main`, and will skip those. Rebuild it.
+
+Metrics Book applies its Drizzle migrations when it starts, so [its build refuses a journal whose dates don't rise](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/scripts/check_ops_migrations.ts). That looks at the order inside the file only. The script above goes further, because it asks `main`.
+
+## Drizzle 1.0 goes by name
+
+The 1.0 release candidate, `1.0.0-rc.6`, drops the journal. Each migration is a folder, and the migrator [applies every one whose name the database lacks](https://orm.drizzle.team/docs/upgrade-v1), older or not. We ran the same two migrations on it and both tables appeared. We also took a database that 0.45.4 had left without `refunds`, gave the two migrations folders named after their dates, and ran the new migrator. It added the table. `drizzle-kit up`, which converts the folders for you, may refuse a journal like this one and ask you to raise the later entry's `when` first. Once we had, the new migrator added the table there too.
+
+Name order brings a different problem. A live database now runs B and then A, while an empty one runs A and then B, in name order. If the two touch the same thing, the results can differ, so they still need a look when you merge. And until 1.0 is released as stable, the date rule is the one you're probably running.

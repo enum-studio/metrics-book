@@ -1,0 +1,165 @@
+---
+title: "Has anything changed since I read it? Caching with Postgres snapshots"
+description: "updated_at and sequences can miss a slow transaction, and a version counter makes writers queue. Record each writer's transaction id and compare it with a snapshot."
+headline: "Has the data changed? A Postgres check that sees slow writers"
+topic: Postgres and Node.js
+published: 2026-12-29
+cover: { text: "pg_current_snapshot()", note: "What a reader keeps beside its cache" }
+related: [blog/postgres-connection-crashes-node, blog/daily-limit-two-clicks, blog/drill-down-rows-dont-add-up]
+---
+
+You've cached something you built from a few Postgres tables, and before each use you want to ask, cheaply, whether they've changed. An `updated_at` column and a sequence both answer "no" when a slow transaction commits after you looked, and your cache stays wrong. What works is to have each writer record its transaction id, and each reader keep the snapshot it read under.
+
+Every sample below runs in two `psql` windows on the same throwaway database, `A` and `B`. Paste them in order. We ran them on Postgres 18.6 and 19.0.
+
+```sql
+-- window A
+create table price (id int primary key, amount int, updated_at timestamptz default now());
+insert into price values (1, 100), (2, 200);
+```
+
+## updated_at misses the slow writer
+
+The reader remembers the newest `updated_at` it has seen, and later asks for anything newer.
+
+```sql
+-- window A: a slow writer, not committed yet
+begin;
+update price set amount = 110, updated_at = now() where id = 1;
+-- window B: a fast writer, then our reader
+update price set amount = 220, updated_at = now() where id = 2;
+select max(updated_at) as seen from price \gset
+select id, amount from price order by id;
+-- window A
+commit;
+-- window B: anything new?
+select id, amount from price where updated_at > :'seen';
+```
+
+The reader got 100 and 220. The last query returns no rows, although row 1 is now 110. `now()` is [the time the transaction began](https://www.postgresql.org/docs/18/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT), so A's row carries an older time than B's. `clock_timestamp()` doesn't help: A's update still happened before B's and shows up after it.
+
+## A sequence moves before the data does
+
+Next, bump a sequence with every write, and let the reader keep its number.
+
+```sql
+-- window A
+create sequence price_version;
+begin;
+update price set amount = 120 where id = 1;
+select nextval('price_version');
+-- window B: read the number, then the data
+select last_value as v from price_version \gset
+select id, amount from price order by id;
+-- window A
+commit;
+-- window B
+select last_value = :v as still_current from price_version;
+```
+
+B answers `t`, meaning nothing changed. It read the old price, 110, and filed it under the new number. `nextval` is visible to everyone at once, long before the row is, and [it isn't undone by a rollback](https://www.postgresql.org/docs/18/functions-sequence.html).
+
+## One counter row makes every writer wait
+
+A row in a table follows the transaction, so this one gives right answers.
+
+```sql
+-- window A
+create table version (n bigint);
+insert into version values (0);
+begin;
+update version set n = n + 1;
+-- window B: a second writer, any writer
+set lock_timeout = '2s';
+update version set n = n + 1;
+-- window A
+commit;
+-- window B
+reset lock_timeout;
+```
+
+B fails with `canceling statement due to lock timeout`. Without the timeout it would wait as long as A stays open. Every writer queues behind the slowest one, and if your app holds one transaction open while a second connection writes, it waits for itself, which Postgres can't detect as a deadlock. That's how we found it: one test kept a transaction open and every other write in that area stopped.
+
+## Record each writer's transaction id
+
+Give every writer its own row, keyed by its transaction id, so no two writers touch the same one. A statement trigger does it, inside the writer's transaction.
+
+```sql
+-- window A
+create table change_record (xid xid8 primary key);
+create function record_change() returns trigger language plpgsql
+  security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  insert into public.change_record values (pg_current_xact_id())
+    on conflict do nothing;
+  return null;
+end $$;
+create trigger record_change after insert or update or delete or truncate
+  on price for each statement execute function record_change();
+begin;
+update price set amount = 130 where id = 1;
+-- window B: doesn't wait
+update price set amount = 230 where id = 2;
+select pg_current_snapshot() as mark \gset
+select id, amount from price order by id;
+select not exists (
+  select from change_record
+  where xid >= pg_snapshot_xmin(:'mark')
+    and not pg_visible_in_snapshot(xid, :'mark')) as still_current;
+-- window A
+commit;
+-- window B
+select not exists (
+  select from change_record
+  where xid >= pg_snapshot_xmin(:'mark')
+    and not pg_visible_in_snapshot(xid, :'mark')) as still_current;
+```
+
+The first check says `t`, the second `f`. A [snapshot](https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-PG-SNAPSHOT) lists which transactions had finished when you took it. A was still running, so its id isn't visible in B's mark. The moment A commits, its record appears, and it's one the mark never saw. A transaction that rolls back leaves no record. Without `security definer`, every role that writes `price` would need rights on the record too, or its writes would fail.
+
+Take the mark before you read the data, or in the same `repeatable read` transaction, and not in one that has written something itself. Run the check after that transaction has ended. Inside it, every statement sees the old snapshot, so the answer is always yes. `xmin` is the oldest transaction still running at the mark, so the index skips everything older.
+
+## Clearing old records can bring the bug back
+
+The table grows with every writing transaction. The obvious cleanup deletes what every running transaction can already see.
+
+```sql
+-- window B
+delete from change_record
+where xid < pg_snapshot_xmin(pg_current_snapshot());
+select not exists (
+  select from change_record
+  where xid >= pg_snapshot_xmin(:'mark')
+    and not pg_visible_in_snapshot(xid, :'mark')) as still_current;
+```
+
+Now B says `t` again, and that's wrong: A's record, the only proof of the change, is gone. So a mark has to know whether a cleanup has run since. Count the cleanups in one row that only the cleanup writes. Here that's the column `folds` in a table called `change_horizon`:
+
+```sql
+-- window B
+create table change_horizon (folds bigint);
+insert into change_horizon values (0);
+select pg_current_snapshot() as mark, folds from change_horizon \gset
+-- window A: the cleanup
+begin;
+select from change_horizon for update nowait;
+delete from change_record
+where xid < pg_snapshot_xmin(pg_current_snapshot());
+update change_horizon set folds = folds + 1;
+commit;
+-- window B: the check now asks both things
+select (select folds from change_horizon) = :folds and not exists (
+  select from change_record
+  where xid >= pg_snapshot_xmin(:'mark')
+    and not pg_visible_in_snapshot(xid, :'mark')) as still_current;
+```
+
+It says `f` although nothing changed. That's the price: each cleanup makes every reader load once more. `nowait` lets a second cleanup give up at once rather than queue. It gives up with an error, so if a writer runs the cleanup, as in ours, catch that error or the write is lost with it.
+
+## Table growth, restores and triggers
+
+Each writing transaction adds a row, and a long transaction anywhere holds `xmin` back, so records pile up until it ends. In [our migration](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0126_change_record.sql), about one write statement in 64 runs the cleanup, and a writer whose snapshot is too old skips it rather than fail. The application can read the records but can't write them. The [check itself](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/change-marks.ts) is one statement.
+
+Backups need care too. A restore can take both the transaction ids and your counter back in time, and so can a switch to a replica that lagged behind. A mark from before may then look current. Throw every mark away before you trust a check again; restarting the readers does it.
+
+Triggers can be switched off by the table's owner or by `session_replication_role = replica`, and then writes go unrecorded. Two more pass unseen: a write aimed straight at a partition when the trigger is on the parent, and an `alter table` that rewrites the values. If you only need to hear about changes and can afford to lose a message while disconnected, `LISTEN` and `NOTIFY` are less work. Metrics Book uses the record to decide whether its cached copy of the data catalog is still good.

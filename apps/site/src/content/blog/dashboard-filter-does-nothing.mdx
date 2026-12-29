@@ -1,0 +1,120 @@
+---
+title: "Your dashboard filter does nothing, and no error says so"
+description: "A filter with no path to a metric leaves the total of everything on screen. One that goes through a shared calendar is harder to spot. How to test a dashboard for both."
+headline: "A dashboard filter can move a number and still be wrong"
+topic: Metrics
+published: 2026-12-29
+cover: { text: "Country = DK, spend 300", note: "A number that moved for the wrong reason" }
+related: [blog/two-right-numbers-one-wrong-query, blog/full-join-loses-total, glossary/semantic-layer]
+---
+
+import Days from "../../components/article/drawings/Days.astro";
+
+A dashboard filter can leave a number as it was, or move it to one that means something else. You catch most of both with one test: split the figure by every value of the filter, and see whether the parts add up to the whole.
+
+Take a made-up shop with two figures and a country filter:
+
+| Figure | All countries | Country = Denmark |
+|---|---|---|
+| Sales | 680 | 240 |
+| Ad spend | 500 | 300 |
+
+One of the filtered numbers is wrong. Both went down, so both seem to follow the filter.
+
+Sales is right. Ad spend is wrong: the ad table has no country column at all. It holds 100 for each of five days, and nobody can say how much of it was spent on Denmark.
+
+## A filter with no path changes nothing
+
+The simpler version of this bug is a number that doesn't move. A semantic layer or BI tool writes SQL from a model of your tables and their joins. When the filtered field has no route to a metric, the tool may leave the filter out of that metric's query. The query runs, and the tile under "Country: Denmark" shows 500, the spend for everywhere.
+
+We've had this one. Our semantic layer is [anfra](https://github.com/holistics/anfra), and there such a query compiles without an error. A page showed the total of everything under a country filter, and nothing on the screen said that the filter hadn't applied.
+
+## A shared calendar turns a filter into a day picker
+
+Now give the model what most models have: a date table that both orders and ad spend join to. Set the joins so a filter can travel both ways, and there is a route from country to ad spend. It goes customers, orders, calendar, ad spend.
+
+The route only carries days. The filter picks the days on which a Danish customer ordered something, and ad spend adds up everything on those days.
+
+<Days
+  caption="Five days of the made-up shop. A day with a Danish order brings all of that day's ad spend with it."
+  labels={["1", "2", "3", "4", "5"]}
+  rows={[
+    { name: "Danish order", days: ["full", "full", "none", "full", "none"] },
+    { name: "Spend counted", days: ["full", "full", "none", "full", "none"] },
+  ]}
+/>
+
+Germany gets days 2, 3 and 5, which is also 300. Denmark and Germany together make 600, out of a total of 500. Day 2 had orders from both, so its spend was counted twice.
+
+In SQL, the filtered figure is this:
+
+```sql
+select sum(spend) from ads
+where day in (
+  select o.day from orders o
+  join customers c using (customer_id)
+  where c.country = 'DK'
+);
+```
+
+It's valid SQL and it answers a real question, "what did we spend on days with a Danish order". The dashboard just says it's the Danish spend.
+
+## Add the parts and compare with the whole
+
+You can test this with data alone. Split the figure by every value of the filter and add the parts up. This script builds the made-up shop in DuckDB and does that for all three figures:
+
+```python
+import duckdb
+
+db = duckdb.connect()
+db.execute("""
+create table customers as from (values (1, 'DK'), (2, 'DE')) t(customer_id, country);
+create table orders as from (values (1, 1, 90), (2, 2, 150), (2, 1, 80),
+    (3, 2, 200), (4, 1, 70), (5, 2, 90)) t(day, customer_id, sales);
+create table ads as from (values (1, 100), (2, 100), (3, 100), (4, 100), (5, 100)) t(day, spend);
+""")
+
+figures = {
+    "sales": "select sum(sales) from orders join customers using (customer_id) where country = $c",
+    "spend, no path": "select sum(spend) from ads where $c is not null",
+    "spend, via calendar": """select sum(spend) from ads where day in
+        (select day from orders join customers using (customer_id) where country = $c)""",
+}
+totals = {
+    "sales": "select sum(sales) from orders",
+    "spend, no path": "select sum(spend) from ads",
+    "spend, via calendar": "select sum(spend) from ads",
+}
+for name, sql in figures.items():
+    parts = [db.execute(sql, {"c": c}).fetchone()[0] for c in ("DK", "DE")]
+    total = db.execute(totals[name]).fetchone()[0]
+    print(f"{name}: {parts[0]} + {parts[1]} = {sum(parts)}, total {total}")
+```
+
+It prints this on DuckDB 1.5.6 and on 2.0.1:
+
+```text
+sales: 240 + 440 = 680, total 680
+spend, no path: 500 + 500 = 1000, total 500
+spend, via calendar: 300 + 300 = 600, total 500
+```
+
+The `$c is not null` line stands in for a filter that was dropped: the parameter is there, and nothing uses it.
+
+The test has limits. It works for sums and row counts, split by a field with exactly one value per row. A count of unique customers can add up to more than its total and be right. A figure can also add up by luck, if the days of the two countries never overlap. So run it over a period with many days.
+
+## Ask for the SQL with "is null" and "is not null"
+
+A test that needs no data, and no luck, is to ask your tool for the SQL twice: once with the filter `country is null` and once with `country is not null`. If the two queries are the same, the filter doesn't reach the metric. Compare the SQL, not the results: with no empty countries, `is not null` returns the unfiltered number for a filter that works perfectly.
+
+This catches the first case only. In the calendar case the SQL does change, so you have to read it. Look for a subquery or CTE that the filter sits in and that hands on nothing but dates, which are then used to limit the metric's table.
+
+Be careful when you automate that. Some correct queries also pass only dates along, for example to find the latest day in a period or the total behind a share. Our first rule, which flagged any part of a query that handed on only dates, refused figures that were right. The one we kept flags a metric only when no other part of the query is filtered by rows.
+
+## What to do with a figure that can't follow
+
+Removing the filter from the figure isn't always right. There are three good choices: move the figure to a page without that filter, add the column to the data (if ads really are bought by country, load it that way), or keep it and say on screen that the filter doesn't apply. Sometimes picking days is what you want, as with "spend on campaign days". Then say so in words next to the number.
+
+In Metrics Book, [a check](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/checks/page_reach.py) asks the semantic layer the `null` question for each pair of metric and filter on a page, and [reads the SQL](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/checks/picked_days.py) for the calendar case. A page that fails is refused unless the author lists the figure as ignoring that filter, and the screen marks such a figure too. One case the screen can't work out, a calendar joined over a range of dates, is left to the check.
+
+It costs one pair of compiles for every metric and field, 94 pairs in our shop template. It doesn't look at the period: a metric that leaves the date out on purpose shows the same number every month, and nothing tells you.
