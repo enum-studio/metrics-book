@@ -179,6 +179,13 @@ def orders(
   connection = duckdb.connect(config={"temp_directory": os.environ["TMPDIR"]})
   ```
 
+- The load's own DuckDB opens dlt's files and nothing else, so
+  `dlt.current.pipeline().sql_client()` cannot read another file or attach a
+  database: DuckDB answers "file system operations are disabled by configuration".
+  A source that needs one opens its own connection, as above, and yields the rows
+  or hands over a file. Close every `sql_client()` before the source ends: the load
+  cannot set up its own connection while one is open on the build file.
+
 - A very large file loads fastest as a file: the source writes Parquet with
   its own DuckDB and hands it over with `dlt.mark.with_file_import(path,
   "parquet", rows, hints=...)`, so no row passes through Python. Compact

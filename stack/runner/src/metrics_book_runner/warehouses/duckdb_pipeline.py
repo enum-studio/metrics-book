@@ -1,10 +1,13 @@
 """dlt's DuckDB and DuckLake destinations, with a JSON lines file without a row
-loaded as no rows.
+loaded as no rows, and a connection that opens no file but the load's own.
 
 For a replaced table without rows dlt writes a JSON lines file without a line.
 DuckDB's read_json gives such a file one column named json, so dlt's insert by
 name fails the load, on every run until a row comes back
 (docs/decisions/runner.md, An emptied table on DuckDB).
+
+The load has its pipeline's credentials, and dbt writes to the same build file and
+could to the raw lake. So nothing those files hold may reach another file from here.
 """
 
 import gzip
@@ -14,12 +17,31 @@ from pathlib import Path
 import metrics_book.dlt_json  # noqa: F401
 
 # isort: split
+from dlt.common.destination import DestinationCapabilitiesContext
 from dlt.common.destination.client import LoadJob
 from dlt.common.destination.typing import PreparedTableSchema
+from dlt.common.schema import Schema
 from dlt.common.storages.load_package import ParsedLoadJobFileName
 from dlt.destinations import duckdb, ducklake
+from dlt.destinations.impl.duckdb.configuration import (
+    ConnStatement,
+    DuckDbBaseCredentials,
+    DuckDbClientConfiguration,
+)
 from dlt.destinations.impl.duckdb.duck import DuckDbClient, DuckDbCopyJob
+from dlt.destinations.impl.ducklake.configuration import DuckLakeClientConfiguration
 from dlt.destinations.impl.ducklake.ducklake import DuckLakeClient, DuckLakeCopyJob
+
+from metrics_book_runner.warehouses import ddl
+
+
+def confine(credentials: DuckDbBaseCredentials, *folders: str | Path | None) -> None:
+    """Every connection dlt opens with credentials reads the files of folders alone.
+    dlt runs these after its settings and after `load ducklake`, and once each."""
+    assert credentials.conn_pool is not None
+    credentials.conn_pool.add_statements(
+        [ConnStatement(sql) for sql in ddl.confinement(*filter(None, folders))]
+    )
 
 
 def holds_nothing(path: Path) -> bool:
@@ -48,6 +70,15 @@ class CopyJob(DuckDbCopyJob):
 
 
 class Client(DuckDbClient):
+    def __init__(
+        self,
+        schema: Schema,
+        config: DuckDbClientConfiguration,
+        capabilities: DestinationCapabilitiesContext,
+    ) -> None:
+        super().__init__(schema, config, capabilities)
+        confine(config.credentials, config.pipeline_working_dir)
+
     def create_load_job(
         self,
         table: PreparedTableSchema,
@@ -77,6 +108,18 @@ class LakeCopyJob(DuckLakeCopyJob):
 
 
 class LakeClient(DuckLakeClient):
+    def __init__(
+        self,
+        schema: Schema,
+        config: DuckLakeClientConfiguration,
+        capabilities: DestinationCapabilitiesContext,
+    ) -> None:
+        super().__init__(schema, config, capabilities)
+        # The lake's data folder is beside its catalog.
+        catalog = config.credentials.catalog.database
+        assert catalog, "a lake without a path would open the working folder"
+        confine(config.credentials, config.pipeline_working_dir, Path(catalog).parent)
+
     def create_load_job(
         self,
         table: PreparedTableSchema,

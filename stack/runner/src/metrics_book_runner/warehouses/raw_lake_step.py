@@ -228,6 +228,21 @@ def connect(extension: str, settings: dict[str, Any]) -> Any:
     return connection
 
 
+def read(folder: Path, extension: str) -> Any:
+    """The lake, read only, for a process that may hold a credential. It opens no
+    file outside the folder, and that comes before the attach: DuckLake reads the
+    catalog's tables as it attaches, and a step wrote them."""
+    connection = connect(extension, {})
+    try:
+        connection.execute(folders_statement(folder))
+        connection.execute("set enable_external_access = false")
+        attach(connection, folder / CATALOG, ALIAS, "read_only")
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
 def attach(connection: Any, catalog: Path, alias: str, *options: str) -> None:
     connection.execute(attach_statement(catalog, alias, *options))
 
@@ -291,9 +306,8 @@ def data_folder(connection: Any, folder: Path, alias: str = ALIAS) -> Path:
 
 
 def current_data(folder: Path, extension: str) -> Path:
-    connection = connect(extension, {})
+    connection = read(folder, extension)
     try:
-        attach(connection, folder / CATALOG, ALIAS, "read_only")
         return data_folder(connection, folder)
     finally:
         connection.close()
