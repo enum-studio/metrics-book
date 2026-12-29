@@ -160,7 +160,8 @@ RULES = {
     DUPLICATE_DOCS_ENTRY: ("Each docs version is listed once.", "Use a new version."),
     SECURITY_RUNS_MISSING: (
         "Every test of every security file of a changed area passes on the release "
-        "commit, or on a commit with exactly the same files.",
+        "commit, or on a commit with exactly the same files that was not made after "
+        "it.",
         "Run the files in value.required with pytest -v or Vitest on this commit, "
         "and pass each result folder as --results. Fetch a commit that "
         "value.ignored_results calls unknown here.",
@@ -688,8 +689,11 @@ def other_files(root: Path, sha: object, commit: str, run: Runner) -> str | None
     try:
         run([*git, "merge-base", "--is-ancestor", commit, sha], root)
     except subprocess.CalledProcessError as error:
-        # 1 says no; anything else is no answer.
-        return None if error.returncode == 1 else "a commit git cannot place"
+        # 1 says no, which a cut-off history cannot know; anything else is no answer.
+        shallow = [*git, "rev-parse", "--is-shallow-repository"]
+        if error.returncode == 1 and run(shallow, root).strip() == "false":
+            return None
+        return "a commit git cannot place"
     return "a commit made after this one"
 
 

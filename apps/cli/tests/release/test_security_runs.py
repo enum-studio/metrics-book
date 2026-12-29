@@ -33,6 +33,7 @@ class Git:
         self.trees = {COMMIT: "1" * 40}
         # What git exits with when asked if a commit was made after this one.
         self.after = 1
+        self.shallow = "false"
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
         if argv[0] == "uv":
@@ -42,6 +43,8 @@ class Git:
                 if path.endswith(".py")
             )
         command = argv[1]
+        if argv[-1] == "--is-shallow-repository":
+            return self.shallow + "\n"
         if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
             commit = argv[-1].removesuffix("^{tree}")
             if commit not in self.trees:
@@ -203,16 +206,22 @@ def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("answer", "reason"),
-    [(0, "a commit made after this one"), (128, "a commit git cannot place")],
+    ("answer", "shallow", "reason"),
+    [
+        (0, "false", "a commit made after this one"),
+        (128, "false", "a commit git cannot place"),
+        # The history that would show it is not there.
+        (1, "true", "a commit git cannot place"),
+    ],
 )
 def test_a_run_of_a_later_commit_with_the_same_files_does_not_count(
-    tmp_path, answer, reason
+    tmp_path, answer, shallow, reason
 ):
     # `main` holds the change by then, and some tests do less without a change.
     folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha="b" * 40)
     git = Git(RUNNER_CHANGE)
-    git.trees["b" * 40], git.after = git.trees[COMMIT], answer
+    git.trees["b" * 40] = git.trees[COMMIT]
+    git.after, git.shallow = answer, shallow
     value = refused(git, [folder])
     assert value["not_run"] == NEEDED
     assert value["ignored_results"] == [dict(results=str(folder), reason=reason)]
@@ -240,6 +249,9 @@ def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     assert release.other_files(tmp_path, first, same, release.execute) is None
     later = release.other_files(tmp_path, same, first, release.execute)
     assert later == "a commit made after this one"
+    # A squash merge: the tested commit is on a branch that main never holds.
+    squash = git("commit-tree", f"{first}^{{tree}}", "-m", "x")
+    assert release.other_files(tmp_path, same, squash, release.execute) is None
 
     script.write_text("exit 1\n")
     byte = commit()
@@ -360,6 +372,8 @@ def repository(tmp_path):
             if target == GATED:
                 return ids_in(GATED)
             return ids_in(*(p for p in (PLAIN, RUNNER, E2E) if p.startswith(target)))
+        if argv[-1] == "--is-shallow-repository":
+            return "false\n"
         if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
             # This commit, one with the same files and one with others.
             trees = {COMMIT: "1" * 40, "c" * 40: "1" * 40, "b" * 40: "2" * 40}
