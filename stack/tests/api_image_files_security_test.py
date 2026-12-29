@@ -10,6 +10,7 @@ from types import ModuleType
 import pytest
 import testkit
 from jobs_packages_security_test import docker, successful
+from testkit.full_check import check_without_dbt
 from testkit.projects import GIT_ENVIRONMENT, IDENTITY
 
 from metrics_book.checks.access import PROJECT_FILES
@@ -21,6 +22,7 @@ from metrics_book.secret_catalog import secret_catalog_json
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 PREFIX = f"mb-{REPOSITORY.name}-api-files"
+MB = Path(sys.executable).with_name("mb")
 API_FILES = tuple(
     name for name in PROJECT_FILES if name == "stack.yml" or name.startswith("access/")
 )
@@ -125,7 +127,7 @@ def run_mb(
     process: ModuleType, root: Path, command: list[str]
 ) -> CompletedProcess[str]:
     result: CompletedProcess[str] = process.run(
-        [str(Path(sys.executable).with_name("mb")), *command, "--json"],
+        [str(MB), *command, "--json"],
         cwd=root,
         capture_output=True,
         text=True,
@@ -227,8 +229,10 @@ def test_api_copy_files(
             successful("image", "rm", image)
 
 
-# Internal links reach the full check and its scanners. The other shapes are
-# refused at input validation, before a Docker subprocess would start.
+# Internal links reach the checks and the scanners: every check of --all but those
+# that run dbt, which test_clean_project_passes_every_check runs on the same
+# transform/. The other shapes are refused at input validation, before a Docker
+# subprocess would start.
 @pytest.mark.parametrize(
     ("project", "process_fixture"),
     [
@@ -250,9 +254,11 @@ def test_cli_refuses_planted_inputs(
     process: ModuleType = (
         request.getfixturevalue(process_fixture) if process_fixture else subprocess
     )
-    commands = [["check", "--all"]]
-    if shape in SHAPES:
-        commands.append(["build"])
+    commands = (
+        [["check", "--all"], ["build"]]
+        if shape in SHAPES
+        else [check_without_dbt(MB, root)]
+    )
     for command in commands:
         result = run_mb(process, root, command)
         document = json.loads(result.stdout)
