@@ -275,7 +275,7 @@ It builds a new stack beside the live one on the next free loopback port from 18
 It then runs the first chain to its end with `mb dev run chain --wait` (40 minutes in all, retries included) and requires it to pass, and runs the visitor checks below on the new stack's port.
 Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host and, for a stack with the app, the app's host, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
 It then asks the edge for `/health` and requires the new version. If the edge does not serve it, the old Caddyfile goes back.
-The old stack keeps running as the way back. Check the new one through the public address and use it ([Use it as a visitor](#use-it-as-a-visitor)). Remove the old one when a maintainer asks for it:
+The old stack keeps running as the way back. Check the new one through the public address and use it ([Use it as a visitor](#use-it-as-a-visitor)). Then remove every stack older than that one, so that two remain, the live one and the way back:
 
 ```bash
 stack/dev/demo.sh check
