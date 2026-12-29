@@ -2320,11 +2320,14 @@ it("lists labels and filters search by them without naming a hidden resource", a
     .parse(found.structuredContent.anchors);
   expect(anchors.map((anchor) => anchor.id)).toEqual([fixture.id.netSales]);
   expect(anchors[0]?.labels).toEqual([label]);
+  const taken = vi.spyOn(limiter, "take");
   const other = await call("sales_viewer", "search", {
     query: fixture.id.netSales,
     kinds: ["metric"],
     labels: ["no_such_label"],
   });
+  // A refused search counts in the limit like any other.
+  expect(taken).toHaveBeenCalledTimes(1);
   // An empty list would read as "no such metric". It names the labels every
   // caller may list, and nothing of what carries them.
   expect(other).toMatchObject({

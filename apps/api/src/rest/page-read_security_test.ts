@@ -3686,11 +3686,13 @@ describe("a comparison beside a masked key column", () => {
         const text = await written(person(["viewer"]), [], [], customer);
         // The blocks answer, as they do without this check, and name no one.
         if (typeof text !== "string") throw text;
-        return text.replaceAll(customer, "<given>");
+        return text;
       };
-      const hidden = await masked(real);
-      expect(hidden).toBe(await masked(nobody));
-      expect(hidden).not.toContain(real);
+      const [hit, miss] = [await masked(real), await masked(nobody)];
+      expect(miss).not.toContain(real);
+      expect(hit.replaceAll(real, "<given>")).toBe(
+        miss.replaceAll(nobody, "<given>"),
+      );
     } finally {
       await migrator.query("delete from catalog_node where id=$1", [DIMENSION]);
     }
