@@ -34,11 +34,18 @@ private detail in either.
 - `mb check` is the guard. It refuses a column whose lineage reaches a tag it
   neither carries nor declassifies (`policy_tags.lineage_untagged`), and a
   column it cannot trace takes every tag upstream of its model, so it states
-  each one. It traces only columns, aliases, literals, operators, `case`,
+  each one. It reads each query twice, and traces a column only where both
+  readings agree on where its value comes from. It does not catch every query,
+  so ask a person to review a model that reads private columns. It traces only columns,
+  aliases, literals, operators, `case`,
   `cast`, `coalesce` and the functions sqlglot knows. It cannot trace a
   UDF or macro call, `getvariable()`, `current_setting()`, `#2`, a
   parameter, a whole row (`to_json(c)`), a `*` inside an expression,
-  `COLUMNS()`, a column read through `from t as c(a, b)`, nor any column of
+  `COLUMNS()`, a column read through `from t as c(a, b)`, a pivot, a natural
+  or positional join, a name written twice in one select, a column beside an
+  expression without an alias (give every expression one with `as`), a `union`
+  of a table's `*` (name the columns in each half), an `unnest` of a column
+  (cast it first, `unnest(tags::varchar[]) as tag`), nor any column of
   a model whose Jinja reads `target`, `is_incremental()`, `var()`,
   `env_var()` or `flags`. A model with a pre-hook, a post-hook or an
   on-run hook, other than `grant select on {{ this }} to <role>` and the

@@ -4,8 +4,8 @@ walk `mb tags apply` follows.
 Decision 1 of docs/specs/2026-11-28-column-policy-tags-and-masking.md: a tag
 is written in git on every column that carries the value, and at runtime only
 declared tags count. Nothing here decides a tag at runtime. It reads a dbt
-manifest, compiled where it can be, traces each project model's columns with
-sqlglot and says:
+manifest, compiled where it can be, traces each project model's columns
+and says:
 - which column's lineage reaches a tag it neither carries nor declassifies
   with a reason (`gaps`, `policy_tags.lineage_untagged`);
 - which tagged column passes an upstream column through, unchanged or
@@ -39,7 +39,11 @@ It fails closed wherever it cannot trace:
   a package model) gives every tag at or above it, and every tag in the
   project when its SQL cannot be read or reads a relation outside its
   `depends_on`. Every node is traced after every node it depends on.
-- The tracer is an allowlist (metrics_book.column_lineage): a select item
+- A column is traced only where two readings of its query agree on where its
+  value comes from: sqlglot's lineage (metrics_book.column_lineage) and a
+  reader of our own (metrics_book.column_proof), which knows a list of query
+  shapes and doubts every other one.
+- The tracer is an allowlist (metrics_book.column_proof): a select item
   holding anything but a column, an alias, a literal, an operator, CASE,
   CAST, COALESCE or a typed function is a column it cannot trace. So is a
   column of a query whose relation alias carries a column list. A model whose

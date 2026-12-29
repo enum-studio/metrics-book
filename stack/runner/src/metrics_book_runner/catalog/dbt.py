@@ -3,7 +3,7 @@ column comes from.
 
 `generate_artifacts` reuses a verified current build or compiles against what
 is served, then writes manifest.json and catalog.json. `read_dbt` turns them
-into nodes and edges. Column lineage reads each model's compiled SQL with sqlglot
+into nodes and edges. Column lineage reads each model's compiled SQL twice
 (metrics_book/column_lineage.py, shared with the CLI).
 """
 
@@ -12,7 +12,7 @@ import os
 import re
 import textwrap
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -461,7 +461,7 @@ def read_dbt(
         )
     _add_depends_on(graph, models, manifest)
     read = _add_column_lineage(
-        graph, models, columns, manifest["sources"], dialect, kept
+        graph, models, columns, manifest["sources"], dialect, kept, catalog["nodes"]
     )
     return replace(
         read, tests=_tests(manifest, models, columns), ignored=tuple(ignored)
@@ -569,6 +569,7 @@ def _add_column_lineage(
     sources: Artifact,
     dialect: str,
     kept: KeptTraces | None,
+    in_warehouse: Collection[str],
 ) -> DbtRead:
     # The columns of each relation sqlglot may read, and the node of each, by
     # (relation name, column as the dialect compares it). A relation that is
@@ -614,7 +615,13 @@ def _add_column_lineage(
         for node in models
         if node["relation_name"] is not None
     ]
-    trace = column_edges(compiled, schema, dialect, kept)
+    # Of a model it holds the warehouse tells the columns in order, with their types.
+    in_order = [
+        node["relation_name"]
+        for node in models
+        if node["relation_name"] is not None and node["unique_id"] in in_warehouse
+    ]
+    trace = column_edges(compiled, schema, dialect, kept, in_order)
     unresolved = list(trace.unresolved)
     by_column: dict[tuple[str, str], list[ColumnEdge]] = {}
     for edge in trace.edges:

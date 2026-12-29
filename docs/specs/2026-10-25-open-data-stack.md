@@ -1670,7 +1670,7 @@ after every publish and every deploy:
 | Layer | Read from | Nodes | Edges |
 |---|---|---|---|
 | Source | dlt's stored schema per pipeline | `source`, `resource`, `raw_table`, `raw_column` (including the child tables dlt splits nested data into) | resource to table, table to column, parent to child table |
-| Transform | dbt `manifest.json` and `catalog.json` | `dbt_model`, `dbt_column` | model to model (manifest); column to column by a sqlglot pass over each compiled model in the warehouse's dialect, typed `pass_through`, `rename` or `transformation`, the strongest along a chain winning |
+| Transform | dbt `manifest.json` and `catalog.json` | `dbt_model`, `dbt_column` | model to model (manifest); column to column by a sqlglot pass over each compiled model in the warehouse's dialect, kept where a second reading agrees, typed `pass_through`, `rename` or `transformation`, the strongest along a chain winning |
 | Semantic | the project's AML, through the Python reader `mb check` uses, proven equal to anfra's `core.lineage` by a test (`docs/decisions/catalog.md`: the jobs container cannot reach anfra) | `model`, `dimension`, `metric`, `dataset`, `relationship` | metric to dimensions and model fields; AML model to the dbt mart it reads (matched through its table name); each relationship a dataset declares to the two fields it joins (`joins`) |
 | Reports | each Data App's queries (static scan, confirmed with `core.query.compile`) | `report` | report to metrics and dimensions |
 

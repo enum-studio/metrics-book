@@ -117,7 +117,9 @@ class RawLake:
         }
 
     def connect(self) -> duckdb.DuckDBPyConnection:
-        """A connection whose own database is the lake, read only."""
+        """A connection whose own database is the lake, read only. dlt needs that, as
+        it works on copies of a connection. The lake is attached before anything is
+        closed, so only the native child asks, which holds no credential."""
         return duckdb.connect(
             f"ducklake:{self.catalog}",
             read_only=True,
@@ -127,10 +129,19 @@ class RawLake:
             },
         )
 
+    def read(self) -> duckdb.DuckDBPyConnection:
+        """The lake as the connection's own, for a process that may hold a
+        credential."""
+        connection: duckdb.DuckDBPyConnection = raw_lake_step.read(
+            self.folder, lake.extension_directory()
+        )
+        connection.execute(f"use {ALIAS}")
+        return connection
+
     def schemas(self) -> frozenset[str]:
         if not self.exists():
             return frozenset()
-        with self.connect() as connection:
+        with self.read() as connection:
             rows = connection.execute(
                 "select schema_name from duckdb_schemas() "
                 "where database_name = current_database() and not internal"
@@ -142,7 +153,7 @@ class RawLake:
         one too, and that holds no data anyone reads."""
         if not self.exists():
             return frozenset()
-        with self.connect() as connection:
+        with self.read() as connection:
             return loaded_schemas(connection)
 
     def drop(self, statement: str) -> None:
