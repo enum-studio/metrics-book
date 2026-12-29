@@ -12,8 +12,6 @@ import yaml
 from agent_evals.grader_support import trim_capture_project
 from agent_evals.test_tasks import fresh_solution
 
-TESTS = Path(__file__).resolve().parents[1]
-
 
 def trimmed_solution(
     tmp_path: Path, task: str, bad: str | None = "untouched"
@@ -44,20 +42,3 @@ def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
         settings = yaml.safe_load(stack.read_text())
         settings["checks"] = {"off": other_checks(selected)}
         stack.write_text(yaml.safe_dump(settings))
-
-
-def trim_task_setup(task: Path) -> None:
-    """Makes the setup of a test's own copy of a task leave a trimmed project with
-    other_checks off. The agent and the grader's seed both start from it."""
-    setup = task / "setup"
-    setup.write_text(
-        setup.read_text()
-        + "\nimport sys\nfrom pathlib import Path\nimport yaml\n"
-        + f"sys.path.insert(0, {str(TESTS)!r})\n"
-        + "from agent_evals.grader_support import trim_capture_project\n"
-        + "trim_capture_project(Path.cwd())\n"
-        + "stack = Path('stack.yml')\n"
-        + "settings = yaml.safe_load(stack.read_text())\n"
-        + f"settings['checks'] = {{'off': {other_checks('yamllint')!r}}}\n"
-        + "stack.write_text(yaml.safe_dump(settings))\n"
-    )

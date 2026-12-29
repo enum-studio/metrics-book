@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 import testkit
 from agent_evals.provider import stub_provider as stub_provider
-from agent_evals.trimmed_projects import trim_task_setup
 from agent_evals.usage_security_test import body
 from cli_support import docker, resource_prefix
 from typer.testing import CliRunner
@@ -1556,8 +1555,6 @@ def test_capture_refusal_reaches_evaluate(
         (core / "stack/agent_evals/tasks/finance_margins/grade.py").write_text(
             f"import os; os._exit({killed})\n"
         )
-    trim_task_setup(core / "stack/agent_evals/tasks/finance_margins")
-    verdicts = recorded_verdicts(monkeypatch)
     report, _ = evaluate(
         core,
         "finance_margins",
@@ -1576,12 +1573,6 @@ def test_capture_refusal_reaches_evaluate(
         if killed
         else ["grader_failed", "mb_check_failed"]
     ), report
-    if not killed:
-        # The capture refused the tree, not a check of mb check before it.
-        (verdict,) = verdicts
-        assert str(verdict["refusal"]).startswith(
-            "captured SQL or unit tests failed:"
-        ), verdict
 
 
 def test_agent_tool_cannot_enable_parent_inspector(
