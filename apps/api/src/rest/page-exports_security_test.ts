@@ -501,6 +501,43 @@ it("refuses to export several values of a pick: one filter, before any data read
     delete country.pick;
   }
 });
+it.each([
+  [{ nonsense: "x" }, "pages.filter_not_offered", "filters.nonsense"],
+  [{ country: ["DK"] }, "pages.filter_not_offered", "filters.country"],
+  [{ period: "last month" }, "pages.filter_value_unknown", "filters.period"],
+  [
+    { period: "2026-11-01 to 2026-11-30" },
+    "pages.filter_value_unknown",
+    "filters.period",
+  ],
+  [
+    { "kpi_tiles.0.1.unfolded": "1" },
+    "pages.choice_not_offered",
+    "filters.kpi_tiles.0.1.unfolded",
+  ],
+])(
+  "refuses filters the page cannot read (%j), before any data read or job",
+  async (filters, error, field) => {
+    const { app, runtime } = application();
+    const before = await migrator.query("select count(*) from page_export");
+    for (const format of ["markdown", "pdf"]) {
+      const result = await post(
+        app,
+        "sales/overview",
+        cookie,
+        format,
+        undefined,
+        filters,
+      );
+      expect(result.status).toBe(400);
+      expect(await result.json()).toMatchObject({ error, field });
+    }
+    expect(runtime.reads).toEqual([]);
+    expect(
+      (await migrator.query("select count(*) from page_export")).rows,
+    ).toEqual(before.rows);
+  },
+);
 it("refuses a trend's step the page does not offer, before any data read or job", async () => {
   const { app, runtime } = application();
   for (const format of ["markdown", "pdf"]) {

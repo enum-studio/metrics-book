@@ -431,7 +431,10 @@ export function createApp(
   deps: AppDeps,
 ): Hono<AppEnv> & { authenticate: ReturnType<typeof createAuthenticate> } {
   const app = new Hono<AppEnv>();
-  const resources = resourcesFor(deps.auth.baseUrl);
+  const resources = resourcesFor(
+    deps.auth.baseUrl,
+    deps.auth.anonymous === null,
+  );
   const links = createQueryResultLinks({
     pool: deps.auth.deadlinePool,
     auth: deps.auth,

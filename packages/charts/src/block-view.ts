@@ -196,6 +196,9 @@ export const blockViewKey = <Kind extends ViewedBlock>(
   view: BlockView<Kind>,
 ) => `${kind}.${place}.${view}`;
 
+/** The filter that keeps the place a page's map shows: it moves the map and no number. */
+export const MAP_PLACE = "map_place";
+
 const KEY = /^([a-z_]+)\.(\d+\.\d+)\.([a-z_]+)$/u;
 const OPEN_ROWS = /^table\.\d+\.\d+\.(?:open|openall|closed)$/u;
 

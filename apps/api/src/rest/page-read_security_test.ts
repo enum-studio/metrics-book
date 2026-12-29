@@ -3547,6 +3547,157 @@ describe("a comparison beside a masked key column", () => {
     }
   });
 
+  it.each([
+    [{ nonsense: "x" }, "pages.filter_not_offered", "filters.nonsense"],
+    [{ period: "last month" }, "pages.filter_value_unknown", "filters.period"],
+    [
+      { period: "2026-10-01 to 2026-10-31" },
+      "pages.filter_value_unknown",
+      "filters.period",
+    ],
+  ])(
+    "refuses filters the page cannot read (%j) before any query, planned or run",
+    async (filters, error, field) => {
+      const { app, sql } = services();
+      const headers = {
+        cookie: await signIn(fixture.built, ["viewer"]),
+        origin: BASE,
+      };
+      for (const plan of [true, false]) {
+        const refused = await read(app(), "sales/gross-country", headers, {
+          filters,
+          plan,
+        });
+        expect(refused.status).toBe(400);
+        expect(await refused.json()).toMatchObject({ error, field });
+      }
+      const entity = await read(app(), "sales/gross-country", headers, {
+        parameter: "DK",
+      });
+      expect(entity.status).toBe(400);
+      expect(await entity.json()).toMatchObject({
+        error: "pages.parameter_unused",
+      });
+      expect(sql).toEqual([]);
+    },
+  );
+
+  /** The page as get_page writes it, or its refusal. */
+  const written = async (
+    reader: Principal,
+    country: string[],
+    rules: RowRule[] = [],
+    customer?: string,
+  ) => {
+    const { pageService, queries } = services(rules);
+    const path = "sales/gross-country";
+    const page = await pageService.getPage(reader, path, randomUUID());
+    if (customer !== undefined) {
+      page.filters = [...page.filters, "customer"];
+      page.filter_definitions = [
+        ...(page.filter_definitions ?? []),
+        {
+          name: "customer",
+          kind: "dimension",
+          dimension: CUSTOMER,
+        },
+      ];
+    }
+    try {
+      return await createPageMarkdown({
+        ui: DEFAULT_UI,
+        brand: DEFAULT_NUMBER_BRAND,
+        queries,
+        catalog: fixture.catalog,
+        records: { listByKeys: () => Promise.reject(new Error("unused")) },
+        alerts: { evaluate: () => Promise.reject(new Error("unused")) },
+        now: () => NOW,
+      })(reader, page, {
+        country,
+        ...(customer !== undefined && { customer: [customer] }),
+      });
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it("refuses to write a page for a country no row has, and names the ones there are", async () => {
+    const reader = person(["viewer"]);
+    expect(await written(reader, ["Atlantis"])).toMatchObject({
+      status: 400,
+      code: "pages.filter_value_unknown",
+      field: "filters.country",
+      value: "Atlantis",
+      suggestion: expect.stringMatching(
+        /^Pass filters: .*DK.* on ecommerce_sales[.]$/u,
+      ) as string,
+    });
+    expect(await written(reader, ["dk"])).toMatchObject({
+      suggestion: 'Pass filters: {"country":["DK"]}.',
+    });
+    expect(await written(reader, ["DK"])).toContain("country: DK.");
+  });
+
+  it("tells a row-ruled reader nothing of a country hidden from them: it is refused as one that does not exist", async () => {
+    await migrator.query(
+      "update catalog_node set attrs=jsonb_set(attrs,'{row_scoped}','true'::jsonb) where id='dataset:ecommerce_sales'",
+    );
+    const denmark = { ...person(["viewer"]), attributes: { markets: ["DK"] } };
+    expect(await written(denmark, ["DK"], [COUNTRY])).toContain("country: DK.");
+    // Sweden has orders, for a reader without the rule.
+    expect(await written(person(["viewer"]), ["SE"])).toContain("country: SE.");
+    const refused = async (country: string) => {
+      const error = await written(denmark, [country], [COUNTRY]);
+      expect(error).toMatchObject({ code: "pages.filter_value_unknown" });
+      const { message, field, value, rule, suggestion } = error as ServiceError;
+      const text = JSON.stringify({ message, field, value, rule, suggestion });
+      return text.replaceAll(country, "<given>");
+    };
+    const hidden = await refused("SE");
+    expect(hidden).toBe(await refused("ZZ"));
+    expect(hidden).toContain("DK");
+    expect(hidden).not.toMatch(/NO|FI|DE\b/u);
+  });
+
+  it("tells a reader who sees a column masked nothing of which values it has", async () => {
+    const DIMENSION = `dimension:${CUSTOMER}`;
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, array['ecommerce_sales'])`,
+      [DIMENSION, CUSTOMER],
+    );
+    try {
+      const nobody = "999999999";
+      const open = await written(
+        person(["viewer", "pii_reader"]),
+        [],
+        [],
+        nobody,
+      );
+      expect(open).toMatchObject({
+        code: "pages.filter_value_unknown",
+        field: "filters.customer",
+      });
+      const real = /"customer":\["([^"]+)"\]/u.exec(
+        String(Reflect.get(open as object, "suggestion")),
+      )?.[1];
+      if (real === undefined) throw new Error("no customer was named");
+      const masked = async (customer: string) => {
+        const text = await written(person(["viewer"]), [], [], customer);
+        // The blocks answer, as they do without this check, and name no one.
+        if (typeof text !== "string") throw text;
+        return text;
+      };
+      const [hit, miss] = [await masked(real), await masked(nobody)];
+      expect(miss).not.toContain(real);
+      expect(hit.replaceAll(real, "<given>")).toBe(
+        miss.replaceAll(nobody, "<given>"),
+      );
+    } finally {
+      await migrator.query("delete from catalog_node where id=$1", [DIMENSION]);
+    }
+  });
+
   it("reads every value of a pick: one filter with a default for an empty list, as its refusal says", async () => {
     const country = pages.shell.filters.find(({ name }) => name === "country");
     if (country === undefined) throw new Error("no country filter");
