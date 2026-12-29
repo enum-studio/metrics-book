@@ -7,6 +7,7 @@ import sys
 import tarfile
 import uuid
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 import pytest
 import yaml
 from agent_evals.test_tasks import TASKS, format_sql, fresh_solution
-from agent_evals.trimmed_projects import trimmed_solution
+from agent_evals.trimmed_projects import swap_settings, trimmed_solution
 from cli_support import resource_prefix
 
 from metrics_book.agent_evals import docker
@@ -467,9 +468,15 @@ def test_no_grader_phase_check_with_agent_code_starts_an_anfra_server() -> None:
                 return candidate
         return None
 
+    # Every check reaches most of the package, so each file is parsed once.
+    @cache
+    def nodes(path: Path) -> list[ast.AST]:
+        return list(ast.walk(ast.parse(path.read_text())))
+
+    @cache
     def imported(path: Path) -> set[str]:
         names: set[str] = set()
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in nodes(path):
             if isinstance(node, ast.Import):
                 names |= {alias.name for alias in node.names}
             elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
@@ -477,6 +484,7 @@ def test_no_grader_phase_check_with_agent_code_starts_an_anfra_server() -> None:
                 names |= {f"{node.module}.{alias.name}" for alias in node.names}
         return {name for name in names if name.startswith("metrics_book")}
 
+    @cache
     def calls_serving(path: Path) -> bool:
         return any(
             isinstance(node, ast.Call)
@@ -486,7 +494,7 @@ def test_no_grader_phase_check_with_agent_code_starts_an_anfra_server() -> None:
                     isinstance(node.func, ast.Attribute) and node.func.attr == "serving"
                 )
             )
-            for node in ast.walk(ast.parse(path.read_text()))
+            for node in nodes(path)
         )
 
     def reaches_serving(module: str) -> bool:
@@ -695,23 +703,6 @@ def lint_output(stdout: str) -> str:
         if line.startswith(LINT_OUTPUT)
         for tail in json.loads(line.removeprefix(LINT_OUTPUT))
     )
-
-
-def swap_settings(roots: tuple[Path, ...], selected: str) -> None:
-    from metrics_book.checks import registry
-
-    registry.load_checks()
-    for root in roots:
-        stack = root / "stack.yml"
-        settings = yaml.safe_load(stack.read_text())
-        settings["checks"] = {
-            "off": [
-                c.name
-                for c in registry._checks
-                if c.name not in (selected, "yamllint") and not c.required
-            ]
-        }
-        stack.write_text(yaml.safe_dump(settings))
 
 
 @pytest.mark.parametrize(
