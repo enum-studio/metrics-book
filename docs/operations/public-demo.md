@@ -285,6 +285,7 @@ stack/dev/demo.sh retire /srv/demo/0.5.26-20261220T084304Z
 
 `retire` refuses the live stack and any stack the Caddyfile still names, and refuses where `DEMO_ROOT/live` exists but it finds no edge. It runs `mb dev reset`, which removes that stack's containers and volumes, then removes its folder.
 A failed deploy leaves the live demo unchanged; its folder's `deploy.log` says why, and `retire` removes it.
+For up to ten minutes after a release, PyPI can serve a package list without the new version, and the deploy stops with `there is no version of metrics-book==<version>`. Remove that folder with `retire` and deploy again once `curl -s -H 'Accept: application/vnd.pypi.simple.v1+json' https://pypi.org/simple/metrics-book/` names the version.
 `stack/dev/demo.sh apply [DIR]` writes the demo's settings to a running stack again, recreating api, anfra and jobs (with the app, also the sender's login and the monitoring), then runs the checks. It stops a chain that is running, so run it outside 00:30 UTC.
 Settings, all optional: `DEMO_APP_ORIGIN` ([The Orders app](#the-orders-app)), `DEMO_ROOT`, `DEMO_ORIGIN`, `DEMO_EDGE`, `DEMO_CADDYFILE`, `DEMO_TOOLS_IMAGE`, `DEMO_PORT` and `DEMO_CODE_OWNER`. `stack/dev/demo.sh` with no arguments lists the commands.
 
