@@ -12747,7 +12747,8 @@ PowerPoint enqueue a bounded render as the requesting person, as described below
 A filter, period or entity the page cannot read is refused after those
 decisions, so a refusal's list of the page's filters reaches only a caller who
 may open and export it. A dimension filter's values are then looked up with one
-governed query each, as the caller, on a dataset the page's own blocks read.
+governed query each, as the caller, on the dataset the filter takes its
+choices from and those the page's own blocks read.
 The refusal lists values that query returned. A value a row rule hides and one
 that does not exist are refused with the same words, and a masked or refused
 lookup refuses nothing and names nothing

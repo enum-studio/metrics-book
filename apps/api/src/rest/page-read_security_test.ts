@@ -3587,9 +3587,22 @@ describe("a comparison beside a masked key column", () => {
     reader: Principal,
     country: string[],
     rules: RowRule[] = [],
+    customer?: string,
   ) => {
     const { pageService, queries } = services(rules);
     const path = "sales/gross-country";
+    const page = await pageService.getPage(reader, path, randomUUID());
+    if (customer !== undefined) {
+      page.filters = [...page.filters, "customer"];
+      page.filter_definitions = [
+        ...(page.filter_definitions ?? []),
+        {
+          name: "customer",
+          kind: "dimension",
+          dimension: CUSTOMER,
+        },
+      ];
+    }
     try {
       return await createPageMarkdown({
         ui: DEFAULT_UI,
@@ -3599,8 +3612,9 @@ describe("a comparison beside a masked key column", () => {
         records: { listByKeys: () => Promise.reject(new Error("unused")) },
         alerts: { evaluate: () => Promise.reject(new Error("unused")) },
         now: () => NOW,
-      })(reader, await pageService.getPage(reader, path, randomUUID()), {
+      })(reader, page, {
         country,
+        ...(customer !== undefined && { customer: [customer] }),
       });
     } catch (error) {
       return error;
@@ -3643,6 +3657,43 @@ describe("a comparison beside a masked key column", () => {
     expect(hidden).toBe(await refused("ZZ"));
     expect(hidden).toContain("DK");
     expect(hidden).not.toMatch(/NO|FI|DE\b/u);
+  });
+
+  it("tells a reader who sees a column masked nothing of which values it has", async () => {
+    const DIMENSION = `dimension:${CUSTOMER}`;
+    await migrator.query(
+      `insert into catalog_node (id, kind, layer, name, attrs, datasets)
+       values ($1, 'dimension', 'semantic', $2, '{}'::jsonb, array['ecommerce_sales'])`,
+      [DIMENSION, CUSTOMER],
+    );
+    try {
+      const nobody = "999999999";
+      const open = await written(
+        person(["viewer", "pii_reader"]),
+        [],
+        [],
+        nobody,
+      );
+      expect(open).toMatchObject({
+        code: "pages.filter_value_unknown",
+        field: "filters.customer",
+      });
+      const real = /"customer":\["([^"]+)"\]/u.exec(
+        String(Reflect.get(open as object, "suggestion")),
+      )?.[1];
+      if (real === undefined) throw new Error("no customer was named");
+      const masked = async (customer: string) => {
+        const text = await written(person(["viewer"]), [], [], customer);
+        // The blocks answer, as they do without this check, and name no one.
+        if (typeof text !== "string") throw text;
+        return text.replaceAll(customer, "<given>");
+      };
+      const hidden = await masked(real);
+      expect(hidden).toBe(await masked(nobody));
+      expect(hidden).not.toContain(real);
+    } finally {
+      await migrator.query("delete from catalog_node where id=$1", [DIMENSION]);
+    }
   });
 
   it("reads every value of a pick: one filter with a default for an empty list, as its refusal says", async () => {

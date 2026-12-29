@@ -137,6 +137,18 @@ it.each(["refused", "masked", "none"] as const)(
   },
 );
 
+it("asks the data where the dataset's list of fields was cut and lacks the filter's", async () => {
+  const from = reads({ sales: ["DK"], visits: ["DK"] });
+  const { dataset } = from;
+  from.dataset = async (name) => ({
+    ...(await dataset(name)),
+    models: [],
+    truncated: true,
+  });
+  expect(await check(from, ["Atlantis"])).toMatchObject({ value: "Atlantis" });
+  expect(await check(from, ["DK"])).toBeNull();
+});
+
 it("does not take an outage for a missing value", async () => {
   expect(await check(reads({ sales: "down" }), ["DK"])).toMatchObject({
     status: 503,

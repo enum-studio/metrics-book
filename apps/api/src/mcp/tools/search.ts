@@ -29,12 +29,14 @@ export function search(server: McpServer, context: ToolContext) {
       annotations: ANNOTATIONS,
     },
     async (input) => {
-      await refuseUnknownLabels(context, input.labels);
-      return context.services.search.search(
+      // First the search, so a call with a wrong label counts in its limit.
+      const answer = await context.services.search.search(
         context.principal,
         input,
         context.responseSignal,
       );
+      await refuseUnknownLabels(context, input.labels);
+      return answer;
     },
   );
 }
