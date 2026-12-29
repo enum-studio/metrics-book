@@ -1121,7 +1121,8 @@ Curation CLI changes use this same grant and scope check.
   - The consent screen names the person, the client and the host the code
     goes to, and refuses to be framed.
   - `/api/mcp` serves RFC 9728 metadata, answers 401 with `resource_metadata`
-    and 403 `insufficient_scope`, and supports protocol versions 2026-07-28
+    and 403 `insufficient_scope` (a project open without sign-in names no
+    metadata and serves none), and supports protocol versions 2026-07-28
     and 2025-11-25 besides today's list.
 - **The CLI** signs a person in with the OAuth device flow (RFC 8628, Better
   Auth's device authorization plugin) and stores the token in

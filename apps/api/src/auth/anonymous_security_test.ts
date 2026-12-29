@@ -1428,7 +1428,7 @@ it("opens MCP without a challenge and disables client registration and metadata 
     (await auth.$context).options.plugins.map((plugin) => plugin.id),
   ).not.toContain("cimd");
 });
-it("offers an MCP client no sign-in while the project is open, and takes no credential it did not take before", async () => {
+it("offers an MCP client no sign-in while the project is open, and still refuses a bad credential", async () => {
   file(true);
   const metadata = "/.well-known/oauth-protected-resource/api/mcp";
   const { app } = start("1");

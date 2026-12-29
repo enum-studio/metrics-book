@@ -405,7 +405,8 @@ has no CSRF defence of its own beyond the Origin check below.
   `Bearer ` gets a plain challenge without `error="invalid_token"` (RFC 6750).
 - **Metadata.** Only `/.well-known/oauth-protected-resource/api/mcp` is
   served (RFC 9728); the bare name would have to name the origin as its
-  resource. The 401 challenge points at the served one. `/api/mcp/` with a
+  resource. The 401 challenge points at the served one. A project open without
+  sign-in serves neither (Open the sample demo without signing in). `/api/mcp/` with a
   trailing slash is a 404.
 - **Stateless.** Each POST is its own SDK server and transport; GET and DELETE
   are 405. MCP protocol 2025-11-25 is what SDK 1.32.2 negotiates: an
