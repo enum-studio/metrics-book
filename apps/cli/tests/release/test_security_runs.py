@@ -250,7 +250,8 @@ def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
     later = release.other_files(tmp_path, same, first, release.execute)
     assert later == "a commit made after this one"
     # A squash merge: the tested commit is on a branch that main never holds.
-    squash = git("commit-tree", f"{first}^{{tree}}", "-m", "x")
+    squash = git("commit-tree", f"{first}^{{tree}}", "-m", "squash")
+    assert squash not in (first, same)
     assert release.other_files(tmp_path, same, squash, release.execute) is None
 
     script.write_text("exit 1\n")
