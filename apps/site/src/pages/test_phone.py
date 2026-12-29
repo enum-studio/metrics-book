@@ -66,6 +66,7 @@ PAGES = [
     "/blog/duckdb-one-parquet-file-one-thread/",
     "/blog/duckdb-tables-or-parquet-views/",
     "/blog/duckdb-two-databases-temp-directory/",
+    "/blog/ducklake-iceberg-or-parquet/",
     "/blog/full-join-loses-total/",
     "/blog/last-year-line-wrong-month/",
     "/blog/llm-wrong-numbers-return-ids/",
