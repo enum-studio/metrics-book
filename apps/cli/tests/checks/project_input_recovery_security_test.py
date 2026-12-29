@@ -10,8 +10,11 @@ from typing import Any
 
 import pytest
 import testkit
+from testkit.full_check import check_without_dbt
 
 from metrics_book.project.inputs import project_file_findings
+
+MB = Path(sys.executable).with_name("mb")
 
 
 def project_fingerprint(subprocess: ModuleType, root: Path) -> str:
@@ -87,6 +90,13 @@ def test_suggested_repair_passes_real_check(
     repaired_check_results: dict[str, Any],
 ) -> None:
     root = testkit.project(tmp_path / "project", "input_recovery", own_repository=True)
+    made = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     backup = tmp_path / "access_backup"
     shutil.copytree(root / "access", backup)
     outside = tmp_path / "outside"
@@ -146,18 +156,30 @@ def test_suggested_repair_passes_real_check(
         shutil.copyfile(backup / "service_accounts.yml", path)
     else:
         path.write_text("version: 1\ndrops: []\n")
+    # The parent shapes repair to the project mb init made and run what a user would
+    # run. The others differ from it outside transform/ only, which git confirms, so
+    # they run every check of --all but those that run dbt on that same transform/.
+    if shape.startswith("parent"):
+        command = ["check", "--all"]
+    else:
+        subprocess.run(
+            ["git", "diff", "--quiet", made, "--", "transform", "stack.yml"],
+            cwd=root,
+            check=True,
+        )
+        command = check_without_dbt(MB, root)
     # The check's output names no path these assertions read, so a project with
     # the same fingerprint as an earlier shape reuses that shape's result. Every
     # assertion below still runs on it for this shape.
     fingerprint = project_fingerprint(subprocess, root)
     if fingerprint not in repaired_check_results:
         repaired_check_results[fingerprint] = subprocess.run(
-            [str(Path(sys.executable).with_name("mb")), "check", "--all", "--json"],
+            [str(MB), *command, "--json"],
             cwd=root,
             capture_output=True,
             text=True,
             check=False,
-            timeout=600,  # --all runs the security scanners
+            timeout=600,  # it runs the security scanners
         )
     result = repaired_check_results[fingerprint]
     assert result.returncode == 0, result.stdout + result.stderr
