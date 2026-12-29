@@ -6,12 +6,7 @@ import { NoValue } from "../no-value";
 import { Select } from "../../../shell/page";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import {
   Fragment,
   useCallback,
@@ -102,6 +97,7 @@ import { Figure, RowPage, type RowTarget } from "../figure";
 import { LargeBlock, LargeViewButton, useLargeView } from "../large-view";
 import { BlockEmpty, BlockFailure } from "../state";
 import { inputsOf, type BlockProps } from "../types";
+import { useBlockAddress } from "../../block-address";
 import {
   BlockChoicesContext,
   useBlockViews,
@@ -361,8 +357,7 @@ function SplitTable({
   const declared = columnsOf(inputs, filters.comparison !== null).filter(
     (column) => privateViewer !== null || column.kind !== "record",
   );
-  const search = useLocation({ select: (location) => location.search });
-  const navigate = useNavigate({ from: "/pages/$" });
+  const [search, setSearch] = useBlockAddress();
   const router = useRouter();
   // Each table keeps its search, sort and page under its own place on the
   // page, so two tables with the same rows never share them.
@@ -512,10 +507,7 @@ function SplitTable({
       ),
     });
   const set = (values: Values) => {
-    void navigate({
-      search: (previous) => searchWith(previous, values),
-      resetScroll: false,
-    });
+    setSearch((previous) => searchWith(previous, values));
   };
   // A table keeps its height while another split loads, so the page under the
   // reader does not jump.

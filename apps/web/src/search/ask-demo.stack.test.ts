@@ -81,6 +81,39 @@ it.each([1280, 375])(
           panel.locator("table, [role=table], .data-card, svg").last(),
         ).toBeVisible();
       }
+      // What an answer's own controls change shows in the answer, and the
+      // reader stays on the search page with it.
+      const stays = async () => {
+        await check(page.getByText("Something went wrong")).toHaveCount(0);
+        expect(new URL(page.url()).pathname).toBe("/search");
+      };
+      const asTable = panel.getByRole("button", { name: "Table", exact: true });
+      await asTable.click();
+      await check(asTable).toHaveAttribute("aria-pressed", "true");
+      await check(
+        panel.locator("table, [role=table], .data-card").first(),
+      ).toBeVisible();
+      await stays();
+      await questions.nth(0).click();
+      await check(panel).toContainText("Already on a page · Products");
+      if (width < 640) {
+        const order = panel.getByRole("button", {
+          name: /^(Ascending|Descending)$/,
+        });
+        const before = (await order.textContent()) ?? "";
+        await order.click();
+        await check(order).not.toHaveText(before);
+      } else {
+        const sorted = panel.locator("th[aria-sort=descending]");
+        await check(sorted).toContainText("Net sales");
+        await sorted
+          .locator("button.data-sort, button.data-sort-plain")
+          .click();
+        await check(panel.locator("th[aria-sort=ascending]")).toContainText(
+          "Net sales",
+        );
+      }
+      await stays();
       // Only a person has a space to add it to.
       await check(
         panel.getByRole("button", { name: "Add to Your space" }),

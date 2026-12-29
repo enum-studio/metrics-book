@@ -8,7 +8,7 @@ import {
   type MapView,
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   lazy,
   Suspense,
@@ -36,6 +36,7 @@ import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
+import { useBlockAddress } from "../../block-address";
 import { useBlockView } from "../../block-choices";
 import { partSource, useBlockRead } from "../../page-read";
 import {
@@ -174,9 +175,8 @@ export default function MapBlock(props: BlockProps) {
   const { inputs } = props;
   const places = useMemo(() => mapPlaces(inputs), [inputs]);
   // A renderer without streets still opens on the place in the address.
-  const address = useLocation({
-    select: ({ search }) => pagesSearch({ ...search })[MAP_PLACE],
-  });
+  const [search, setSearch] = useBlockAddress();
+  const address = pagesSearch({ ...search })[MAP_PLACE];
   const asked = typeof address === "string" ? address : undefined;
   // Another map on the page shares the address: a place of its own moves only it.
   const [mine, setMine] = useState(asked);
@@ -187,16 +187,9 @@ export default function MapBlock(props: BlockProps) {
       places.some(({ name }) => name === asked))
   )
     setMine(asked);
-  const navigate = useNavigate();
   const onPlace = (name: string) => {
-    void navigate({
-      to: ".",
+    setSearch((previous) => pagesSearch({ ...previous, [MAP_PLACE]: name }), {
       replace: true,
-      resetScroll: false,
-      search: (previous: Record<string, unknown>) => ({
-        ...previous,
-        [MAP_PLACE]: name,
-      }),
     });
   };
   const [able, setAble] = useState(() => places.length > 0 && drawsStreets());

@@ -12,7 +12,6 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { ChartLine, Plus, Table } from "lucide-react";
-import { useNavigate, useLocation } from "@tanstack/react-router";
 import {
   useEffect,
   useLayoutEffect,
@@ -39,6 +38,7 @@ import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
 import { useMeanings } from "../meanings";
+import { useBlockAddress } from "../block-address";
 import {
   useBlockView,
   useBlockViews,
@@ -852,8 +852,7 @@ export default function Trend(given: BlockProps) {
   const [figure, setFigure] = useState<string | null>(null);
   const drawn = figure !== null;
   const offersCsv = useCsvOffered(given.inputs);
-  const search = useLocation({ select: (location) => location.search });
-  const navigate = useNavigate({ from: "/pages/$" });
+  const [search, setSearch] = useBlockAddress();
   const viewKey = trendViewKey(props.place);
   const pictured = usePicturedViews("trend");
   const view: TrendView =
@@ -862,14 +861,12 @@ export default function Trend(given: BlockProps) {
       : "chart";
   useBlockViews("trend", { view: view === "table" ? view : undefined });
   const setView = (next: TrendView) => {
-    void navigate({
-      search: (previous) =>
-        pagesSearch({
-          ...previous,
-          [viewKey]: next === "table" ? "table" : undefined,
-        }),
-      resetScroll: false,
-    });
+    setSearch((previous) =>
+      pagesSearch({
+        ...previous,
+        [viewKey]: next === "table" ? "table" : undefined,
+      }),
+    );
   };
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
