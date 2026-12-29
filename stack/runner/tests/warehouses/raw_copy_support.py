@@ -6,6 +6,7 @@ BigQuery would have for them.
 """
 
 import json
+import os
 import shutil
 import time
 from collections.abc import Mapping, Sequence
@@ -20,7 +21,7 @@ import pyarrow as pa
 import pytest
 import yaml
 from cloud_build_support import INSTALLATION, SETTINGS, Shop
-from marts_copy_support import child_script
+from marts_copy_support import child_script, key_digest
 from saved_folder import SavedFolder
 
 from metrics_book.project import load_project
@@ -28,7 +29,7 @@ from metrics_book_runner.context import JobContext
 from metrics_book_runner.dbt_parse import KEPT_PARSE
 from metrics_book_runner.jobs import copy_raw, load
 from metrics_book_runner.warehouses import load_warehouse, raw_copy
-from metrics_book_runner.warehouses.bigquery import INSTALLATION_LABEL
+from metrics_book_runner.warehouses.bigquery import INSTALLATION_LABEL, OWNER_VARIABLE
 
 ORDERS = [(1, "ann"), (2, "bo"), (3, "ann")]
 # The first resource goes on from a cursor and would load a row twice if it were lost.
@@ -289,9 +290,11 @@ def unserved(
 @dataclass(frozen=True)
 class ServedShop:
     """What the first run of a shop in the cloud left: its folder, and what the worker
-    and the stand-ins of BigQuery and Postgres hold in memory."""
+    and the stand-ins of BigQuery and Postgres hold in memory. The owner's credential
+    is the run's own, so a test that looks for it in the run's records can find it."""
 
     folder: SavedFolder
+    owner: str
     ledger: Any
     cloud: dict[str, Any]
     parse: Any
@@ -300,6 +303,7 @@ class ServedShop:
     def of(cls, folder: Path, shop: RawShop) -> "ServedShop":
         return cls(
             SavedFolder.of(folder),
+            os.environ[OWNER_VARIABLE],
             deepcopy(shop.ledger),
             deepcopy(vars(shop.cloud)),
             KEPT_PARSE._kept,
@@ -310,7 +314,10 @@ class ServedShop:
         shutil.rmtree(self.folder.folder)
         self.folder.folder.mkdir()
         shop = RawShop(self.folder.folder, monkeypatch)
+        monkeypatch.setenv(OWNER_VARIABLE, self.owner)
         self.folder.restore()
+        saw = json.loads((shop.cloud.folder / "saw.json").read_text())
+        assert saw["key_digest"] == key_digest(json.loads(self.owner)["private_key"])
         shop.ledger = deepcopy(self.ledger)
         vars(shop.cloud).update(deepcopy(self.cloud))
         # The worker's own, since the last run of its commit was this one.

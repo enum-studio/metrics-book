@@ -926,3 +926,9 @@ each test.
 |---|---|---|
 | `raw_copy_security_test.py`, `test_raw_copy.py` | Each test built, copied and published the same project first | One such run for each worker. A test gets a copy of the folder it left, at the same path, and of what the stand-ins of BigQuery and Postgres held |
 | `build_file_steps_security_test.py` | Each test built and published three times in a container of its own | Three such runs for each worker. A test still gets its own container, with a copy of the volumes, the build file and the rows in Postgres |
+
+What a copy does not have: a file's inode and change time are new, so publish reads a
+copied generation in full, where it trusts one it has just sealed
+(`served_tables_security_test.py` proves that path). In `build_file_steps_security_test.py`
+the first three runs share a container, and the test's own job starts in a new one: what
+publish leaves in `/tmp` or as a process does not reach it.

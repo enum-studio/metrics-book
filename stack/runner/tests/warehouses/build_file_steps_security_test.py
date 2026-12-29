@@ -241,6 +241,11 @@ class ServedBuilds:
     share: Path
     shared: Path
     rows: SavedRows
+    image: str
+
+    @property
+    def saved(self) -> Path:
+        return self.share / "saved"
 
     @property
     def folders(self) -> dict[str, str]:
@@ -253,18 +258,34 @@ class ServedBuilds:
         }
 
     def save(self, worker: Runner) -> None:
-        saved = self.share / "saved"
-        saved.mkdir()
+        self.saved.mkdir()
         for name, folder in self.folders.items():
-            as_host_root(worker, "cp", "-a", f"{folder}/.", str(saved / name))
+            as_host_root(worker, "cp", "-a", f"{folder}/.", str(self.saved / name))
+        # Every later container has it mounted: no lane may enter it.
+        as_host_root(worker, "chown", "0:0", str(self.saved))
+        as_host_root(worker, "chmod", "0700", str(self.saved))
 
     def restore(self, worker: Runner, database: Database) -> None:
-        """Gives a new container its own copy. The build file's folder is the only
-        one an earlier test could reach, so it is removed first."""
+        """Gives a new container its own copy. An earlier test could write in the
+        build file's folder, so it is removed first."""
         as_host_root(worker, "rm", "-rf", str(self.shared))
         for name, folder in self.folders.items():
-            as_host_root(worker, "cp", "-a", f"{self.share / 'saved' / name}/.", folder)
+            as_host_root(worker, "cp", "-a", f"{self.saved / name}/.", folder)
         self.rows.restore(database)
+
+    def remove(self) -> None:
+        """Removes the saved copy, which is root's and pytest cannot."""
+        docker(
+            "run",
+            "--rm",
+            "--network=none",
+            "--user=0:0",
+            f"--volume={self.share}:{self.share}",
+            "--entrypoint=rm",
+            self.image,
+            "-rf",
+            str(self.saved),
+        )
 
 
 @contextmanager
@@ -328,7 +349,7 @@ def build_served(
             worker.load(project.root)
             code, output = run_job(fixture, publish_fixture.stem)
             assert code == 0, output
-        served = ServedBuilds(share, shared, SavedRows.since(database, before))
+        served = ServedBuilds(share, shared, SavedRows.since(database, before), image)
         served.save(worker)
     shutil.rmtree(jobs)
     shutil.rmtree(project.root / "transform")
@@ -336,8 +357,11 @@ def build_served(
 
 
 @pytest.fixture(scope="session")
-def served_builds() -> list[ServedBuilds]:
-    return []
+def served_builds() -> Iterator[list[ServedBuilds]]:
+    builds: list[ServedBuilds] = []
+    yield builds
+    for served in builds:
+        served.remove()
 
 
 def isolated_chained(
