@@ -49,8 +49,8 @@ GROUP = re.compile(r"@[\w.:-]+$")
 PASSED = re.compile(
     r"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?PASSED (\S+?\.py)::(.+?)\s*$", re.M
 )
-# The start of each pytest call. A proof makes one for each test root, side by side, so
-# their lines are mixed in one log.
+# The start of each pytest call. proof_tests.py makes one for each test root, one after
+# another. A run put together by hand may make them side by side, their lines mixed.
 CALL = re.compile(r"^=+ test session starts =+", re.M)
 # Printed at the end of a call, over the time of every test, not only the slowest few.
 ALL_TIMED = re.compile(r"^=+ slowest durations =+", re.M)

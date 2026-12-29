@@ -61,7 +61,7 @@ def test_a_log_without_every_tests_time_makes_no_file_look_quick(tmp_path, endin
 
 
 def test_a_log_with_a_call_that_was_cut_off_is_not_read(tmp_path):
-    # A proof's calls run side by side, so nothing says which call a line is from.
+    # Calls run side by side mix their lines: nothing says which one a line is from.
     folder = results(
         tmp_path / "cut",
         CALL,
