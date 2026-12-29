@@ -52,6 +52,12 @@ function sitePages(dist) {
       const title = found(html, /<title>([^<]+)<\/title>/, file, "title");
       return {
         path: `/${file.slice(0, -"index.html".length)}`,
+        // Only a post has a true date of its last change: its updated day,
+        // else the day it came out. The image build has no git history, and
+        // the build's own time would be false, so no other page says one.
+        lastmod: /"@type":"BlogPosting".*?"dateModified":"([\d-]+)"/.exec(
+          html,
+        )?.[1],
         title: title.replace(/ \| Metrics Book$/, ""),
         description: found(
           html,
@@ -122,7 +128,12 @@ Sitemap: ${SITE}/docs/sitemap-index.xml
 
 const sitemap = (pages) => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map(({ path }) => `  <url><loc>${SITE}${path}</loc></url>`).join("\n")}
+${pages
+  .map(({ path, lastmod }) => {
+    const changed = lastmod ? `<lastmod>${lastmod}</lastmod>` : "";
+    return `  <url><loc>${SITE}${path}</loc>${changed}</url>`;
+  })
+  .join("\n")}
 </urlset>
 `;
 

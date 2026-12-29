@@ -30,7 +30,7 @@ const repository = repositoryLink();
 const plain = (html: string) => html.replace(/<[^>]+>/g, "");
 ---
 
-<Page title={page.title} description={page.description} path={`/compare/${entry.id}/`}>
+<Page title={page.title} description={page.description} path={`/compare/${entry.id}/`} crumb={page.eyebrow}>
   <script
     slot="head"
     type="application/ld+json"

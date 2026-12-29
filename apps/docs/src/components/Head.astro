@@ -3,7 +3,36 @@
 // data-corners on the root, and Starlight builds the <html> element itself.
 // The api hashes every inline script of this build into its policy.
 import Default from "@astrojs/starlight/components/Head.astro";
+import { PUBLIC_SITE } from "../site.ts";
+
+// The public copy says what each page is, for search engines: the article the
+// reader sees, and the way to it from metricsbook.io's front page.
+const { entry, id } = Astro.locals.starlightRoute;
+const { title, description } = entry.data;
+// No "<" of a text can close the element. The api's image holds little of
+// apps/site, so this does not borrow its jsonLd.
+const jsonLd = (value: object) =>
+  JSON.stringify({ "@context": "https://schema.org", ...value }).replaceAll("<", "\\u003c");
+let data: string[] = [];
+if (PUBLIC_SITE && Astro.site && id !== "404") {
+  const url = new URL(Astro.url.pathname, Astro.site).href;
+  const front = id === "" || id === "index";
+  const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.site.href };
+  const trail = [
+    ["Metrics Book", Astro.site.href],
+    ["Docs", new URL("/docs/", Astro.site).href],
+    ...(front ? [] : [[title, url]]),
+  ];
+  data = [
+    jsonLd({ "@type": "TechArticle", headline: title, description, url, inLanguage: "en", publisher }),
+    jsonLd({
+      "@type": "BreadcrumbList",
+      itemListElement: trail.map(([name, item], i) => ({ "@type": "ListItem", position: i + 1, name, item })),
+    }),
+  ];
+}
 ---
 
 <Default />
+{data.map((json) => <script type="application/ld+json" is:inline set:html={json} />)}
 <script is:inline>document.documentElement.dataset.corners = "round";</script>

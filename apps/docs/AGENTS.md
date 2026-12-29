@@ -13,6 +13,7 @@ src/styles/theme.css            the shared look (packages/tokens) under Starligh
 src/styles/docs.css             Starlight's parts in the site's look: sidebar, text, tables, asides, search
 ec.config.mjs                   code blocks; src/code-theme.mjs reads their colours from tokens.css
 src/components/                 Starlight overrides and the cost tables
+src/components/Head.astro       the round corners; on the public build, the page's schema.org data
 src/components/PageTitle.astro  each page's title and description; the front page's hero
 src/components/DocsHome.astro   the front page's ways in, built from the sidebar
 src/components/Public*.astro    the public build's header, footer and phone menu foot: apps/site's own SiteHeader and SiteFooter

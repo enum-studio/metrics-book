@@ -158,7 +158,9 @@ either shows, `apps/site/public/og.png` (1200 x 630), and the copy a person
 uploads as GitHub's repository social preview, `og-github.png` (1280 x 640),
 come from `apps/cli/scripts/site_social.py`: the tile, the name, the front
 page's headline and a crop of the overview screenshot, in Inter. A test refuses
-either when it differs from the script's output.
+either when it differs from the script's output. The same script draws a
+picture for each blog post, glossary term and comparison into
+`apps/site/public/og/`; a page without one shows `og.png`.
 
 The connector uses them too. The MCP server's `serverInfo` carries the brand's
 name as `title` and the icons in `icons`, as protocol 2025-11-25 allows, so

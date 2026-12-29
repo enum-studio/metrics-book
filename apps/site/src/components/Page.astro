@@ -6,6 +6,7 @@
 import SiteFooter from "./SiteFooter.astro";
 import SiteHeader from "./SiteHeader.astro";
 import ThemeHead from "./ThemeHead.astro";
+import { breadcrumbs, fitTitle, socialImage } from "../lib/seo";
 import "../styles/site.css";
 
 interface Props {
@@ -15,14 +16,21 @@ interface Props {
   path: string;
   /** The day a blog post came out, such as "2026-12-26". */
   article?: string;
+  /** A written page's name in its breadcrumb; other pages' names are in lib/seo.ts. */
+  crumb?: string;
 }
 
-const { title, description, path, article } = Astro.props;
+const { description, path, article, crumb } = Astro.props;
+const title = fitTitle(Astro.props.title);
+const trail = breadcrumbs(path, crumb, Astro.site!);
 const url = new URL(path, Astro.site);
-// The preview a shared link shows, on every page whatever its title, drawn by
-// apps/cli/scripts/site_social.py. The docs' head points at the same file.
-const image = new URL("/og.png", Astro.site);
-const imageAlt = "Metrics Book: the open-source BI platform built for agents";
+// The preview a shared link shows: a post's, a term's or a comparison's own
+// picture, else the site's /og.png, which the docs' head points at too. All are
+// drawn by apps/cli/scripts/site_social.py.
+const picture = socialImage(path);
+const image = new URL(picture, Astro.site);
+const imageAlt =
+  picture === "/og.png" ? "Metrics Book: the open-source BI platform built for agents" : title;
 ---
 
 <!doctype html>
@@ -36,6 +44,7 @@ const imageAlt = "Metrics Book: the open-source BI platform built for agents";
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="application/rss+xml" title="Metrics Book blog" href="/blog/rss.xml" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={url} />
@@ -51,6 +60,7 @@ const imageAlt = "Metrics Book: the open-source BI platform built for agents";
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={image} />
     <meta name="twitter:image:alt" content={imageAlt} />
+    {trail && <script type="application/ld+json" is:inline set:html={trail} />}
     <slot name="head" />
     <ThemeHead />
   </head>
