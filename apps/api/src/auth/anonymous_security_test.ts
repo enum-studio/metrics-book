@@ -1428,6 +1428,55 @@ it("opens MCP without a challenge and disables client registration and metadata 
     (await auth.$context).options.plugins.map((plugin) => plugin.id),
   ).not.toContain("cimd");
 });
+it("offers an MCP client no sign-in while the project is open, and takes no credential it did not take before", async () => {
+  file(true);
+  const metadata = "/.well-known/oauth-protected-resource/api/mcp";
+  const { app } = start("1");
+  // What codex mcp add asks for, in its order. A document here, or a challenge
+  // that names one, would start a sign-in that registration then refuses.
+  const found = await app.request(metadata);
+  expect(found.status).toBe(404);
+  expect(await found.json()).toEqual({ error: "not_found" });
+  expect(found.headers.get("cache-control")).toBe("no-store");
+  for (const path of [
+    "/api/mcp/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-authorization-server/api/mcp",
+    "/.well-known/openid-configuration/api/mcp",
+    "/api/mcp/.well-known/openid-configuration",
+    "/.well-known/oauth-authorization-server",
+  ]) {
+    const answer = await app.request(path);
+    expect([401, 404], path).toContain(answer.status);
+    expect(answer.headers.get("www-authenticate") ?? "", path).not.toContain(
+      "resource_metadata",
+    );
+  }
+  // A bad credential is refused as before, and still never becomes a visitor.
+  for (const authorization of ["Bearer junk", "Bearer mb_sk_invalid", ""]) {
+    const refused = await app.request("/api/mcp", {
+      method: "POST",
+      headers: { authorization },
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("www-authenticate")).toMatch(/^Bearer/u);
+    expect(refused.headers.get("www-authenticate")).not.toContain(
+      "resource_metadata",
+    );
+  }
+  // The same project closed offers it to everyone who has to sign in.
+  const closed = start().app;
+  const offered = await closed.request(metadata);
+  expect(offered.status).toBe(200);
+  expect(await offered.json()).toMatchObject({
+    resource: "http://localhost:3000/api/mcp",
+  });
+  const challenged = await closed.request("/api/mcp", { method: "POST" });
+  expect(challenged.status).toBe(401);
+  expect(challenged.headers.get("www-authenticate")).toContain(
+    `resource_metadata="http://localhost:3000${metadata}"`,
+  );
+});
 it("refuses an anonymous page read, plan or stream, of a page the visitor may not open as a missing page", async () => {
   file(true);
   const { app } = start("1", ["127.0.0.1"]);

@@ -692,6 +692,12 @@ A bad bearer, API key or session is refused. A dead session cookie on a
 screen redirects to sign-in, so an expired credential never becomes an
 anonymous grant. Removing that cookie opens the demo again. Sign-in stays
 for operators at `/sign-in`, with no sign-in link on the demo. Dynamic registration and CIMD are disabled on an open demo.
+So an open demo publishes no resource metadata for `/api/mcp` and its 401 names
+none (29 December 2026). `codex mcp add` found the document, tried to register
+and ended with an error, though every tool answers without a token. The
+authorization server's own document stays, for operators and service accounts:
+no MCP client looks for it without the first. Revisit if operators of an open
+project need to connect an assistant as themselves.
 Anonymous CSV URLs use the normal authenticated result route, without a
 credential-bearing link. All visitors share the sample result principal.
 

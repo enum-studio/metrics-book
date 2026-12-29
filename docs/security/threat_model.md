@@ -259,7 +259,9 @@ Admin, account preferences, ops and job data APIs and settings writes still
 require their normal credentials.
 Invalid Authorization headers, API keys and dead session cookies never
 fall back. A dead screen session redirects to sign-in. Sign-in stays for
-assigned operators; dynamic registration and CIMD are disabled. Anonymous
+assigned operators; dynamic registration and CIMD are disabled, so no
+protected resource metadata is served for `/api/mcp` and a 401 there points at
+none. Tokens are checked as on a closed project. Anonymous
 query results share one principal; their CSV URL
 uses the normal result route and needs no minted credential. Browser theme
 stays in local storage. The required `anonymous_access` check cannot be named

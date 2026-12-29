@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **`codex mcp add` ends cleanly on a project that is open without sign-in,** such as the public demo. The connector still told a client where to sign in, although such a project takes no new client, so Codex ended with "Dynamic client registration not supported". It now offers no sign-in there. Nothing changes on a project where people sign in.
 
 ## 0.9.1 (2026-12-30)
 
