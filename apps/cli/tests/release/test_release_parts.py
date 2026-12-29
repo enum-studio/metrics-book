@@ -18,12 +18,13 @@ SLOW, QUICK = "stack/runner/tests/test_slow.py", "stack/runner/tests/test_quick.
 STACK_A, STACK_B = "stack/e2e/test_a.py", "stack/e2e/test_b.py"
 
 
+CALL = "====== test session starts ======"
 ALL_TIMED = "====== slowest durations ======"
 
 
 def results(folder: Path, *lines: str) -> Path:
     folder.mkdir()
-    (folder / "log.txt").write_text("\n".join(lines) + "\n")
+    (folder / "log.txt").write_text("\n".join([CALL, *lines]) + "\n")
     return folder
 
 
@@ -57,6 +58,49 @@ def test_a_log_without_every_tests_time_makes_no_file_look_quick(tmp_path, endin
         tmp_path / "stopped", f"[gw0] [ 10%] PASSED {SLOW}::test_one ", ending
     )
     assert parts.timings([stopped]) == ({}, [str(stopped)])
+
+
+def test_a_log_with_a_call_that_was_cut_off_is_not_read(tmp_path):
+    # A proof's calls run side by side, so nothing says which call a line is from.
+    folder = results(
+        tmp_path / "cut",
+        CALL,
+        f"[gw0] [ 10%] PASSED {STACK_A}::test_slow ",
+        f"[gw0] [ 10%] PASSED {QUICK}::test_quick ",
+        ALL_TIMED,
+    )
+    assert parts.timings([folder]) == ({}, [str(folder)])
+    both = folder / "log.txt"
+    both.write_text(
+        both.read_text() + f"{ALL_TIMED}\n600.00s call     {STACK_A}::test_slow\n"
+    )
+    known, unread = parts.timings([folder])
+    assert (known[STACK_A].total >= 10, set(known), unread) == (
+        True,
+        {STACK_A, QUICK},
+        [],
+    )
+
+
+def test_a_required_security_file_is_planned_however_it_names_its_tests(
+    tmp_path, monkeypatch
+):
+    named = "apps/cli/tests/generated_security_test.py"
+    helper = "apps/cli/tests/test_helper.py"
+    for path in (named, helper):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("globals()['test_made'] = lambda: None\n")
+    real = parts.load
+
+    def load(name):
+        module = real(name)
+        if name == "release":
+            module.execute = lambda *_: f"{named}\n{helper}\n"
+        return module
+
+    monkeypatch.setattr(parts, "load", load)
+    planned, left_out = parts.python_files(tmp_path, "0.0.1", every=True)
+    assert (planned, left_out) == ([named], {helper: "it defines no test"})
 
 
 def test_a_file_without_a_time_is_guessed_from_its_own_test_root():
@@ -145,8 +189,8 @@ def test_the_tests_that_spend_money_are_never_planned():
     # A new test beside the paid ones fails here until somebody says which it is.
     beside = {
         path.relative_to(ROOT).as_posix()
-        for path in (ROOT / "stack/e2e_real").glob("**/*.py")
-        if "\ndef test_" in path.read_text()
+        for pattern in ("test_*.py", "*_test.py")
+        for path in (ROOT / "stack/e2e_real").rglob(pattern)
     }
     assert beside == parts.PAID | free
     assert not parts.PAID & set(planned)

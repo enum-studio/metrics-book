@@ -12,9 +12,9 @@ each server's own queue decides how many run at once.
 
 A file's time is what its tests took in the results given with --timings, which may
 be of any earlier commit: they only decide the split, never what counts as run. A
-result whose log does not end with every test's time is not read, such as one that was
-stopped, and its name is printed. A file with no time gets the middle time of the
-others of its test root, and its name is printed.
+result is not read when one of its pytest calls did not print every test's time, such
+as one that was stopped, and its name is printed. A file with no time gets the middle
+time of the others of its test root, and its name is printed.
 
 The two tests that spend money on a real account are never planned: only a maintainer
 runs them, by hand (docs/agents/checking.md). What is left out is printed with why.
@@ -49,7 +49,10 @@ GROUP = re.compile(r"@[\w.:-]+$")
 PASSED = re.compile(
     r"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?PASSED (\S+?\.py)::(.+?)\s*$", re.M
 )
-# Printed at the end of a run, over the time of every test and not only the slowest few.
+# The start of each pytest call. A proof makes one for each test root, side by side, so
+# their lines are mixed in one log.
+CALL = re.compile(r"^=+ test session starts =+", re.M)
+# Printed at the end of a call, over the time of every test, not only the slowest few.
 ALL_TIMED = re.compile(r"^=+ slowest durations =+", re.M)
 PAID = {
     "stack/e2e_real/test_build_and_copy.py",
@@ -85,13 +88,14 @@ class Timing:
 
 
 def timings(folders: Iterable[Path]) -> tuple[dict[str, Timing], list[str]]:
-    """Each file's time in earlier results, and the results that do not say it. A step
-    seen twice counts once, slowest."""
+    """Each file's time in earlier results, and the results that do not say every one. A
+    step seen twice counts once, slowest."""
     steps: dict[str, dict[tuple[str, str], float]] = defaultdict(dict)
     unread: list[str] = []
     for folder in folders:
         text = ANSI.sub("", (folder / "log.txt").read_text(errors="replace"))
-        if not ALL_TIMED.search(text):
+        ended = len(ALL_TIMED.findall(text))
+        if ended == 0 or ended < len(CALL.findall(text)):
             unread.append(str(folder))
             continue
         for path, test in PASSED.findall(text):

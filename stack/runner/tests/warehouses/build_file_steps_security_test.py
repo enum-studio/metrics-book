@@ -267,7 +267,11 @@ class ServedBuilds:
 
     def restore(self, worker: Runner, database: Database) -> None:
         """Gives a new container its own copy. An earlier test could write in the
-        build file's folder, so it is removed first."""
+        build file's folder, so it is removed first. The folder above the saved copy
+        is a lane's, which could put another in its place, but none that is root's."""
+        info = self.saved.lstat()
+        assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (0, 0o700)
+        assert stat.S_ISDIR(info.st_mode)
         as_host_root(worker, "rm", "-rf", str(self.shared))
         for name, folder in self.folders.items():
             as_host_root(worker, "cp", "-a", f"{self.saved / name}/.", folder)

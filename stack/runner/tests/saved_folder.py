@@ -20,7 +20,7 @@ from pathlib import Path
 def put(source: Path, destination: Path) -> None:
     """Makes destination a copy of source: `cp -a` keeps modes, times, links and, on
     Linux, files with more than one name. A file's inode and change time are new, so
-    publish reads a copied generation in full before it trusts it."""
+    the runner reads a copied generation in full before it serves it."""
     if destination.exists():
         shutil.rmtree(destination)
     subprocess.run(["cp", "-a", str(source), str(destination)], check=True)
