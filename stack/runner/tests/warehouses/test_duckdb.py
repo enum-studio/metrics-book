@@ -362,7 +362,10 @@ def test_anfra_reads_serve_duckdb_read_only_from_a_file_with_no_secret(
         "data_sources": {
             "serve": {
                 "type": "duckdb",
-                "connection": {"path": f"{serve}?access_mode=read_only"},
+                "connection": {
+                    "path": f"{serve}?access_mode=read_only"
+                    "&disabled_optimizers=statistics_propagation"
+                },
             }
         }
     }
@@ -378,11 +381,11 @@ def test_explain_plans_a_select_over_what_is_served(
     )
     plan = duckdb_warehouse.explain("select sum(net_sales) from marts.fct_orders")
     assert plan.format == "text"
-    assert "SEQ_SCAN" in plan.plan.upper()
+    assert "Seq Scan" in plan.plan
     assert "Total Time" not in plan.plan
     forget_tables(duckdb_warehouse)
     plan = duckdb_warehouse.explain("select sum(net_sales) from marts.fct_orders")
-    assert "READ_PARQUET" in plan.plan.upper()
+    assert "READ_PARQUET" in plan.plan
 
 
 def test_explain_runs_nothing_but_a_select_inside_the_marts_store(
@@ -692,6 +695,9 @@ def test_the_dbt_target_matches_the_dev_profile_but_for_its_path(
     assert options.pop("allow_community_extensions") is False
     options.pop("extension_directory", None)
     runtime_limit = options.pop("memory_limit")
+    assert options.pop("disabled_optimizers") == "statistics_propagation"
+    assert options.pop("allow_extension_repositories") == "forbidden"
+    assert options.pop("allow_persistent_secrets") is False
     assert options == dbt_profile.DUCKDB_LOCK
     # The rest is the dev profile's. Its own lake beside the dev build file is the
     # CLI's (task B), so only what both sides share is compared here.

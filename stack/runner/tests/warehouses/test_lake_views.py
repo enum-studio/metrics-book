@@ -161,10 +161,10 @@ def test_a_second_publish_links_the_files_it_did_not_change_and_copies_new_ones(
 def emitted(plan: dict[str, Any]) -> dict[str, int]:
     """Rows each Parquet scan of a profiled query passed on, by mart."""
     found: dict[str, int] = {}
-    if plan.get("operator_name") == "READ_PARQUET":
+    if plan["name"] == "READ_PARQUET":
         # A one-file mart's scan names the generation's empty file after its own.
         mart = Path(plan["extra_info"]["Filename(s)"].split(",")[0]).parent.name
-        found[mart] = plan["operator_cardinality"]
+        found[mart] = plan["intermediate_rows"]
     for child in plan.get("children", []):
         found.update(emitted(child))
     return found
@@ -210,14 +210,16 @@ def test_a_join_on_a_sorted_key_filters_the_fact_in_its_scan(
     )
     profile = tmp_path / "profile.json"
     with duckdb.connect(str(served_path(warehouse)), read_only=True) as connection:
-        plan = connection.execute("explain select * from marts.m_order_lines")
-        assert "~600,000 rows" in plan.fetchall()[0][1]
+        explained = connection.execute("explain select * from marts.m_order_lines")
+        assert "~600,000 rows" in explained.fetchall()[0][1]
         connection.execute("set enable_profiling = 'json'")
         connection.execute("set profiling_output = ?", [str(profile)])
         answer = connection.execute(query).fetchall()
     assert answer == lake_rows(warehouse, query.replace("marts.", "lake.marts."))
-    # The window holds 10,000 orders and their 20,000 lines.
-    assert emitted(json.loads(profile.read_text()))["m_order_lines"] == 20_000
+    # The window holds 10,000 orders and their 20,000 lines. The join filters the
+    # scan by a hash of the keys, which lets a few of the other 580,000 through.
+    [plan] = json.loads(profile.read_text())["operator"]
+    assert 20_000 <= emitted(plan)["m_order_lines"] < 30_000
 
 
 def test_a_record_without_row_counts_still_serves_its_views(tmp_path: Path) -> None:

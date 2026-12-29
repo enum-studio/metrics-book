@@ -475,6 +475,7 @@ def test_a_link_planted_at_an_old_staging_name_never_moves_the_manifest(
     assert (
         document["data_sources"]["serve"]["connection"]["path"]
         == f"{tables_path(warehouse, second)}?access_mode=read_only"
+        "&disabled_optimizers=statistics_propagation"
     )
     assert json.loads((warehouse.marts / second / ".marts.json").read_text())
     assert warehouse.current_run() == second
@@ -778,7 +779,8 @@ def test_publish_refuses_parquet_swapped_before_the_fsync(
 
 
 # What DuckDB opens beside a database file, as the worker's uid. The last is a spill
-# file in its temp folder: the name is fixed, so a step can plant it in advance.
+# file in its temp folder. DuckDB 2 puts its process in that name, which
+# native_spill_security_test.py plants.
 BESIDE_THE_BUILD_FILE = (
     "",
     ".wal",
@@ -1157,7 +1159,7 @@ def test_unpublished_explain_refuses_step_files_without_opening_them(
     assert isinstance(refused, WarehouseError), refused
     assert str(refused) == "diagnostics_failed"
     assert (
-        "EMPTY_RESULT"
+        "Empty Result"
         in warehouse.explain("select net_sales from marts.fct_orders").plan
     )
     planted.unlink()
@@ -1165,7 +1167,7 @@ def test_unpublished_explain_refuses_step_files_without_opening_them(
     write_duckdb_run(warehouse, run, 7)
     warehouse.publish(run, export_models=(), manifest=PUBLISH_MANIFEST)
     assert (
-        "SEQ_SCAN" in warehouse.explain("select net_sales from marts.fct_orders").plan
+        "Seq Scan" in warehouse.explain("select net_sales from marts.fct_orders").plan
     )
     # The views, which answer when a run's tables do not match their record.
     forget_tables(warehouse)

@@ -9,6 +9,7 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book_runner.warehouses import WarehouseError, native, raw_copies
 from metrics_book_runner.warehouses.pruning import Catalog, PruneBlockerError
 
@@ -143,7 +144,7 @@ def main(configuration: list[str]) -> None:
                             )
                         )
                     elif operation == "columns":
-                        with duckdb.connect() as reader:
+                        with duckdb_open.connect() as reader:
                             result = [
                                 [
                                     [row[0], row[1]]

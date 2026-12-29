@@ -15,6 +15,7 @@ from warehouses_support import (
     write_duckdb_run,
 )
 
+from metrics_book import duckdb_open
 from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -366,13 +367,12 @@ def test_duckdb_publish_of_an_empty_lake_serves_nothing(
 def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
     duckdb_warehouse: DuckdbWarehouse,
 ) -> None:
-    import duckdb
-
+    # A process opens one file with the same options everywhere.
     warehouse = duckdb_warehouse
     first, second, empty = [str(uuid.uuid4()) for _ in range(3)]
     write_duckdb_run(warehouse, first, net_sales=7)
     warehouse.publish(first, export_models=(), manifest=PUBLISH_MANIFEST)
-    with duckdb.connect(
+    with duckdb_open.connect(
         str(warehouse.anfra_config / f"serve-{first}.duckdb"), read_only=True
     ) as reader:
         query = "select net_sales from marts.fct_orders"
@@ -380,7 +380,7 @@ def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
         write_duckdb_run(warehouse, second, net_sales=11)
         warehouse.publish(second, export_models=(), manifest=PUBLISH_MANIFEST)
         assert reader.execute(query).fetchone() == (7,)
-        with duckdb.connect(
+        with duckdb_open.connect(
             str(warehouse.anfra_config / f"serve-{second}.duckdb"), read_only=True
         ) as fresh:
             assert fresh.execute(query).fetchone() == (11,)
@@ -389,7 +389,7 @@ def test_held_duckdb_reader_stays_pinned_through_publish_empty_and_rollback(
         )
         assert reader.execute(query).fetchone() == (7,)
         with (
-            duckdb.connect(
+            duckdb_open.connect(
                 str(warehouse.anfra_config / f"serve-{empty}.duckdb"), read_only=True
             ) as fresh,
             pytest.raises(duckdb.CatalogException),

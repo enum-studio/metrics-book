@@ -1,7 +1,7 @@
 """What the palette tests share: a valid stack.yml."""
 
 STACK = """\
-format: 7
+format: 8
 name: acme
 core: 0.1.0
 warehouse:

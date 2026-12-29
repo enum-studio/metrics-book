@@ -105,11 +105,11 @@ Newest set that works together on 25 October 2026:
 | Component | Pin | Note |
 |---|---|---|
 | Python | 3.13 | 3.14 has a DuckDB crash at exit (duckdb-python#714). |
-| DuckDB (dlt, dbt, runner) | `duckdb==1.5.6`, constraint `duckdb<2` | DuckDB 2 waits on its 2.0.2 release; see [DuckDB 2](#duckdb-2) below. |
-| dlt | `dlt[duckdb]==1.31.0` | Python `>=3.10,<3.15`; no DuckDB upper cap, so the constraint above holds it. |
-| dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.11.0`, `dbt-postgres==1.11.0` (the second warehouse in tests) | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter cannot publish marts as files, it has no Postgres adapter, and it downloads an unpinned driver. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
+| DuckDB (dlt, dbt, runner) | `duckdb==2.0.1` | One optimizer step is off until DuckDB fixes a wrong join; see [DuckDB 2](#duckdb-2) below. |
+| dlt | `dlt[duckdb]==1.34.0` | Python `>=3.10,<3.15`. |
+| dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.12.0`, `dbt-postgres==1.11.0` (the second warehouse in tests) | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter cannot publish marts as files, it has no Postgres adapter, and it downloads an unpinned driver. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
 | sqlglot | 30.24.0 | Column lineage. |
-| anfra | `ghcr.io/holistics/anfra:0.30.0@sha256:f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e`, `@holistics/anfra-sdk@0.30.0` | Bumped together, each bump its own PR with the probe re-run. |
+| anfra | `ghcr.io/holistics/anfra:0.31.0-rc.2@sha256:476381aad647ac08193caeb08aa2b799226ac4517a8f2726b95b5c08b94a9aa8`, `@holistics/anfra-sdk@0.31.0-rc.2` | Bumped together, each bump its own PR with the probe re-run. |
 | Node | 24 LTS | Node 26 enters LTS late October 2026; move then, in its own PR. |
 | API | `hono@4.13.14`, `@hono/node-server@2.1.5`, `hono-openapi@1.5.0` | |
 | Auth | `better-auth@1.7.16` | Pinned exact; advisories watched (Risks). |
@@ -181,31 +181,75 @@ file support was not proven and is not part of this frozen contract.
 
 ### DuckDB 2
 
-**Decision, 22 December 2026: stay on DuckDB 1.5.6 and test the move on 2.0.2.**
-DuckDB's [release calendar](https://duckdb.org/release_calendar.html) plans 2.0.2
-for 13 January 2027 and ends support for 1.5 on 1 March 2027, so the move has to
-be tested between those dates. Skip 2.0.1: it gives the same four wrong results
-as 1.5.6.
+**Decision, 28 December 2026: move to DuckDB 2.0.1 with one optimizer step off, and
+to 2.0.2 when it is out.** The work is on `feature/duckdb-2`.
 
-What we wait for:
+**Since 29 December 2026 it waits for an anfra built on DuckDB 2.0.2.** Pages were 21 to
+28 percent slower on 2.0.1 ([what we measured](#what-201-costs-and-gains)). It reaches
+`main` in one pull request, after the pages and the refresh are measured again on that
+anfra.
 
-- **DuckDB 2.0.2.** Not released yet.
-- **anfra on DuckDB 2.** anfra 0.30.0 still reads files with canal-query 2.28.1,
-  the version that has DuckDB 1.5.6 inside. [anfra#241](https://github.com/holistics/anfra/issues/241)
-  asks for the upgrade and is open. We can move the runner first, on the
-  condition under "Moving before anfra does".
+This replaces the decision of 22 December to skip 2.0.1 and test the move on 2.0.2.
+Two things changed:
 
-No longer in the way: dlt accepts DuckDB 2 since 1.33.0, and dbt-duckdb 1.12.0
-sets no upper bound. dlt's own `ducklake` destination has an open fault on DuckDB 2
-([dlt#4595](https://github.com/dlt-hub/dlt/issues/4595)), but we do not use it.
+- **anfra 0.31.0 brings DuckDB 2.** Its second release candidate runs 2.0.1, and opens
+  the files both 1.5.6 and 2.0.1 write (`stack/probe/join_statistics_probe.py`).
+- **2.0.2 would not have helped.** 2.0.1 has a wrong result that 1.5.6 does not, and
+  the preview of 24 December still had it.
 
-#### Four wrong results on 1.5.6
+#### The step that is off
+
+A left or full join to a table whose statistics rule out every row its filter wants
+gives a wrong answer without an error on 2.0.0 and 2.0.1
+([#29456](https://github.com/duckdb/duckdb/issues/29456)). A condition on a sum over
+that join, such as `having sum(x) > 1000`, is decided as if the sum were 0. A `limit`
+without an `order by` is dropped. The fix for 2.0,
+[#29463](https://github.com/duckdb/duckdb/pull/29463), is open.
+
+`disabled_optimizers=statistics_propagation` gives the right answer. We ran 504
+queries of the risky kind on made-up tables: 36 were wrong on 2.0.1, none with the
+step off. That anfra release candidate takes the option in a file's path. Without it, a
+join like this returned no rows for 300, and with it all 300. The five questions we had
+anfra compile itself were right either way.
+
+- `apps/cli/src/metrics_book/duckdb_open.py` holds the option. `mb`, the runner, dbt,
+  dlt and the path anfra opens all take it from there. So a project's own models and
+  metrics are covered, and nobody has to look for the risky kind of query.
+- `stack/runner/tests/test_duckdb_openings.py` fails when an opening lacks it. It also
+  fails on the first DuckDB that answers right without it. Then the option goes.
+- A person's own `duckdb` shell or notebook does not have it. Run
+  `set disabled_optimizers = 'statistics_propagation'` there first.
+
+#### What 2.0.1 costs and gains
+
+Measured on 29 December 2026 on one server with 16 cores, on the example project. Two
+turns of each version, taken in turns: two refreshes a turn, and ten pages asked for
+periods whose result was not kept.
+
+| | 1.5.6, anfra 0.30.0 | 2.0.1, anfra 0.31.0-rc.2 |
+|---|---|---|
+| A page asked first, median | 431 ms | 525 ms, 21 percent slower by page |
+| A page asked again, median | 436 ms | 562 ms, 28 percent slower by page |
+| Jobs container, peak memory | 3,990 and 3,998 MiB | 3,443 and 3,450 MiB |
+| anfra, most threads | 84 and 85 | 148 and 146 |
+
+- **The pages are slower because 2.0 plans a prepared query twice.** anfra prepares each
+  query and then runs it. 60 of its queries run straight took as long on both versions.
+  Prepared and then run, they took about 30 percent longer on 2.0.1.
+- **2.0.2 should give back a part.** Its first planning leaves out the optimizer
+  ([#29681](https://github.com/duckdb/duckdb/pull/29681)). The second stays
+  ([#28907](https://github.com/duckdb/duckdb/issues/28907)). We have not measured it.
+- **The refresh is not settled.** One pair of turns was equal. In the other 2.0.1 took
+  19 percent longer, on a server that was slower for 1.5.6 too.
+- **The step that is off** had one turn with it on, which is too few to give its cost.
+
+#### Four wrong results on 1.5.6 and 2.0.1
 
 Each returns a wrong answer without an error. We ran all four on made-up data on
 22 December: 1.5.6 and 2.0.1 fail them, and the 2.0.2 preview of 18 December
-passes them.
+passes them. So 2.0.1 is no worse here, and they stay open until 2.0.2.
 
-| Pattern | Example | Right | 1.5.6 |
+| Pattern | Example | Right | 1.5.6 and 2.0.1 |
 |---|---|---|---|
 | Text with many zeros after the point and a positive exponent, cast to a decimal ([#29448](https://github.com/duckdb/duckdb/pull/29448)) | `'0.0000000001234e10'` as `decimal(5,2)` | 1.23 | 0.00 |
 | A filter on `date_trunc('hour', ...)` of a `timestamptz`, on the day the clocks go back ([#29078](https://github.com/duckdb/duckdb/pull/29078)) | Two hours in New York, one of them repeated | 180 rows | 120 rows |
@@ -223,23 +267,54 @@ How far each one reaches:
 - The range join is only wrong with `prefer_range_joins` on, which is off by
   default.
 
-#### Moving before anfra does
+#### Raising it to 2.0.2
 
-Parquet is the contract between dbt and anfra (Data path), so dbt's DuckDB can
-move without anfra's, with one exception. anfra opens the files the runner
-writes: the views in storage version 64, the tables in DuckDB's 1.5 format.
-DuckDB 2 writes a newer format by default, which 1.5.6 cannot open. So the runner
-keeps writing both older formats until anfra reads the new one. Until then
-dashboards and MCP still have the four faults, whatever the runner uses.
+1. `uv run --with "duckdb==2.0.2" python apps/cli/scripts/raise_duckdb.py 2.0.2`, then
+   `uv lock` and `python apps/cli/scripts/sync_assets.py`.
+   To take the option out, search for `disabled_optimizers`: the standalone children,
+   both explain statements, `jobs.Dockerfile` and anfra's label in `stack/compose.yml`
+   name it too. Leave it in `OPENINGS` in `anfra_limits.py`, or a stack that still has
+   it in its manifest refuses to start.
+2. Change the version `ducklake_extension_security_test.py` expects.
+3. Run `test_duckdb_openings.py`, the tests in `stack/runner/tests/warehouses`, the
+   masking proofs (`row-plan-masking_security_test.ts`, `query-masking_security_test.ts`)
+   and the four patterns above.
+4. Check which DuckDB the pinned anfra has inside, and that each side opens the
+   other's files.
 
-Before the pins change:
+#### Before the branch goes to `main`
 
 1. Load, build, publish, roll back and sync with the new versions together.
    Compare closed periods and explain every number that moved.
 2. Open both kinds of serving file through anfra, and roll back to one that 1.5.6
    wrote.
-3. Measure the refresh, a page's load and the peak memory against 1.5.6 on the
-   same machine. We have not measured any gain yet.
+3. Measure the refresh, a page's load and the peak memory against 1.5.6 again on the
+   same machine, with the anfra that will serve, and what the step that is off costs.
+   Take the memory from the containers, not from DuckDB's profile, which counts it
+   differently in 2.0.1.
+4. Say in the upgrade notes:
+   - A copy of the volumes `build`, `marts` and `anfra_config` from before the upgrade
+     is the only way back after the first load or build, short of loading everything
+     again. The stack's own backups leave the warehouse out. 1.5.6 cannot open a lake
+     catalog that 2.0.1 has written to. The serving files stay in the 1.5 format, so
+     those it can open.
+   - What changes in a project's own SQL: `//`, `%`, `divide` and `mod` by zero stop
+     the query, and `~` matches a part of the text.
+   - What changes in a pipeline's own Python: a connection has no `arrow()`,
+     `fetch_arrow_table()` or `fetch_record_batch()`; `to_arrow_table()` and
+     `to_arrow_reader()` stay. A result of `sql()` has no `fetchone()`, and `sql()` is
+     refused while an `execute()` on the same connection has rows left to read.
+   - A load's DuckDB opens the load's own files. A source that reads another file,
+     reaches a host or attaches a database opens a connection of its own, not
+     `dlt.current.pipeline().sql_client()`. It also closes every `sql_client()` before
+     it ends, or the load is refused with "Cannot change allowed_directories"
+     (`docs/standards/pipelines.md`).
+   - The marts' lake from 1.5.6 stays in DuckLake 1.0, and a new one is 1.1. The raw
+     lake becomes 1.1 at its first weekly copy. Publish takes both.
+   - A model's run step now has its rows. Its profile keeps its names, but DuckDB 2
+     counts some of them differently, so do not compare them across the upgrade: peak
+     buffer memory is lower, a Parquet scan's rows are counted once and not once per
+     column, cardinality is several times higher, and bytes include the lake's files.
 
 ## Architecture
 

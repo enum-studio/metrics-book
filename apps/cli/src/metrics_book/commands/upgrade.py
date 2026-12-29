@@ -266,6 +266,11 @@ def command(
     refuses as kit.file.encoding and is left as it is: save it as UTF-8);
     text lists the same.
 
+    From format 7 to 8 no file changes but stack.yml. `migrated` lists
+    places_to_check (file, line, found, reason): SQL and Python that DuckDB 2
+    may read in another way. files_unreadable names the files it could not
+    read there.
+
     Example: mb upgrade 0.1.0 --dry-run --json
     """
     try:

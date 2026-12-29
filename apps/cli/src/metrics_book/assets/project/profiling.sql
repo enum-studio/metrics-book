@@ -4,12 +4,13 @@
     model's run step (docs/decisions/runner.md).
 
     DuckDB writes the file again for each later statement on the connection
-    that reads data, so the file holds the build only for a table, built by
-    one create table as; dbt-duckdb 1.11 runs nothing on the connection after
-    it that overwrites the file, and opens a new connection for the next node.
-    An external model's row count and copy to Parquet come after its create
-    table as, so it is not profiled, and the runner records its execution time
-    only.
+    that reads data. A mart's create table as is the last one, so its file holds
+    the build. A table in the build file has one on its first build: after a
+    later one dbt-duckdb 1.12 lists the old table's indexes, and the runner
+    leaves out a profile that is not of a new table or an insert. With
+    persist_docs on it describes the table last, so there is none. An external
+    model's row count and copy to Parquet come after its create table as, so it
+    is not profiled, and the runner records its execution time only.
 
     Nothing is profiled where the runner has not set MB_RUN_PROFILES_DIR: a dev
     build or a parse is no run to record a profile with.

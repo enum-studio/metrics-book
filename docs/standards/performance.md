@@ -176,7 +176,7 @@ in the suggestion). To bring a mart under the limits:
 ### What DuckDB's own performance guide adds
 
 From the [DuckDB performance guide](https://duckdb.org/docs/1.5/guides/performance/overview)
-for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
+for 1.5, checked 1 December 2026. The core now pins DuckDB 2.0.1.
 
 - **Order by what you filter on.** Zonemaps skip a row group only when its
   minimum and maximum miss the filter, so pre-order data by the columns you
@@ -211,8 +211,7 @@ for 1.5, the version the core pins (1.5.6), checked 1 December 2026.
 - **Newer DuckDB prunes pages too.** From 2.0 DuckDB writes and reads the
   Parquet page index, so a filter can skip pages inside a row group
   ([2.0 docs, Parquet, Partial reading](https://duckdb.org/docs/2.0/data/parquet/overview#partial-reading)).
-  That arrives with an upgrade of the pinned DuckDB and anfra, not by a
-  setting.
+  The files a build writes have it, and anfra reads with DuckDB 2.0 too.
 
 ## Builds: how a run gets fast
 
@@ -253,9 +252,9 @@ models; `dbt_project_evaluator` runs in `mb check`. On a real project with an
    text ([Schema, Types](https://duckdb.org/docs/1.5/guides/performance/schema#types)).
    Most of the template's join keys are source ids of up to 12 characters.
    A mart's 32-character `_sk` proves its grain; it is no join key.
-4. **Write CTEs plainly.** DuckDB 1.5 inlines a CTE that is read once and
+4. **Write CTEs plainly.** DuckDB inlines a CTE that is read once and
    computes a CTE that is read twice only once; either way, the outer query's
-   filters still reach the table scan (checked on 1.5.6 with `EXPLAIN`). Write
+   filters still reach the table scan (checked on 2.0.1 with `EXPLAIN`). Write
    the import and logical CTEs `sql.md` asks for, with no `materialized` hint
    ([WITH, CTE materialization](https://duckdb.org/docs/1.5/sql/query_syntax/with#cte-materialization)).
 5. **Size memory for heavy models side by side.** DuckDB wants 1 to 4 GB a
@@ -404,8 +403,8 @@ Only after the four layers above are done:
    source of truth. `modeling.md` (An aggregate mart, only when measured) holds
    the rules. It pays when a measured query's run is the cost, a coarser grain
    answers the question, and the fact is large enough that the scan shows in the
-   timing. Today no aggregate is added: the pinned anfra, 0.30.0, does not
-   route to a `PreAggregate`, so the aggregate would have no reader.
+   timing. Today no aggregate is added: anfra 0.30.0, the last version asked, does
+   not route to a `PreAggregate`, so the aggregate would have no reader.
 2. **A cache of answers between page loads.** The API keeps answers in memory,
    keyed by the served run, the compiled query and the reader's mask set
    (`docs/specs/2026-12-02-compile-each-query-once.md`, "Kept answers"). A

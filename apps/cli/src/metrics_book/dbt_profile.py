@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
 
@@ -67,6 +67,7 @@ def duckdb_target(path: Path, *, moved: bool = False) -> Target:
         "config_options": {
             **lake.config(),
             "memory_limit": DUCKDB_MEMORY_LIMIT,
+            **duckdb_open.OPTIONS,
             **DUCKDB_LOCK,
         },
         **lake.profile_target(path, moved=moved),
@@ -183,7 +184,11 @@ def stand_in_target(warehouse_type: str) -> Target:
         "duckdb": {
             "type": "duckdb",
             "path": ":memory:",
-            "config_options": {**lake.CLOSED, **DUCKDB_LOCK},
+            "config_options": {
+                **lake.CLOSED,
+                **duckdb_open.OPTIONS,
+                **DUCKDB_LOCK,
+            },
         },
         "bigquery": {
             "type": "bigquery",

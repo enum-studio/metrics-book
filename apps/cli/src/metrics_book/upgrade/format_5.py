@@ -330,9 +330,9 @@ def _settings_removed(before: str, after: str) -> list[str]:
 
 def _duckdb_names() -> frozenset[str]:
     """Every name the pinned DuckDB calls or reads as a keyword."""
-    import duckdb
+    from metrics_book import duckdb_open
 
-    with duckdb.connect(":memory:") as connection:
+    with duckdb_open.connect(":memory:") as connection:
         rows = connection.execute(
             "select function_name from duckdb_functions() "
             "union select keyword_name from duckdb_keywords()"

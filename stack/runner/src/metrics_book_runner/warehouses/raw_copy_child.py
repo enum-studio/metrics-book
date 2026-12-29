@@ -18,6 +18,7 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book_runner.warehouses import lake_step, marts_copy_child, raw_copies
 from metrics_book_runner.warehouses.marts_copy_child import (
     LAKE_UNOPENED,
@@ -96,7 +97,7 @@ def open_build(path: Path, memory: str, threads: int) -> Any:
     """The build file as dlt and dbt leave it, or a new one, with the session in UTC."""
     for suffix in ("", ".wal"):
         lake_step.plain_file(Path(f"{path}{suffix}"))
-    connection = duckdb.connect(
+    connection = duckdb_open.connect(
         str(path),
         config={
             "memory_limit": memory,

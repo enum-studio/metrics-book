@@ -9,7 +9,7 @@ test environment was synced from (--offline), so no index is reached and every
 version is the lock's. An export installed with uv pip would look packages up
 through index pages instead, which the cache may not hold.
 
-The lock leaves out one package that a dependency asks for, orjson, so the wheel
+The lock leaves out one package that a dependency asks for, meteorjson, so the wheel
 also has to run without it (docs/decisions/dependencies.md).
 """
 
@@ -34,7 +34,7 @@ for module in pkgutil.walk_packages(metrics_book.__path__, "metrics_book."):
 # The one package the lock leaves out on purpose, and the only package that asks
 # for it. dlt names it once per range of Python versions.
 LEFT_OUT = re.compile(
-    r"The package `dlt` requires `orjson[^`]*`, but it's not installed"
+    r"The package `dlt` requires `meteorjson[^`]*`, but it's not installed"
 )
 
 
@@ -97,9 +97,9 @@ def test_wheel_runs_with_only_its_declared_dependencies(
     )
 
     # Every requirement the wheel's metadata names is met by the lock's pins, and
-    # so is every one of theirs but orjson.
+    # so is every one of theirs but meteorjson.
     unmet = unmet_requirements(python)
-    assert unmet, "the lock holds orjson again: remove LEFT_OUT and expect no gap"
+    assert unmet, "the lock holds meteorjson: remove LEFT_OUT and expect no gap"
     assert [line for line in unmet if not LEFT_OUT.fullmatch(line)] == []
     run([python, "-I", "-c", IMPORT_ALL], tmp_path)
     assert "Usage: mb" in run([str(venv / "bin/mb"), "--help"], tmp_path)

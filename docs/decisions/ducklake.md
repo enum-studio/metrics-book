@@ -86,8 +86,8 @@ DuckLake on the Postgres catalog, under the same load.
 
 ### The other route, also proved: a frozen catalog
 
-anfra can also read DuckLake itself. Its query runner is DuckDB 1.5.6, the
-build's own pin, and it loads `ducklake` offline once our image layer holds
+anfra can also read DuckLake itself. Its query runner is DuckDB, the version
+the build is pinned to, and it loads `ducklake` offline once our image layer holds
 the extension file. DuckDB downloads extensions on first use, and anfra has
 no route out and a read-only home. A data source takes only `path`, and no
 `ATTACH` option reaches DuckLake through it, so anfra cannot pin a snapshot of
@@ -135,10 +135,9 @@ quarter's query took 2.7 times as long.
 
    All three were run that way. The Postgres password reaches the build as
    `PGPASSWORD` and never sits in a path: dlt prints the path in its run log,
-   and DuckDB names the catalog after it. dlt's own `ducklake` destination is
-   not needed. So dlt#4595 (that destination fails on DuckDB 2.0, still open on
-   9 December 2026) does not touch this route, and it does not apply at the
-   DuckDB 1.5.6 pin anyway.
+   and DuckDB names the catalog after it. This route does not need
+   dlt's own `ducklake` destination. The raw lake does use it, and loads through it
+   with dlt 1.34.0 on DuckDB 2.0.1.
 3. **Publish rewrites partial deletes and writes the views file. Rollback and
    retention follow from it.**
    - Publish flushes inlined rows, rewrites files with deletes, records the
@@ -186,7 +185,7 @@ What DuckLake costs instead:
 - Publish rewrites files with partial deletes, and a maintenance step keeps
   files merged.
 - The views writer reads DuckLake's catalog tables for field ids, so it ties
-  the build to one DuckLake catalog version. anfra is not tied.
+  the build to the DuckLake catalog versions it names, 1.0 and 1.1 today. anfra is not tied.
 - B5's seal is no longer free (see the security review below).
 
 For a small project that rebuilds every mart well inside its budget,

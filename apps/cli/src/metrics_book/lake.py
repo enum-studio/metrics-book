@@ -27,6 +27,7 @@ from pathlib import Path
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book.assets import ASSETS
 from metrics_book.output import codes
 from metrics_book.output.refusal import refuse
@@ -118,7 +119,7 @@ def extension_directory() -> Path:
         )
     configured = os.environ.get(EXTENSION_DIRECTORY_SETTING)
     folder = Path(configured) if configured else _default_directory()
-    with duckdb.connect(config=dict(CLOSED)) as connection:
+    with duckdb_open.connect(config=dict(CLOSED)) as connection:
         row = connection.execute("pragma platform").fetchone()
     platform = str(row[0]) if row else ""
     pinned = pins["platforms"].get(platform)
@@ -144,7 +145,7 @@ def extension_directory() -> Path:
         folder.mkdir(parents=True, exist_ok=True)
         # DuckDB checks the extension's signature as it installs and loads it.
         try:
-            with duckdb.connect(
+            with duckdb_open.connect(
                 config={**CLOSED, "extension_directory": str(folder)}
             ) as connection:
                 connection.execute("install ducklake")
@@ -268,7 +269,7 @@ def connect(
     folder: Path, *, read_only: bool = False, moved: bool = False
 ) -> duckdb.DuckDBPyConnection:
     """An in-memory DuckDB with the lake at folder attached as `lake`."""
-    connection = duckdb.connect(config=config())
+    connection = duckdb_open.connect(config=config())
     try:
         attach(connection, folder, read_only=read_only, moved=moved)
     except BaseException:

@@ -41,9 +41,9 @@ OUTPUT = ROOT / "apps/site/src/data/integrations.json"
 DOCS_RAW = "https://raw.githubusercontent.com/dlt-hub/dlt/{tag}/docs/website/docs/dlt-ecosystem/{path}"
 DOCS_PAGE = "https://dlthub.com/docs/dlt-ecosystem/{path}"
 VERIFIED_SOURCES = "https://github.com/dlt-hub/verified-sources.git"
-# dlt-hub/verified-sources' last commit before dlt 1.31.0 was released
-# (2026-10-07): "fix(shopify): remove stray debug print ..." of 2026-07-03.
-VERIFIED_SOURCES_SHA = "3957506893a7da821dbcc6acd51c7ca4475d1f53"
+# dlt-hub/verified-sources' last commit before dlt 1.34.0 was released
+# (2026-12-22): "feat(salesforce): download bulk result chunks ..." of 2026-11-23.
+VERIFIED_SOURCES_SHA = "77333016a2037bc9a95d54942cdf46ed2a117133"
 VERIFIED_TREE = "https://github.com/dlt-hub/verified-sources/tree/{sha}/sources/{name}"
 
 # dlt's telemetry stays off while the script lists sources.
@@ -105,11 +105,13 @@ SOURCES: dict[str, Card] = {
     "salesforce": Card(SALES, "Salesforce objects through the Bulk API."),
     "freshdesk": Card(SALES, "Tickets, agents and companies from Freshdesk."),
     "zendesk": Card(SALES, "Tickets, chats and calls from Zendesk."),
+    "servicenow": Card(SALES, "Incidents, requests and other tables from ServiceNow."),
     "airtable": Card(WORK, "Tables from Airtable bases."),
     "asana_dlt": Card(WORK, "Projects, tasks and teams from Asana.", "asana"),
     "google_sheets": Card(WORK, "Tabs and named ranges from Google Sheets."),
     "notion": Card(WORK, "Databases and pages from Notion."),
     "slack": Card(WORK, "Channels and message history from Slack."),
+    "sharepoint": Card(WORK, "Lists and document library files from SharePoint."),
     "jira": Card(WORK, "Issues, users and projects from Jira."),
     "github": Card(WORK, "Issues, pull requests and reactions from GitHub."),
     "inbox": Card(WORK, "Messages and attachments from an email inbox over IMAP."),
@@ -271,7 +273,8 @@ def main() -> None:
         if sha != VERIFIED_SOURCES_SHA:
             raise SystemExit(f"The clone is at {sha}, not {VERIFIED_SOURCES_SHA}.")
         # dlt clones from the local copy, so it reads the pinned commit.
-        verified = init._list_verified_sources(str(clone), "pinned")
+        storage = init._clone_and_get_verified_sources_storage(str(clone), "pinned")
+        verified = init._list_verified_sources(storage)
     destinations = set(init._list_core_destinations())
 
     # A verified source dlt has since moved into its core is listed once, as core.

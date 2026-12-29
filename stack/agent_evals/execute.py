@@ -7,7 +7,7 @@ from typing import Any
 
 import duckdb
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 from metrics_book.dbt_rules.harness import HarnessError, dev_harness
 
 # The marts captured SQL builds: a plain DuckDB file beside the database,
@@ -45,7 +45,7 @@ def execute_capture(
     folder = lake.folder_of(database)
     marts = database.parent / MARTS_FILE
     marts.unlink(missing_ok=True)
-    with duckdb.connect(str(database), config=dict(lake.CLOSED)) as connection:
+    with duckdb_open.connect(str(database), config=dict(lake.CLOSED)) as connection:
         connection.execute(
             f"attach {string_literal(marts)} as {identifier(lake.ALIAS)}"
         )
@@ -87,9 +87,8 @@ def execute_capture(
                 raise ValueError(f"eval_select_required: {uid}: require one SELECT")
             relation = connection.sql(sql)
             if node["resource_type"] == "test":
-                count = relation.aggregate("count(*)").fetchone()
-                assert count is not None
-                if count[0] != 0:
+                [(count,)] = relation.aggregate("count(*)").fetchall()
+                if count != 0:
                     raise ValueError(f"eval_data_test_failed: {uid}")
             else:
                 # The marts schema is made above, in trusted code.

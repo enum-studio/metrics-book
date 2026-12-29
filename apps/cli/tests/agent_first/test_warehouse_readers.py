@@ -45,6 +45,7 @@ READERS: dict[str, tuple[str, ...]] = {
     "where dbt builds: the owner credential": ("cli/secrets/manifest.py::<module>",),
     "a migration reads what stack.yml held": (
         "cli/upgrade/format_4.py::_warehouse_type",
+        "cli/upgrade/format_8.py::migrate",
     ),
     "a migration rewrites stack.yml's warehouse": (
         "cli/upgrade/stack_file.py::current_warehouse",

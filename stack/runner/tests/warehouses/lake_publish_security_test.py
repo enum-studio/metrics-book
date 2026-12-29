@@ -206,9 +206,11 @@ def test_publish_refuses_another_version_or_data_path(
 
 def delete_file(begin: int, end: int | None, delete_format: str) -> str:
     return (
-        "insert into ducklake_delete_file values (99, 2, "
+        "insert into ducklake_delete_file (delete_file_id, table_id, begin_snapshot, "
+        "end_snapshot, data_file_id, path, path_is_relative, format, delete_count, "
+        "file_size_bytes, footer_size) values (99, 2, "
         f"{begin}, {'null' if end is None else end}, 0, '{DELETE_FILE}', true, "
-        f"'{delete_format}', 1, 10, 5, null, null)"
+        f"'{delete_format}', 1, 10, 5)"
     )
 
 
@@ -228,12 +230,14 @@ def test_publish_accepts_a_stale_delete_file(lake: DuckdbWarehouse) -> None:
     assert generation_files(lake, run, "fct_orders")
 
 
-def inlined_rows(lake: DuckdbWarehouse, begin: int, end: int | None) -> None:
+def inlined_rows(
+    lake: DuckdbWarehouse, begin: int, end: int | None, prefix: str = "_ducklake_"
+) -> None:
     catalog(
         lake,
-        "create table ducklake_inlined_data_2_2 (row_id bigint, "
-        "begin_snapshot bigint, end_snapshot bigint, order_id varchar, "
-        "net_sales decimal(18, 4))",
+        f"create table ducklake_inlined_data_2_2 ({prefix}row_id bigint, "
+        f"{prefix}begin_snapshot bigint, {prefix}end_snapshot bigint, "
+        "order_id varchar, net_sales decimal(18, 4))",
     )
     catalog(
         lake,
@@ -247,9 +251,37 @@ def inlined_rows(lake: DuckdbWarehouse, begin: int, end: int | None) -> None:
     )
 
 
-def test_publish_refuses_a_live_inlined_row(lake: DuckdbWarehouse) -> None:
-    inlined_rows(lake, latest(lake), None)
+def as_version(lake: DuckdbWarehouse, version: str) -> str:
+    """Makes the catalog say this version, and answers how it begins the names of the
+    snapshot columns where rows are inlined."""
+    catalog(
+        lake, f"update ducklake_metadata set value = '{version}' where key = 'version'"
+    )
+    return {"1.0": "", "1.1": "_ducklake_"}[version]
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.1"])
+def test_publish_refuses_a_live_inlined_row(
+    lake: DuckdbWarehouse, version: str
+) -> None:
+    inlined_rows(lake, latest(lake), None, as_version(lake, version))
     assert refused(lake) == "marts.fct_orders.inlined"
+
+
+@pytest.mark.parametrize("prefix", ["_ducklake_", "_DuckLake_"])
+def test_publish_refuses_inlined_rows_with_two_snapshot_columns(
+    lake: DuckdbWarehouse, prefix: str
+) -> None:
+    now = latest(lake)
+    inlined_rows(lake, now, None, prefix)
+    # Two snapshot columns are refused, in any case of their letters.
+    for column in ("begin_snapshot", "end_snapshot"):
+        catalog(
+            lake,
+            f"alter table ducklake_inlined_data_2_2 add column {column} "
+            f"bigint default {now + 100}",
+        )
+    assert refused(lake) == "catalog.parse"
 
 
 # DuckLake makes none of these in its catalog's file.
@@ -261,6 +293,9 @@ NOT_PLAIN_TABLES = {
     "computed_column": "alter table ducklake_tag rename to kept; "
     "create table ducklake_tag(object_id bigint, begin_snapshot bigint, "
     "end_snapshot bigint, key varchar, value varchar as (current_database()))",
+    "trigger": "create table kept(a int); create trigger planted "
+    "after insert on ducklake_snapshot for each statement "
+    "insert into main.kept select 1",
     "macro": "create macro double(a) as a * 2",
     "macros_that_hide_macros": "create macro duckdb_functions() as table "
     "select true as internal; create macro duckdb_views() as table "
@@ -285,6 +320,7 @@ def test_publish_refuses_a_catalog_that_is_not_plain_tables(
         "query_table(name) as table select 0 as begin_snapshot, "
         "0 as end_snapshot, 0 as file_id where false",
         "duckdb_tables() as table select 'x' as table_name where false",
+        "duckdb_columns() as table select 'x' as column_name where false",
     ],
 )
 def test_the_reader_counts_with_duckdbs_own_functions(
@@ -360,9 +396,12 @@ def test_publish_accepts_the_catalog_of_a_partitioned_mart_built_twice(
     assert served_rows(warehouse, counted.format("")) == expected
 
 
-def test_publish_accepts_a_stale_inlined_row(lake: DuckdbWarehouse) -> None:
+@pytest.mark.parametrize("version", ["1.0", "1.1"])
+def test_publish_accepts_a_stale_inlined_row(
+    lake: DuckdbWarehouse, version: str
+) -> None:
     now = latest(lake)
-    inlined_rows(lake, now - 1, now)
+    inlined_rows(lake, now - 1, now, as_version(lake, version))
     published(lake)
     assert served_rows(lake, "select net_sales from marts.fct_orders") == [(7,)]
 
@@ -698,8 +737,10 @@ def test_publish_refuses_a_duplicate_column_id(lake: DuckdbWarehouse) -> None:
 def test_publish_refuses_two_live_marts_schemas(lake: DuckdbWarehouse) -> None:
     catalog(
         lake,
-        "insert into ducklake_schema select max(schema_id) + 1, uuid(), "
-        "begin_snapshot, null, 'marts', 'other/', true from ducklake_schema "
+        "insert into ducklake_schema (schema_id, schema_uuid, begin_snapshot, "
+        "end_snapshot, schema_name, path, path_is_relative) "
+        "select max(schema_id) + 1, uuid(), begin_snapshot, null, 'marts', "
+        "'other/', true from ducklake_schema "
         "where schema_name = 'marts' group by begin_snapshot",
     )
     assert refused(lake)

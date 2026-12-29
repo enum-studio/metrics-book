@@ -19,7 +19,7 @@ from statistics import median_low
 
 import duckdb
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 from metrics_book.marts import sql
 
 PARQUET = "*.parquet"
@@ -125,7 +125,7 @@ class MartUnreadableError(Exception):
 
 
 def _connect() -> duckdb.DuckDBPyConnection:
-    connection = duckdb.connect()
+    connection = duckdb_open.connect()
     # Reads only the files named; never a URL, an extension or another database.
     connection.execute("set autoinstall_known_extensions = false")
     connection.execute("set autoload_known_extensions = false")

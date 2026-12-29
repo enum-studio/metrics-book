@@ -401,9 +401,10 @@ a line adding up the run: on stdout, or on stderr beside `--json`.
 - `sops` and `age` are installed, and the Codex CLI at the version the spec's
   Versions table pins (`npm install -g @openai/codex@0.160.0`): the tests of the
   agent settings run `codex execpolicy check` and fail on another version. anfra runs from its image
-  `ghcr.io/holistics/anfra:0.30.0@sha256:f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e`; nothing installs it locally.
+  `ghcr.io/holistics/anfra:0.31.0-rc.2@sha256:476381aad647ac08193caeb08aa2b799226ac4517a8f2726b95b5c08b94a9aa8`; nothing installs it locally.
 - A dependency is pinned to a stable release, never a pre-release, and may be
-  taken the day it comes out ([dependencies.md](../decisions/dependencies.md)).
+  taken the day it comes out ([dependencies.md](../decisions/dependencies.md)). The one
+  exception is anfra on `feature/duckdb-2` ([anfra.md](../decisions/anfra.md)).
 - If you must add a dependency, add it to the manifest of the package you own, run
   `uv lock` or `pnpm install`, and commit the lockfile with it. After a
   lockfile merge conflict, take main's lockfile and run the install again.
@@ -513,10 +514,10 @@ def load_project(start: Path | None = None) -> Project:
     raises ProjectError naming the file and the problem."""
 ```
 
-`stack.yml`, format 7:
+`stack.yml`, format 8:
 
 ```yaml
-format: 7
+format: 8
 name: acme
 core: 0.1.0
 warehouse:

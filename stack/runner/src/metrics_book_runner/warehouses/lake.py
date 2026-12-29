@@ -18,6 +18,7 @@ from typing import Any
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book.output.codes import (
     LAKE_LOCATION_REFUSED,
     LAKE_OPTION_REFUSED,
@@ -37,9 +38,10 @@ DATA_FOLDER = "data"
 # The name dbt-duckdb attaches the lake under, and the schema its marts live in.
 ALIAS = "lake"
 MARTS_SCHEMA = "marts"
-# The DuckLake catalog version publish understands. A DuckDB bump that changes it
+# The DuckLake catalog versions publish understands. A DuckDB bump that adds one
 # is a change of this module and of the rows the child reads, with its own test.
-CATALOG_VERSION = "1.0"
+# DuckDB 2 makes 1.1, and leaves a lake that 1.5 made at 1.0.
+CATALOG_VERSIONS = ("1.0", "1.1")
 LAKE_REFUSED = PUBLISH_LAKE_REFUSED
 SETTING_OUT_OF_RANGE = LAKE_SETTING_OUT_OF_RANGE
 LOCATION_REFUSED = LAKE_LOCATION_REFUSED
@@ -414,8 +416,11 @@ class DefaultCaster:
 
     def __call__(self, field: str, text: str, mapped: str) -> None:
         if self.connection is None:
-            self.connection = duckdb.connect(
+            self.connection = duckdb_open.connect(
                 config={
+                    # A sync's process casts too, within the addresses it may hold.
+                    "threads": 1,
+                    "async_threads": 1,
                     "enable_external_access": False,
                     "autoload_known_extensions": False,
                     "autoinstall_known_extensions": False,
@@ -446,11 +451,11 @@ def validate(
         for key, value, scope, scope_id in rows(catalog, "metadata", 4)
         if scope is None and scope_id is None
     }
-    if metadata.get("version") != CATALOG_VERSION:
+    if metadata.get("version") not in CATALOG_VERSIONS:
         raise lake_refused(
             "catalog.version",
             metadata.get("version"),
-            f"The catalog is DuckLake version {CATALOG_VERSION}.",
+            f"The catalog is DuckLake version {' or '.join(CATALOG_VERSIONS)}.",
         )
     if metadata.get("data_path") != settings.data_path:
         raise lake_refused(
@@ -669,12 +674,15 @@ def column_map(columns: Sequence[LakeColumn]) -> dict[int, dict[str, str | None]
     }
 
 
-def schema_value(columns: Sequence[LakeColumn]) -> duckdb.Value:
+def schema_value(
+    connection: duckdb.DuckDBPyConnection, columns: Sequence[LakeColumn]
+) -> duckdb.Value:
     """The schema map as a bound `duckdb.Value`, which a view's SQL is proved
-    equal to before it is written."""
-    kind = duckdb.map_type(
+    equal to before it is written. Its type is made on `connection`: a type made on
+    the `duckdb` module opens a second DuckDB, with every thread of its own."""
+    kind = connection.map_type(
         duckdb.sqltypes.INTEGER,
-        duckdb.struct_type(
+        connection.struct_type(
             {
                 "name": duckdb.sqltypes.VARCHAR,
                 "type": duckdb.sqltypes.VARCHAR,
@@ -713,7 +721,7 @@ def prove_schema(
 ) -> str:
     """The literal for columns, once DuckDB says it equals the bound value."""
     literal = schema_literal(columns)
-    if not ddl.equals_bound(connection, literal, schema_value(columns)):
+    if not ddl.equals_bound(connection, literal, schema_value(connection, columns)):
         raise lake_refused(
             "view.schema", None, "A view's schema map equals the validated columns."
         )

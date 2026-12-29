@@ -27,7 +27,8 @@ The check rests on two facts, not on the record being complete:
   model's contract declares, which the warehouse may not hold. Option B
   below must cover that fallback.
 - **The binder accepts only what both warehouses bind alike.** It models
-  DuckDB 1.5.6, the runner's pin, and Postgres 18.7, the compose digest, and
+  DuckDB 1.5.6, the runner's pin until the move to 2.0.1, and Postgres 18.7, the
+  compose digest, and
   binds every name to a column the record lists in that model, or refuses.
   The model is checked by probes, not proven: each shape the probes showed
   the two warehouses to bind apart is refused. So is each shape where a

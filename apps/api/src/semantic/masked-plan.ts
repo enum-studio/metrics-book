@@ -1603,8 +1603,8 @@ export const BOUND_PLAN_FUNCTIONS: ReadonlySet<string> = new Set([
  * (security recheck M1, 6 December 2026). A definition that needs such a
  * read gets it from a dbt model instead.
  *
- * Read from DuckDB 1.5's duckdb_functions() (every table function and table
- * macro, and the scalars that read the catalog, settings, variables, the
+ * Read from duckdb_functions() of DuckDB 1.5 and 2.0 (every table function and
+ * table macro, and the scalars that read the catalog, settings, variables, the
  * query or a sequence), DuckDB's core extensions' readers (a function an
  * extension loads on first use is not in that catalog until then, so each
  * such name is added by hand, as the autocomplete extension's are), and PostgreSQL
@@ -1726,12 +1726,48 @@ export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
   "check_peg_parser",
   "enable_peg_parser",
   "disable_peg_parser",
+  // DuckDB 2.0: switches the parser, starts and ends outside resources
+  // through functions named by text, and reads a table and an index named by
+  // text.
+  "add_grammar_extension",
+  "remove_grammar_extension",
+  "create_external_resource",
+  "destroy_external_resource",
+  "register_external_resource",
+  "deregister_external_resource",
+  "register_external_resource_type",
+  "index_key",
+  // DuckDB's extensions, by their entries in 2.0.1's extension_entries.hpp:
+  // they parse or run SQL named by text, start or ask a server, or read a
+  // table, an index or a file named by text.
+  "sql_tokenize",
+  "scan_data_from_quack_client",
+  "whoami",
+  "gpu_execution",
+  "start_ui",
+  "start_ui_server",
+  "stop_ui_server",
+  "ui_is_started",
+  "sqlsmith",
+  "fuzzyduck",
+  "fuzz_all_functions",
+  "reduce_sql_statement",
+  "set_iceberg_schema_properties",
+  "set_iceberg_table_properties",
+  "remove_iceberg_schema_properties",
+  "remove_iceberg_table_properties",
+  "rtree_index_dump",
+  "shapefile_meta",
+  "vss_join",
+  "vss_match",
 ]);
 
 /**
  * Name forms that read beyond their arguments: every DuckDB reader
  * (`read_*`, `parquet_*`, `iceberg_*`, `delta_*`, `sqlite_*`, `postgres_*`,
- * `mysql_*`, `odbc_*`, `st_read*`, `http_*`, `ducklake_*`, `*_scan`),
+ * `mysql_*`, `odbc_*`, `st_read*`, `http_*`, `ducklake_*`, `avro_*`,
+ * `glue_*`, `aws_*`, `__aws__*`, `s3_*`, `s3tables_*`, `cloudformation_*`,
+ * `quack_*`, `sirius_*`, `*_scan`),
  * DuckDB's catalog and generators (`duckdb_*`, `pragma_*`, `tpch*`,
  * `tpcds*`), Postgres' system functions (`pg_*`, `to_reg*`,
  * `has_*_privilege`, `txid_*`, `lo_*`, `dblink*`, `crosstab*`, `brin_*`,
@@ -1739,7 +1775,7 @@ export const READS_BEYOND_ARGUMENTS: ReadonlySet<string> = new Set([
  * (`*_to_xml*`, `xml*`).
  */
 const READS_BEYOND_ARGUMENTS_FORMS =
-  /^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$/;
+  /^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|avro_|glue_|aws_|__aws__|s3_|s3tables_|cloudformation_|quack_|sirius_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$/;
 
 /**
  * Whether a folded native function name reads beyond its arguments on

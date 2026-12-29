@@ -132,6 +132,15 @@ and is asked for again once the worker is idle. A
 failed one is tried again after five minutes. After three failed runs the worker
 waits for the next publish. The jobs container's log says why.
 
+**`serving_manifest_unsupported` after going back to a core on DuckDB 1.5.** That
+core does not know `&disabled_optimizers=statistics_propagation` in the manifest's
+`path`. Do not remove the manifest: that serves empty marts. Its DuckDB also cannot
+open a lake that DuckDB 2 has written to. So the way back after a load or a build is
+the copy of the warehouse's volumes that a person took before the upgrade
+([Going back](../../apps/docs/src/content/docs/guides/upgrading.md#going-back-from-duckdb-2)).
+`mb`'s own backups hold the app database and no warehouse. If neither has run since,
+take the option out of `path` as the next paragraph says for `.views`.
+
 **`serving_manifest_unsupported` after going back to an older core.** It may be one
 that does not know the scratch folder `<run>.views`, which a run has while it is
 served from its views. Do not remove the manifest, as the refusal suggests: that

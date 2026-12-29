@@ -286,7 +286,7 @@ lands second takes the next number.
 
 ### D9. The extension
 
-The jobs image bakes the `ducklake` extension for DuckDB 1.5.6 at build,
+The jobs image bakes the `ducklake` extension for the pinned DuckDB at build,
 amd64 and arm64, pinned by digest, into the extension directory, with
 autoinstall and autoload off in the runner. The extension folder is a
 root-owned, read-only path in the image. `allow_unsigned_extensions` and

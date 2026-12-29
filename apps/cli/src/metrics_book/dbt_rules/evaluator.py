@@ -11,6 +11,7 @@ from pathlib import Path
 
 import duckdb
 
+from metrics_book import duckdb_open
 from metrics_book.conventions.model import DEFAULTS, Conventions
 from metrics_book.dbt_rules.harness import Harness, HarnessError
 from metrics_book.dbt_rules.projects import conventions_root
@@ -122,7 +123,7 @@ def evaluator_failures(
     )
 
     failures: list[Failure] = []
-    with duckdb.connect(str(harness.database), read_only=True) as connection:
+    with duckdb_open.connect(str(harness.database), read_only=True) as connection:
         for result in results:
             if result["status"] not in FINDING_STATUSES:
                 continue

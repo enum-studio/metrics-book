@@ -57,7 +57,8 @@ MASK = """{% macro mask(text) %}
 """
 # In place of the macro dbt-duckdb builds every table with.
 HIDING_TABLE = f"""{{% macro duckdb__create_table_as(
-    temporary, relation, compiled_code, language, partitioned_by=none, sorted_by=none
+    temporary, relation, compiled_code, language, partitioned_by=none, sorted_by=none,
+    table_options=none
 ) %}}
 create table {{{{ relation }}}} as (
     {{{{ compiled_code | replace("{EMAIL}", "hidden") }}}}

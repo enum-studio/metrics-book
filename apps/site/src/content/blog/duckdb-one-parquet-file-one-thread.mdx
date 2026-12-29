@@ -141,4 +141,4 @@ Copying 81 made-up tables, 5.8 GB of Parquet, into one DuckDB file went from 367
 - You don't pass `schema`. Then DuckDB reads the footer and counts properly.
 - Your file has one row group. No trick helps, since one thread per row group is the limit. `select count(distinct row_group_id) from parquet_metadata('fact.parquet')` tells you.
 
-We're still on 1.5.6 ourselves, so our empty file stays for now. After the upgrade it does no harm, and then we can delete it.
+We've moved to 2.0.1 ourselves since. Our empty file does no harm there, so we can delete it.

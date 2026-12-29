@@ -149,15 +149,51 @@ def test_transform_records_a_step_per_model(runs: Runs, warehouse: Warehouse) ->
     models = [step for step in recorded if step.kind == "dbt_model"]
     stg_orders, fct_orders = models[0].detail, models[1].detail
     assert stg_orders["dbt_status"] == fct_orders["dbt_status"] == "success"
-    # dbt-duckdb reports no rows. A table has its profile; the mart, a table of
-    # the lake, has one too.
-    assert [step.rows for step in models] == [None, None]
+    # The fixture's two orders. A table has its profile; the mart, a table of the
+    # lake, has one too.
+    assert [step.rows for step in models] == [2, 2]
     profile = stg_orders["profile"]
     assert isinstance(profile, dict)
     assert profile["cpu_time"] > 0
     assert profile["system_peak_buffer_memory"] > 0
     assert "children" not in profile
     assert isinstance(fct_orders["profile"], dict)
+
+
+def test_a_profile_of_another_statement_is_not_the_models(runs: Runs) -> None:
+    """dbt-duckdb lists the indexes of a table it replaces in the build file, after
+    the build. A mart, which is a table of the lake, is dropped before its build."""
+    recorded = []
+    for _ in range(2):
+        context = runs.start("transform")
+        transform.run(context)
+        recorded.append(
+            {
+                step.name: "profile" in step.detail
+                for step in steps(context.run_id)
+                if step.kind == "dbt_model"
+            }
+        )
+    assert recorded == [
+        {STG_ORDERS: True, FCT_ORDERS: True},
+        {STG_ORDERS: False, FCT_ORDERS: True},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sql", "built"),
+    [
+        ('/* {"app": "dbt"} */\n\n  create  table a as (select 1)', True),
+        ("/* a */ -- select\n /* b */ INSERT INTO a select 1", True),
+        ("/* create table a */ select index_name from duckdb_indexes()", False),
+        ("-- create table a\ndescribe a", False),
+        ("create or replace temporary table a as select 1", True),
+        ('create index "i" on "main"."a" ("id")', False),
+        ("created", False),
+    ],
+)
+def test_only_a_new_table_or_an_insert_builds_a_model(sql: str, built: bool) -> None:
+    assert transform.is_of_a_build({"query": {"sql": sql}}) is built
 
 
 def test_a_failing_dbt_test_fails_transform_after_recording_its_models(

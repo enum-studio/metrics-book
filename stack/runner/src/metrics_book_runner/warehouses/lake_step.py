@@ -43,6 +43,13 @@ from typing import Any, NoReturn
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 # The SQL below writes these two names as literal text: a name in SQL text is
 # either a literal or quoted by identifier(). lake_step_sql_security_test.py
 # keeps the constants equal to that text.
@@ -182,7 +189,7 @@ def attach(
         "temp_directory": str(folder / "spill"),
         "extension_directory": extension,
     }
-    connection = duckdb.connect(config=config)
+    connection = duckdb.connect(config={**config, **OPTIONS})
     connection.load_extension("ducklake")
     if utc:
         connection.execute("set TimeZone = 'UTC'")

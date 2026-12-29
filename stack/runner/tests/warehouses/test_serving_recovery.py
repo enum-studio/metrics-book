@@ -883,7 +883,7 @@ def test_explain_plans_over_empty_views_before_the_first_publish(
         orders_manifest(tmp_path / "dbt.json"), warehouse.anfra_config
     )
     plan = warehouse.explain("select sum(net_sales) from marts.fct_orders")
-    assert "EMPTY_RESULT" in plan.plan.upper()
+    assert "Empty Result" in plan.plan
 
 
 def test_explain_refuses_a_run_folder_a_step_replaced_with_a_link(

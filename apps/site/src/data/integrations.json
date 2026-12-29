@@ -1,9 +1,9 @@
 {
   "dlt": {
-    "version": "1.31.0",
-    "read": "2026-12-01",
-    "source": "https://github.com/dlt-hub/dlt/tree/1.31.0",
-    "verified_sources": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53",
+    "version": "1.34.0",
+    "read": "2026-12-28",
+    "source": "https://github.com/dlt-hub/dlt/tree/1.34.0",
+    "verified_sources": "https://github.com/dlt-hub/verified-sources/tree/77333016a2037bc9a95d54942cdf46ed2a117133",
     "docs": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/",
     "sources": [
       {
@@ -35,7 +35,7 @@
         "name": "Bing Webmaster Tools",
         "category": "Marketing and analytics",
         "line": "Organic search traffic from Bing Webmaster Tools.",
-        "href": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53/sources/bing_webmaster",
+        "href": "https://github.com/dlt-hub/verified-sources/tree/77333016a2037bc9a95d54942cdf46ed2a117133/sources/bing_webmaster",
         "kind": "verified"
       },
       {
@@ -119,6 +119,14 @@
         "kind": "verified"
       },
       {
+        "id": "servicenow",
+        "name": "ServiceNow",
+        "category": "Sales and support",
+        "line": "Incidents, requests and other tables from ServiceNow.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/servicenow",
+        "kind": "verified"
+      },
+      {
         "id": "zendesk",
         "name": "Zendesk",
         "category": "Sales and support",
@@ -180,6 +188,14 @@
         "category": "Work and collaboration",
         "line": "Databases and pages from Notion.",
         "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/notion",
+        "kind": "verified"
+      },
+      {
+        "id": "sharepoint",
+        "name": "SharePoint",
+        "category": "Work and collaboration",
+        "line": "Lists and document library files from SharePoint.",
+        "href": "https://dlthub.com/docs/dlt-ecosystem/verified-sources/sharepoint",
         "kind": "verified"
       },
       {
@@ -275,7 +291,7 @@
         "name": "Unstructured data",
         "category": "Content and the web",
         "line": "Structured fields read out of documents and files.",
-        "href": "https://github.com/dlt-hub/verified-sources/tree/3957506893a7da821dbcc6acd51c7ca4475d1f53/sources/unstructured_data",
+        "href": "https://github.com/dlt-hub/verified-sources/tree/77333016a2037bc9a95d54942cdf46ed2a117133/sources/unstructured_data",
         "kind": "verified"
       }
     ],

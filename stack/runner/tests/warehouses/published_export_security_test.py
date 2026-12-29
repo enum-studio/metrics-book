@@ -1354,7 +1354,7 @@ def test_publish_seals_the_generation_and_republishes(
             "sha256": hashlib.sha256(copy.read_bytes()).hexdigest(),
             "rows": duckdb.sql(
                 "select count(*) from read_parquet(?)", params=[str(copy)]
-            ).fetchone()[0],
+            ).fetchall()[0][0],
         }
     ]
     inode = copy.stat().st_ino

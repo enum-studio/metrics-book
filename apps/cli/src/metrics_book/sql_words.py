@@ -20,7 +20,7 @@ from metrics_book.project.cloud_types import sql_rules
 
 CORE = "duckdb"
 # The words DuckDB never reads as a column when they stand alone and unquoted. Its
-# own list has five more, `map` and `struct` among them, that it does read as one.
+# own list has a few more, `map` and `struct` among them, that it does read as one.
 CORE_RESERVED = frozenset(
     {"all", "analyse", "analyze", "and", "anti", "any", "array", "as", "asc"}
     | {"asof", "asymmetric", "at", "authorization", "binary", "both", "by", "case"}

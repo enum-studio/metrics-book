@@ -8,7 +8,7 @@ import pytest
 from jobs.snapshot_support import phase
 from psycopg.sql import SQL
 
-from metrics_book_runner.warehouses import WarehouseError
+from metrics_book_runner.warehouses import WarehouseError, native
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.pruning import PruneBlockerError
 
@@ -73,7 +73,7 @@ VIEW_QUERIES = [
     ("len_sub", "select len((select list(id) from raw_s.orders)) x"),
     (
         "list_transform_sub",
-        "select list_transform((select list(id) from raw_s.orders), x -> x+1) y",
+        "select list_transform((select list(id) from raw_s.orders), lambda x: x+1) y",
     ),
     (
         "explode_alias",
@@ -129,23 +129,26 @@ def test_every_view_form_blocks_its_raw_dependency(tmp_path: Path) -> None:
         connection.execute("create view main.base_view as select * from raw_s.orders")
         path = tmp_path / "sample.parquet"
         connection.execute("copy (select 1 a) to ? (format parquet)", [str(path)])
+    refused = ("pivot_stmt", "pivot_sub")
+    # An error ends DuckDB's transaction, so each of these has a session of its own.
+    for name in refused:
+        with (
+            phase(failures, name),
+            pytest.raises(duckdb.ParserException, match="cannot be used in views"),
+            warehouse.prune_session(write=True) as connection,
+        ):
+            connection.execute(
+                SQL("CREATE VIEW main.probe AS {}")
+                .format(SQL(dict(VIEW_QUERIES)[name]))
+                .as_string()
+            )
+    with warehouse.prune_session(write=True) as connection:
         for name, template in VIEW_QUERIES:
+            if name in refused:
+                continue
             with phase(failures, name):
                 query = template.replace("{P}", path.as_posix())
                 try:
-                    if name in ("pivot_stmt", "pivot_sub"):
-                        with pytest.raises(
-                            duckdb.ParserException, match="cannot be used in views"
-                        ):
-                            connection.execute(
-                                SQL("CREATE VIEW main.probe AS {}")
-                                .format(SQL(query))
-                                .as_string()
-                            )
-                        assert connection.execute(
-                            "select * from raw_s.orders"
-                        ).fetchall() == [(1,)]
-                        continue
                     connection.execute(
                         SQL("CREATE VIEW main.probe AS {}")
                         .format(SQL(query))
@@ -170,7 +173,27 @@ def test_every_view_form_blocks_its_raw_dependency(tmp_path: Path) -> None:
                     ).fetchall() == [(1,)]
                 finally:
                     connection.execute("drop view if exists main.probe")
-    assert not failures, "\n".join(failures)
+        # Inside, since one error ends the session and its own refusal would hide this.
+        assert not failures, "\n".join(failures)
+
+
+def test_a_session_after_an_error_never_ends_as_if_it_had_saved(tmp_path: Path) -> None:
+    warehouse = DuckdbWarehouse(
+        build_path=tmp_path / "build.duckdb", marts=tmp_path / "marts"
+    )
+    with (
+        pytest.raises(native.WarehouseRefusalError),
+        warehouse.prune_session(write=True) as connection,
+    ):
+        connection.execute("create table main.kept(id integer)")
+        assert connection.execute("select * from main.kept").fetchall() == []
+        with pytest.raises(duckdb.CatalogException):
+            connection.execute("select * from main.nowhere")
+    with (
+        pytest.raises(duckdb.CatalogException),
+        warehouse.prune_session(write=True) as connection,
+    ):
+        connection.execute("select * from main.kept")
 
 
 def test_cte_names_do_not_become_phantom_relations(tmp_path: Path) -> None:

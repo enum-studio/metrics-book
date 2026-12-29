@@ -56,6 +56,8 @@ ENGINE_PINS = (
     "88da7d340cbf904f5b84b11896b07b9abd5536ccd5926e31e29855e63d064160",
     "ghcr.io/holistics/anfra:0.30.0@sha256:"
     "f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e",
+    "ghcr.io/holistics/anfra:0.31.0-rc.2@sha256:"
+    "476381aad647ac08193caeb08aa2b799226ac4517a8f2726b95b5c08b94a9aa8",
 )
 
 # The previous engine runs as the current one does, in the same image recipe and

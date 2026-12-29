@@ -27,6 +27,13 @@ from typing import Any
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 PREFIX = ".serve-"
 # A killed catalog parser's folder (lake_step.PARSE_PREFIX; this file imports
 # nothing of the project).
@@ -40,8 +47,9 @@ AT_ONCE = 4
 # What a thread holds of one table: a row group of each of its columns. Enough for
 # 200 columns of short values; more of long text ends in the supervisor's retry.
 WRITER_MIB = 256
-# What the pinned anfra's DuckDB reads; 1.5.0 compresses strings faster and smaller
-# to scan than the default, which every DuckDB since 0.10.2 reads.
+# The format of both serving files, tables and views. DuckDB 1.5 reads it too, so an
+# older anfra can open them, and an older core after a rollback. 1.5.0 compresses
+# strings faster and smaller to scan than the format every DuckDB since 0.10.2 reads.
 STORAGE_VERSION = "v1.5.0"
 CLOSED = {
     "autoload_known_extensions": False,
@@ -57,6 +65,7 @@ OTHERS = {
     "sequence": "select sequence_name from system.main.duckdb_sequences()",
     "index": "select index_name from system.main.duckdb_indexes()",
     "type": "select type_name from system.main.duckdb_types() where not internal",
+    "trigger": "select trigger_name from system.main.duckdb_triggers()",
     "constraint": "select constraint_type from system.main.duckdb_constraints()",
     "schema": "select schema_name from system.main.duckdb_schemas() where not internal",
     "comment": "select table_name from system.main.duckdb_tables() "
@@ -123,6 +132,7 @@ def build(request: dict[str, Any]) -> None:
             "memory_limit": request["memory_limit"],
             "storage_compatibility_version": STORAGE_VERSION,
             "temp_directory": str(work / "spill"),
+            **OPTIONS,
         },
     ) as connection:
         cpus = connection.execute("select current_setting('threads')").fetchall()
@@ -173,6 +183,7 @@ def contents(request: dict[str, Any]) -> None:
             **CLOSED,
             "enable_external_access": False,
             "memory_limit": request["memory_limit"],
+            **OPTIONS,
         },
     ) as connection:
         others = [

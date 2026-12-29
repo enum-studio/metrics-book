@@ -33,7 +33,7 @@ import {
   parseStatusResult,
 } from "./parse.js";
 
-// Every operation of anfra 0.30.0's core API, and whether the api passes it.
+// Every operation of anfra 0.31.0-rc.2's core API, and whether the api passes it.
 // An SDK bump that adds one fails to compile here until it is decided.
 const CORE_OPERATIONS = {
   "/core.cache.clean": false,

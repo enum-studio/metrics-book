@@ -144,7 +144,7 @@ def test_scratch_publish_keeps_live_sentinels_and_history(
         )
         scratch.publish(scratch_run, export_models=(), manifest=PUBLISH_MANIFEST)
         plan = scratch.explain("select * from marts.fct_orders")
-        assert "SEQ_SCAN" in plan.plan.upper()
+        assert "Seq Scan" in plan.plan
         assert "Total Time" not in plan.plan
         with duckdb.connect(str(served_path(scratch)), read_only=True) as connection:
             assert connection.execute(

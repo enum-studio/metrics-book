@@ -39,6 +39,7 @@ leaves exactly those in doubt, and:
 import hashlib
 import json
 import logging
+import math
 import re
 import sys
 import tempfile
@@ -913,8 +914,8 @@ def record_models(context: JobContext, run_dir: Path) -> None:
             "message": None if message is None else context.redact(message),
         }
         profile = run_dir / "profiles" / f"{unique_id}.json"
-        if profile.exists():
-            detail["profile"] = profile_metrics(read_json(profile))
+        if profile.exists() and is_of_a_build(measured := read_json(profile)):
+            detail["profile"] = profile_metrics(measured)
         # A skipped model never started, so it has no timing.
         timing = result["timing"]
         started_at = (
@@ -929,7 +930,7 @@ def record_models(context: JobContext, run_dir: Path) -> None:
             started_at=started_at,
             wall_ms=round(result["execution_time"] * 1000),
             status=STATUSES[result["status"]],
-            # dbt-duckdb reports no rows.
+            # An adapter reports none, or -1, for a view.
             rows=rows if isinstance(rows, int) and rows >= 0 else None,
             detail=detail,
         )
@@ -1020,22 +1021,63 @@ def record_tests(context: JobContext, run_dir: Path) -> None:
     context.record_test_results(recorded)
 
 
+# What a model's step records of its profile, by the section DuckDB writes it in. The
+# names are those of DuckDB 1.5, which earlier runs recorded.
+PROFILE_TOTALS = {
+    "query": {
+        "cpu_time": "cpu_time",
+        "total_time": "latency",
+        "total_intermediate_rows": "cumulative_cardinality",
+        "total_rows_scanned": "cumulative_rows_scanned",
+    },
+    "system": {
+        "blocked_thread_time": "blocked_thread_time",
+        "peak_buffer_memory": "system_peak_buffer_memory",
+        "peak_temp_dir_size": "system_peak_temp_dir_size",
+        "total_memory_allocated": "total_memory_allocated",
+    },
+    "io": {
+        "total_bytes_read": "total_bytes_read",
+        "total_bytes_written": "total_bytes_written",
+    },
+}
+
+
+# The first words of a statement, after dbt's comment and the model's own.
+BUILDS = re.compile(
+    r"(?>\s+|/\*.*?\*/|--[^\n]*\n)*+"
+    r"(?:create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?table|insert)\b",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def is_of_a_build(profile: dict[str, object]) -> bool:
+    """Whether the profile is of the statement that built the model. DuckDB writes the
+    file again for each later one, and dbt-duckdb lists the indexes of a table that it
+    replaces, and makes the ones a model asks for."""
+    query = profile.get("query")
+    if not isinstance(query, dict) or not isinstance(query.get("sql"), str):
+        # No profile of a query at all, which profile_metrics takes or refuses.
+        return True
+    return BUILDS.match(query["sql"]) is not None
+
+
 def profile_metrics(profile: dict[str, object]) -> dict[str, object]:
     """The query's totals: CPU time, peak buffer memory, cardinality and the
     rest, without the operator tree or the compiled SQL, which the manifest
     already holds."""
     if profile == {"result": "error"}:
         return profile
-    if any(
-        type(value) not in {int, float}
-        for key, value in profile.items()
-        if key not in {"children", "query_name", "extra_info"}
-    ):
-        raise ArtifactError("profile measurements must be numeric")
-    if "extra_info" in profile:
-        fields(profile, {"extra_info": dict})
-    return {
-        key: value
-        for key, value in profile.items()
-        if key not in {"children", "query_name"}
-    }
+    found: dict[str, object] = {}
+    for name, totals in PROFILE_TOTALS.items():
+        section = profile.get(name)
+        if not isinstance(section, dict):
+            raise ArtifactError(f"a profile has no {name} section")
+        for key, recorded in totals.items():
+            value = section.get(key)
+            if type(value) is not int and not (
+                type(value) is float and math.isfinite(value)
+            ):
+                raise ArtifactError(f"a profile's {name}.{key} must be a number")
+            found[recorded] = value
+    return found

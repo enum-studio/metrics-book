@@ -11,8 +11,7 @@ template's sample data, and every project's `pipelines/` and `jobs/`.
 - Python 3.13 through uv. The root `pyproject.toml` is the uv workspace;
   run every tool as `uv run <tool>` from the repository root.
 - A dependency is pinned exactly in the `pyproject.toml` of the package
-  that uses it, and `uv.lock` is committed in the same change. DuckDB stays
-  below 2 through the workspace constraint (`docs/specs/`, Versions).
+  that uses it, and `uv.lock` is committed in the same change.
 - `ruff==0.17.8` formats and lints, `mypy==2.5.0` checks types,
   `pytest==9.2.0` runs tests. `mb fmt` and `mb check` run them for you.
 

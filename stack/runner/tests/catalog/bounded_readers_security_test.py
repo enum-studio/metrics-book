@@ -66,8 +66,44 @@ def test_dbt_reports_reject_non_objects(tmp_path: Path) -> None:
 def test_profile_metrics_reject_text_measurements() -> None:
     from metrics_book_runner.jobs.transform import profile_metrics
 
-    with pytest.raises(ArtifactError):
-        profile_metrics({"cpu_time": "a measurement must be numeric"})
+    sections = {
+        "query": {
+            "cpu_time": 1.5,
+            "total_time": 2,
+            "total_intermediate_rows": 3,
+            "total_rows_scanned": 4,
+            "sql": "select 'never recorded'",
+        },
+        "system": {
+            "blocked_thread_time": 0.0,
+            "peak_buffer_memory": 5,
+            "peak_temp_dir_size": 6,
+            "total_memory_allocated": 7,
+        },
+        "io": {"total_bytes_read": 8, "total_bytes_written": 9},
+        "operator": [{"name": "never recorded"}],
+    }
+    assert profile_metrics(sections) == {
+        "cpu_time": 1.5,
+        "latency": 2,
+        "cumulative_cardinality": 3,
+        "cumulative_rows_scanned": 4,
+        "blocked_thread_time": 0.0,
+        "system_peak_buffer_memory": 5,
+        "system_peak_temp_dir_size": 6,
+        "total_memory_allocated": 7,
+        "total_bytes_read": 8,
+        "total_bytes_written": 9,
+    }
+    text: dict[str, object] = {"cpu_time": "a measurement must be numeric"}
+    for profile in (
+        text,
+        {**sections, "query": {**sections["query"], **text}},
+        {**sections, "query": {**sections["query"], "cpu_time": float("inf")}},
+        {**sections, "query": {**sections["query"], "cpu_time": float("nan")}},
+    ):
+        with pytest.raises(ArtifactError):
+            profile_metrics(profile)
 
 
 def test_failed_query_profile_retains_its_exact_sentinel() -> None:

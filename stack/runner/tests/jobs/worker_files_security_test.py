@@ -128,14 +128,18 @@ def check(case, directory):
     results = dict(metadata=dict(generated_at='2026-11-02T00:00:00Z'), results=[
         dict(unique_id=model, message='sample', status='success', timing=[],
              execution_time=0, adapter_response={})])
-    documents = {'results': results, 'manifest': manifest, 'profile': {'cpu_time': 1},
+    profile = {section: dict.fromkeys(totals, 1)
+               for section, totals in transform.PROFILE_TOTALS.items()}
+    # A document that is refused for what it holds would hide a link that is followed.
+    transform.profile_metrics(profile)
+    documents = {'results': results, 'manifest': manifest, 'profile': profile,
                  'catalog_manifest': {}, 'catalog_catalog': {},
                  'dlt_report': {'resources': []},
                  'served_history': ['00000000-0000-0000-0000-000000000001'],
                  'marts_manifest': {'nodes': {}}}
     for path, document in ((root/'target/run_results.json', results),
                            (root/'target/manifest.json', manifest),
-                           (root/'profiles'/f'{model}.json', {'cpu_time': 1}),
+                           (root/'profiles'/f'{model}.json', profile),
                            (root/'manifest.json', {}), (root/'catalog.json', {})):
         path.write_text(json.dumps(document))
     paths = {'results': root/'target/run_results.json',

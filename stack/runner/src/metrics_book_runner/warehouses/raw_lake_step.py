@@ -33,6 +33,13 @@ from typing import Any, NoReturn
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 # The SQL below writes these names as literal text, and quotes every other one.
 # raw_lake_step_sql_security_test.py guards both.
 ALIAS = "raw_lake"
@@ -222,6 +229,7 @@ def connect(extension: str, settings: dict[str, Any]) -> Any:
             "allow_community_extensions": False,
             "extension_directory": extension,
             **settings,
+            **OPTIONS,
         }
     )
     connection.load_extension("ducklake")
@@ -362,6 +370,7 @@ def refuse_what_a_copy_would_lose(catalog: Path, extension: str) -> None:
             "allow_community_extensions": False,
             "enable_external_access": False,
             "extension_directory": extension,
+            **OPTIONS,
         },
     )
     try:

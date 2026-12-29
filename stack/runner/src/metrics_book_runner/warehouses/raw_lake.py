@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 import duckdb
 from psycopg.sql import SQL, Identifier
 
+from metrics_book import duckdb_open
+from metrics_book.lake import CLOSED
 from metrics_book.output.codes import LAKE_CATALOG_MISSING
 from metrics_book_runner.disk_floor import FloorWatch, build_floor_bytes
 from metrics_book_runner.refusals import StepRefusal
@@ -120,7 +122,7 @@ class RawLake:
         """A connection whose own database is the lake, read only. dlt needs that, as
         it works on copies of a connection. The lake is attached before anything is
         closed, so only the native child asks, which holds no credential."""
-        return duckdb.connect(
+        return duckdb_open.connect(
             f"ducklake:{self.catalog}",
             read_only=True,
             config={
@@ -252,7 +254,8 @@ def destination(
         ALIAS, catalog=f"duckdb:///{place.catalog}", storage=data.as_uri()
     )
     credentials.global_config = {
-        "autoinstall_known_extensions": False,
+        **CLOSED,
+        **duckdb_open.OPTIONS,
         "extension_directory": extension,
         "threads": threads,
         "memory_limit": memory_limit,

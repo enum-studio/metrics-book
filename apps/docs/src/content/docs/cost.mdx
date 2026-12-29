@@ -123,7 +123,7 @@ With those, the agent fixes the cause, such as a loop or a model that reads too 
 
 ### How the server is sized
 
-The server is sized from a measurement, not a guess. We ran TPC-H at scale factor 10 in DuckDB {s.measured.what.match(/DuckDB ([\d.]+)/)?.[1]}, the version the stack pins, on an Apple M5 Pro, one thread at a time. Query 18 was the slowest per byte: it reads {s.measured.gib_billed} GiB as BigQuery would bill it, in {s.measured.seconds} seconds. DuckDB stored the {s.measured.logical_gib} GiB of data in {s.measured.stored_gb} GB, about {Math.round(storedShare * 100)}% of its size on BigQuery.
+The server is sized from a measurement, not a guess. We ran TPC-H at scale factor 10 in DuckDB {s.measured.what.match(/DuckDB ([\d.]+)/)?.[1]}, on an Apple M5 Pro, one thread at a time. Query 18 was the slowest per byte: it reads {s.measured.gib_billed} GiB as BigQuery would bill it, in {s.measured.seconds} seconds. DuckDB stored the {s.measured.logical_gib} GiB of data in {s.measured.stored_gb} GB, about {Math.round(storedShare * 100)}% of its size on BigQuery.
 
 From that, each case gets a server with:
 

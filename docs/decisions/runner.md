@@ -208,12 +208,14 @@ data-owner review still covers trusted project jobs with worker privileges.
 
 **A DuckDB profile is recorded for a table model only.** The pre-hook in
 `transform/macros/profiling.sql`, which `mb init` writes, works under dbt-duckdb
-1.11 for a table, and cannot work for an external model, so an external
+1.12 for a table, and cannot work for an external model, so an external
 model's run step has its execution time and no profile. That is the
-documented behavior, not a fallback.
+documented behavior, not a fallback. A mart, which is a table of the lake, has a
+profile on every build, and a table in the build file on its first one only. With
+`persist_docs` on, neither has one.
 
-Found 2026-10-25 with dbt-core 1.12.6, dbt-duckdb 1.11.0 and DuckDB 1.5.6, on
-the fixture project in `stack/runner/tests/jobs/fixtures/`. Holds until the
+Found 2026-10-25 with dbt-core 1.12.6, dbt-duckdb 1.11.0 and DuckDB 1.5.6, and
+again 2026-12-28 with dbt-duckdb 1.12.0 and DuckDB 2.0.1, on the fixture project in `stack/runner/tests/jobs/fixtures/`. Holds until the
 next bump of any of the three; `stack/runner/tests/jobs/test_transform.py`
 checks it on every run.
 
@@ -221,11 +223,17 @@ checks it on every run.
 
 DuckDB writes `profiling_output` again after every statement on the
 connection that reads data, and keeps only the last. A `pragma`, `alter`,
-`drop`, `begin` or `commit` does not write it.
+`drop`, `begin` or `commit` does not write it. A `checkpoint` does.
 
-- A table is built by one `create table as`, then renamed. Nothing after it
-  writes the file, so the file holds the build: CPU time, peak buffer memory,
-  cardinality.
+- A mart is built by one `create table as`, or by an `insert` where it is sorted or
+  partitioned. Nothing after it writes the file, so the file holds the build: CPU
+  time, peak buffer memory, cardinality.
+- A table in the build file is renamed after its `create table as`. When it replaces
+  one, dbt-duckdb first asks for the old table's indexes, and with `persist_docs` on
+  it describes the new one. The file then holds that query, with 0 rows. The profile
+  names its statement, and the runner records it only for a new table or an `insert`.
+  An `insert` that a post-hook of the model runs is then recorded as the build.
+  Until 28 December 2026 it recorded the other query's numbers as the model's.
 - An external model runs `create table as`, then `select count(*)` on that
   table, then `copy ... to '<model>.parquet'`. The file ends up holding the
   copy, which says how long writing Parquet took and nothing about the
@@ -258,10 +266,10 @@ writes the macro with it.
 
 ## Rows
 
-`rows` comes from dbt's adapter response. dbt-duckdb 1.11 reports none (its
-response is only `OK`), so a model's step on duckdb has no rows. dbt-postgres
-reports the rows a table was built with, and -1 for a view, which is recorded
-as none.
+`rows` comes from dbt's adapter response. dbt-duckdb 1.12 reports the rows a table was
+built with, and none for a view or a Python model. Until 1.11 it reported none at all, so steps before
+the move to DuckDB 2 have no rows. dbt-postgres reports -1 for a view, which is
+recorded as none.
 
 ## What transform records, and what publish checks
 

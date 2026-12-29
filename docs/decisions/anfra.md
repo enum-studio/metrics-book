@@ -1,9 +1,11 @@
-# anfra 0.30.0 on the Parquet hand-off
+# anfra 0.31.0-rc.2 on the Parquet hand-off
 
-The core pins anfra 0.30.0. The image's multi-platform digest is
-`sha256:f9bfebe942040bd64d486aae4a28e17705b7035257e3e4c23400115915503c5e`.
-Why 0.30.0, and what it and 0.29.0 change: [upgrade_0_30.md](anfra/upgrade_0_30.md).
-The SDK is at 0.30.0 too.
+The core pins anfra 0.31.0-rc.2, a release candidate, on the branch that moves to
+DuckDB 2 and nowhere else. A final anfra built on DuckDB 2.0.2 replaces it before that
+branch goes to `main`. The image's multi-platform digest is
+`sha256:476381aad647ac08193caeb08aa2b799226ac4517a8f2726b95b5c08b94a9aa8`.
+Why 0.31.0, and what it changes: [upgrade_0_31.md](anfra/upgrade_0_31.md).
+The SDK is at 0.31.0-rc.2 too.
 The earlier measurements below describe 0.14.2 unless dated otherwise.
 
 ## Comparing the numbers across a pin change, 16 December 2026
@@ -256,6 +258,7 @@ On 25 December 2026 the pin moved to 0.30.0. Its `go.mod` still names
 `golang.org/x/net` v0.59.0 and Go 1.27.3, and anfra-canal is byte for byte the
 same, so the rule above stands. It now waits for `golang.org/x/net` 0.64.0 or later:
 GO-2026-7051 and GO-2026-7052 are fixed there, and in Go 1.26.12 and 1.27.5.
+0.31.0-rc.2 names the same two versions, so nothing changes with it.
 
 ## Serve the sidecars from the image
 
@@ -1431,7 +1434,8 @@ query fails with "get connection: initialize driver: internal error".
 
 **Current path: `path: /data/marts/<run>/.serve/serve.duckdb?access_mode=read_only`,
 or `/data/anfra_config/serve-<run>.duckdb?access_mode=read_only` while a run's
-tables cannot be served or are not written yet.** canal-query
+tables cannot be served or are not written yet, each followed by the options of
+`metrics_book/duckdb_open.py` and the run's limits.** canal-query
 hands `path` to DuckDB as a DSN, so DuckDB opens the file read-only, under a
 read lock: it works on a read-only mount, and other processes can still read
 the file but not write it. Tried by hand, and not recorded by the probe:

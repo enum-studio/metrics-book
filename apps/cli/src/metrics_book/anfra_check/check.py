@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from metrics_book import duckdb_open
 from metrics_book.anfra_check.container import (
     AnfraCheckError,
     require_image,
@@ -159,7 +160,10 @@ def stage(root: Path, repo: Path, serve: Path = NO_DATABASE) -> None:
     )
     (repo / ANFRA_CONFIG).parent.mkdir()
     (repo / ANFRA_CONFIG).write_text(CORE_ANFRA_SETTINGS)
-    database = f"{serve}?access_mode=read_only"
+    options = "".join(
+        f"&{key}={value}" for key, value in duckdb_open.RIGHT_ANSWERS.items()
+    )
+    database = f"{serve}?access_mode=read_only{options}"
     source = {"type": "duckdb", "connection": {"path": database}}
     (repo / ".anfra/data_sources.yml").write_text(
         yaml.safe_dump({"data_sources": {"serve": source}})

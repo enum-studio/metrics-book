@@ -54,6 +54,8 @@ from metrics_book_runner.warehouses import duckdb as duckdb_module
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 QUERY = "select net_sales from marts.fct_orders"
+# How a manifest has anfra open every file, before the run's limits.
+OPENED = "?access_mode=read_only&disabled_optimizers=statistics_propagation"
 # Another run's limits, as a manifest names them.
 LIMITED = (
     "&memory_limit=512MiB&temp_directory=/tmp/anfra_scratch/00000000"
@@ -1313,8 +1315,8 @@ def test_a_manifest_names_a_runs_tables_by_their_one_path(
     warehouse = duckdb_warehouse
     run = publish(warehouse, 7)
     manifest = warehouse.anfra_config / "data_sources.yml"
-    named = f"{tables_path(warehouse, run)}?access_mode=read_only"
-    assert named in manifest.read_text()
+    named = f"{tables_path(warehouse, run)}{OPENED}"
+    assert f"path: {named}\n" in manifest.read_text()
     manifest.write_text(
         manifest.read_text().replace(
             named, path.format(marts=warehouse.marts.resolve(), run=run)
@@ -1347,9 +1349,7 @@ def test_each_open_run_gets_a_share_of_anfras_memory_and_a_folder_to_spill_to(
         "&max_temp_directory_size=5120MiB"
     )
     folder = f"{first}.views" if served == "views" else first
-    assert f"{path}?access_mode=read_only{limits.format(folder)}\n" in (
-        manifest.read_text()
-    )
+    assert f"{path}{OPENED}{limits.format(folder)}\n" in (manifest.read_text())
     assert warehouse.current_run() == first
     # The same text at every start: DuckDB refuses other settings on an open file.
     before = manifest.stat().st_ino
@@ -1470,6 +1470,52 @@ def test_anfras_duckdb_reads_the_format_the_tables_are_written_in() -> None:
         return [int(part) for part in text.removeprefix("v").split(".")]
 
     assert parts(serve_tables_child.STORAGE_VERSION) <= parts(version)
+
+
+def test_a_trigger_in_the_served_file_is_named(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A trigger needs a second table, which is refused first, so the listing is
+    asked itself. Publish takes one schema and nothing else."""
+    path = tmp_path / "serve.duckdb"
+    with duckdb.connect(str(path)) as connection:
+        connection.execute("create schema marts")
+        connection.execute("create table marts.fct_orders (id integer)")
+        connection.execute("create table marts.fct_items (id integer)")
+        connection.execute(
+            "create trigger planted after insert on marts.fct_orders "
+            "for each statement insert into marts.fct_items select 1"
+        )
+        # Macros that would answer for the listing's own functions.
+        for name in ("duckdb_triggers", "duckdb_functions"):
+            connection.execute(
+                f"create macro main.{name}() as table select '' as trigger_name, "
+                "'' as function_name, false as internal where false"
+            )
+    serve_tables_child.contents(
+        {"file": str(path), "memory_limit": "256MiB", "counts": {}}
+    )
+    listed = json.loads(capfd.readouterr().out)["others"]
+    assert sorted(listed) == [
+        ["function", "duckdb_functions"],
+        ["function", "duckdb_triggers"],
+        ["schema", "marts"],
+        ["trigger", "planted"],
+    ]
+
+
+def test_both_serving_files_are_written_in_that_format(
+    duckdb_warehouse: DuckdbWarehouse,
+) -> None:
+    run = publish(duckdb_warehouse, 7)
+    for path in (tables_path(duckdb_warehouse, run), views_path(duckdb_warehouse, run)):
+        with duckdb.connect(str(path), read_only=True) as connection:
+            [(tags,)] = connection.execute(
+                "select tags from duckdb_databases() "
+                "where database_name = current_database()"
+            ).fetchall()
+        # DuckDB names the oldest version that reads the file: "v1.5.0+".
+        assert tags["storage_version"].startswith(serve_tables_child.STORAGE_VERSION)
 
 
 def test_the_sealed_parquet_stays_the_source_of_truth(

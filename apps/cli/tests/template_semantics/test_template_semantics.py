@@ -554,7 +554,7 @@ def test_the_dev_script_names_the_file_the_manifest_names(
     )
     manifest = yaml.safe_load((tmp_path / "anfra_config/data_sources.yml").read_text())
     assert manifest["data_sources"]["serve"]["connection"]["path"] == (
-        f"{named}?access_mode=read_only"
+        f"{named}?access_mode=read_only&disabled_optimizers=statistics_propagation"
     )
     with duckdb.connect(named, read_only=True) as connection:
         assert connection.execute("SELECT orders FROM marts.daily").fetchall() == [(7,)]

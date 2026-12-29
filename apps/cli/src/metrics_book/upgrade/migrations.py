@@ -9,6 +9,7 @@ from metrics_book.upgrade import (
     format_5,
     format_6,
     format_7,
+    format_8,
 )
 
 
@@ -32,4 +33,5 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(from_format=4, apply=format_5.migrate, describe=format_5.describe),
     Migration(from_format=5, apply=format_6.migrate, describe=format_6.describe),
     Migration(from_format=6, apply=format_7.migrate, describe=format_7.describe),
+    Migration(from_format=7, apply=format_8.migrate, describe=format_8.describe),
 )

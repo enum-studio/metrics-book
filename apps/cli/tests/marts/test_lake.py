@@ -253,7 +253,9 @@ def test_an_install_that_fails_is_refused_not_raised(
 
     real_connect = duckdb.connect
     monkeypatch.setattr(
-        duckdb, "connect", lambda **kwargs: Offline(real_connect(**kwargs))
+        duckdb,
+        "connect",
+        lambda *given, **kwargs: Offline(real_connect(*given, **kwargs)),
     )
     with pytest.raises(RefusalError) as refused:
         lake.extension_directory()

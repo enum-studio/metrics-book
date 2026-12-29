@@ -23,10 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import duckdb
 from sqlglot import exp
 
-from metrics_book import lake
+from metrics_book import duckdb_open, lake
 from metrics_book.agent_evals.process import run_command
 from metrics_book.checks.registry import CHECK_DEADLINE_SECONDS, check_deadline
 from metrics_book.dbt_packages import (
@@ -272,7 +271,7 @@ class Harness:
             self._create_empty_tables(self.raw_lake, in_lake)
 
     def _create_empty_tables(self, database: Path, sources: list[Any]) -> None:
-        with duckdb.connect(str(database)) as connection:
+        with duckdb_open.connect(str(database)) as connection:
             for source in sources:
                 schema, table = source["schema"], source["identifier"]
                 if connection.execute(
@@ -460,7 +459,7 @@ def dev_harness(
                 shutil.copyfile(raw, harness.raw_lake)
         if target is None:
             harness.raw_lake.parent.mkdir(parents=True, exist_ok=True)
-            duckdb.connect(str(harness.raw_lake)).close()
+            duckdb_open.connect(str(harness.raw_lake)).close()
             target = duckdb_target(harness.database, moved=moved)
             attached = target["attach"]
             assert isinstance(attached, list)

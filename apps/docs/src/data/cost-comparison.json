@@ -357,7 +357,7 @@
     ],
     "sizing": {
       "measured": {
-        "what": "TPC-H at scale factor 10 in DuckDB 1.5.6, the version the stack pins, on an Apple M5 Pro laptop, one thread. Q18 is the slowest per GiB of the four we ran (Q1, Q3, Q9, Q18).",
+        "what": "TPC-H at scale factor 10 in DuckDB 1.5.6, on an Apple M5 Pro laptop, one thread. Q18 is the slowest per GiB of the four we ran (Q1, Q3, Q9, Q18).",
         "logical_gib": 13.33,
         "stored_gb": 2.67,
         "gib_billed": 1.94,

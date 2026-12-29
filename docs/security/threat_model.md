@@ -7636,8 +7636,8 @@ sealed copies of its files. The boundary moved in five places
   uid 1000 with one link and at most `LAKE_CATALOG_MAX_BYTES` (1 GiB by default).
   A uid 1000 child parses the raw `ducklake_*` rows with the extension unloaded
   and external access off, and returns them as data. It decides one thing:
-  DuckLake keeps its catalog in plain tables, so a file that holds a view, a macro or
-  a computed column is refused. It calls DuckDB's functions by their full name. The
+  DuckLake keeps its catalog in plain tables, so a file that holds a view, a macro,
+  a trigger or a computed column is refused. It calls DuckDB's functions by their full name. The
   supervisor checks every field against an allowlist and refuses the rest with
   `publish.lake_refused`: table names, versions, paths, file names, column types
   and defaults, and no delete file or inlined row. The views' schema map is a SQL
@@ -7695,7 +7695,8 @@ hold, on the same volume, written by the same identity.
   load, prune and the source catalog open the lake as the step identity to ask which
   schemas and tables it holds, as they do the build file.
 - **A load's DuckDB opens no file but the load's own.** dbt and the load write to the
-  same files, and only the load holds a pipeline's credentials. So every connection
+  same files, and only the load holds a pipeline's credentials. DuckDB 2 keeps
+  triggers in a file, beside the macros and views it always kept. So every connection
   dlt opens is held to its folder of load files, and for the raw lake to that lake's
   folder too, with no host (`warehouses/duckdb_pipeline.py`). DuckDB does not give
   either back while the database is open. The checks the load child runs first close
@@ -8235,8 +8236,8 @@ guard in Phase 7.
     misparses, for the writer and the lister alike. A step already had anfra's
     DuckDB parse its Parquet, in the same read-only container; the native file
     reader is other code in the same library. The worker's checks run on the
-    pinned DuckDB 1.5.6, the version anfra 0.30.0 runs too. The file is in
-    DuckDB's 1.5 format, and a test refuses a format newer than the version
+    pinned DuckDB 2.0.1, and anfra 0.31.0-rc.2 runs 2.0.1 too. Both serving files are
+    in DuckDB's 1.5 format, and a test refuses a format newer than the version
     anfra's probe recorded.
   - The record holds the copy's size and SHA-256, worked out over the bytes the
     worker wrote, and the file's device, inode, size, mtime and ctime, read
@@ -8283,10 +8284,12 @@ guard in Phase 7.
     by a start or a rollback while the inode state is unchanged. Only a retried
     publish of that run reads the file again. The serving observer checks only
     that the file is there and not empty.
-  - Memory and scratch disk. The manifest's path also carries a memory limit, a
+  - Memory and scratch disk. The manifest's path also carries the options every
+    DuckDB here opens with (`metrics_book/duckdb_open.py`), a memory limit, a
     scratch folder and that folder's largest size
-    (`warehouses/anfra_limits.py`). The worker accepts exactly that text after
-    the file, with the scratch folder of the same run, and refuses any other
+    (`warehouses/anfra_limits.py`). A path without those options, as a core
+    on DuckDB 1.5 wrote it, is read until the next start or publish replaces it. The
+    worker accepts exactly that text after the file, with the scratch folder of the same run, and refuses any other
     option. A run's views have a folder of their own, `<run>.views`, as two open
     databases that spill into one folder crash anfra; a path to tables with that
     folder is refused. The `anfra_scratch` volume is the only disk anfra can write. Large
@@ -9483,7 +9486,10 @@ The DuckLake extension is the one DuckDB extension in the jobs image. It is
 pinned by version and SHA-256 in `stack/runner/ducklake_extension.json`, fetched
 at image build and copied into a root-owned, mode 0444 folder. Autoload and
 autoinstall are off and community extensions are not allowed, in the dbt profile,
-the lake steps and the parser. The lake steps lock the configuration once the
+the load, the lake steps and the parser. DuckDB 2 can also trust the keys of other
+extension repositories; every connection here refuses that and reads no secret from
+the home folder (`metrics_book/duckdb_open.py`). Neither stops SQL that asks for an
+extension by its address: the signature check and the read-only folder do. The lake steps lock the configuration once the
 extension is loaded and the lake attached. Every dbt connection, the runner's and
 the dev one, opens locked (`metrics_book.dbt_profile`), so reviewed project SQL
 cannot move the extension folder or turn a loader on. The lock leaves two names

@@ -36,8 +36,7 @@ from dlt.extract.extractors import (
     MaterializedEmptyList,
     with_file_import,
 )
-from dlt.extract.hints import HintsMeta
-from dlt.extract.items import TableNameMeta
+from dlt.extract.items import HintsMeta, TableNameMeta
 from dlt.extract.items_transform import ItemTransform
 
 from metrics_book_runner.pipeline_privacy import cursor_column, cursor_paths

@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **DuckDB 2 loads, builds and serves.** The stack moves from DuckDB 1.5.6 to 2.0.1, with anfra 0.31.0, dlt 1.34.0 and dbt-duckdb 1.12.0. One optimizer step of 2.0.1 answers some left joins wrongly, so it is off everywhere the stack opens DuckDB.
+- **Upgrade notes.** Project format 8. `mb upgrade` changes no file of yours but `stack.yml`, and lists the places in your SQL and pipelines to look at. Copy the volumes `build`, `marts` and `anfra_config` before you deploy: after the first load or build there is no way back without them, and the nightly backups leave them out. Dividing by zero with `//`, `%`, `divide` or `mod` stops a query now, `~` matches a part of a text, and some of DuckDB's Python calls are gone. [Moving to DuckDB 2](/docs/guides/upgrading/#moving-to-duckdb-2) has the list.
+- **A model's run shows the rows it built**, on DuckDB too.
 
 ## 0.9.1 (2026-12-30)
 

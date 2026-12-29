@@ -176,7 +176,9 @@ def orders(
   lands in the container's small in-memory `/tmp`:
 
   ```python
-  connection = duckdb.connect(config={"temp_directory": os.environ["TMPDIR"]})
+  from metrics_book import duckdb_open
+
+  connection = duckdb_open.connect(config={"temp_directory": os.environ["TMPDIR"]})
   ```
 
 - The load's own DuckDB opens its own load files and nothing else, so

@@ -80,7 +80,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
     stack.write_text(
-        stack.read_text().replace("format: 7", "format: 1") + "palette: acme\n"
+        stack.read_text().replace("format: 8", "format: 1") + "palette: acme\n"
     )
     (root / "palettes").mkdir()
     (root / "palettes/acme.yml").write_text(
@@ -139,12 +139,12 @@ def test_a_dry_run_shows_the_migration_and_changes_nothing(project: Path) -> Non
 
     assert code == 0, output
     document = json.loads(output)
-    assert document["migrations"] == [1, 2, 3, 4, 5, 6]
-    [migrated] = document["migrated"]
+    assert document["migrations"] == [1, 2, 3, 4, 5, 6, 7]
+    [migrated, _] = document["migrated"]
     assert migrated["from_format"] == 1
     assert [m["field"] for m in migrated["colours_moved"]] == ["light.input"]
     assert "+      .title { font-size: var(--mb-type-ui);" in document["diff"]
-    assert "+format: 7" in document["diff"]
+    assert "+format: 8" in document["diff"]
     assert snapshot(project) == before
 
 
@@ -163,7 +163,7 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     # input moves to the colour mb check suggests, and passes.
     [moved] = migrated["colours_moved"]
     assert moved == {
@@ -213,7 +213,7 @@ def test_the_upgrade_fixes_what_it_can_and_lists_the_rest(
         assert kit.block() in text
         assert "/* kit 0.1.0" not in text
         assert "/* look end */" in text
-    assert "format: 7" in (project / "stack.yml").read_text()
+    assert "format: 8" in (project / "stack.yml").read_text()
     load_project(project)
 
     # What still refuses is exactly what the migration listed.
@@ -235,7 +235,7 @@ def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
 ) -> None:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 7", "format: 1"))
+    stack.write_text(stack.read_text().replace("format: 8", "format: 1"))
     step_chart(root)
     commit(root)
     monkeypatch.chdir(root)
@@ -244,7 +244,7 @@ def test_a_0_1_x_ecommerce_project_upgrades_to_a_passing_check(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     assert [r["line"] for r in migrated["literals_rewritten"]] == [38]
     assert (
         'cssText = "margin:var(--mb-space-2) var(--mb-space-3) 0;'
@@ -331,7 +331,7 @@ def test_a_file_that_is_not_utf8_is_listed_and_left_as_it_is(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     assert migrated["files_unreadable"] == [
         {
             "file": LATIN,
@@ -355,7 +355,7 @@ def test_a_core_palette_project_is_left_alone(
 ) -> None:
     root = testkit.project(tmp_path / "project", "acme")
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 7", "format: 1"))
+    stack.write_text(stack.read_text().replace("format: 8", "format: 1"))
     commit(root)
     monkeypatch.chdir(root)
     monkeypatch.setattr(upgrade, "real_check", lambda _: (0, "{}"))
@@ -363,7 +363,7 @@ def test_a_core_palette_project_is_left_alone(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     assert migrated == {
         "from_format": 1,
         "colours_moved": [],
@@ -454,7 +454,7 @@ def test_an_input_with_no_passing_colour_is_listed(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     assert migrated["colours_moved"] == []
     [left] = migrated["colours_left"]
     assert (left["code"], left["field"]) == ("palette.contrast.input", "light.input")
@@ -478,7 +478,7 @@ def test_a_rewrite_keeps_line_endings_and_counts_each_declaration(
     code, output = invoke("--json")
 
     assert code == 0, output
-    [migrated] = json.loads(output)["migrated"]
+    [migrated, _] = json.loads(output)["migrated"]
     lines = [r["line"] for r in migrated["literals_rewritten"] if r["file"] == crlf]
     assert lines == [1, 2, 2]
     after = before.replace("8px", "var(--mb-space-2)")

@@ -109,8 +109,36 @@ READS_BEYOND_ARGUMENTS = frozenset(
         "check_peg_parser",
         "enable_peg_parser",
         "disable_peg_parser",
+        "add_grammar_extension",
+        "remove_grammar_extension",
+        "create_external_resource",
+        "destroy_external_resource",
+        "register_external_resource",
+        "deregister_external_resource",
+        "register_external_resource_type",
+        "index_key",
+        "sql_tokenize",
+        "scan_data_from_quack_client",
+        "whoami",
+        "gpu_execution",
+        "start_ui",
+        "start_ui_server",
+        "stop_ui_server",
+        "ui_is_started",
+        "sqlsmith",
+        "fuzzyduck",
+        "fuzz_all_functions",
+        "reduce_sql_statement",
+        "set_iceberg_schema_properties",
+        "set_iceberg_table_properties",
+        "remove_iceberg_schema_properties",
+        "remove_iceberg_table_properties",
+        "rtree_index_dump",
+        "shapefile_meta",
+        "vss_join",
+        "vss_match",
     }
 )
 READS_BEYOND_ARGUMENTS_FORMS = re.compile(
-    r"^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$"
+    r"^(?:read_|parquet_|iceberg_|delta_|sqlite_|postgres_|mysql_|odbc_|st_read|http_|ducklake_|avro_|glue_|aws_|__aws__|s3_|s3tables_|cloudformation_|quack_|sirius_|duckdb_|pragma_|tpch|tpcds|pg_|to_reg|txid_|lo_|dblink|crosstab|brin_|binary_upgrade_|pgstat|bt_|xml)|_to_xml|_scan$|^has_\w*_privilege$"
 )

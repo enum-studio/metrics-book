@@ -49,8 +49,6 @@ STATE = CHECKOUT / ".metrics_book" / "state" / "dev" / "semantic"
 BUILD = STATE / "build"
 MARTS = BUILD / "marts"
 ANFRA_CONFIG = STATE / "anfra_config"
-# The warehouse names the file with this, which anfra needs on a read-only mount.
-READ_ONLY = "?access_mode=read_only"
 # anfra's port inside its container; --port picks the one on this machine.
 SERVE_PORT = 7878
 
@@ -115,7 +113,7 @@ def has_build(state: Path | None = None) -> bool:
 def served_file(state: Path | None = None) -> Path:
     """The file the manifest names, as a path to open."""
     source = yaml.safe_load(data_sources(state).read_text())["data_sources"]["serve"]
-    return Path(source["connection"]["path"].removesuffix(READ_ONLY))
+    return Path(source["connection"]["path"].partition("?")[0])
 
 
 def mounts(state: Path | None = None) -> list[Path]:

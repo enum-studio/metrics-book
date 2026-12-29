@@ -1185,7 +1185,7 @@ def test_slowdown_preserves_rows_and_does_at_least_three_times_the_work(
             database.execute("SET profiling_output = ?", [str(profile)])
             outputs.append(Counter(database.execute(sql).fetchall()))
             cardinalities.append(
-                json.loads(profile.read_text())["cumulative_cardinality"]
+                json.loads(profile.read_text())["query"]["total_intermediate_rows"]
             )
             database.execute("SET enable_profiling = 'no_output'")
     assert outputs[0] == outputs[1]

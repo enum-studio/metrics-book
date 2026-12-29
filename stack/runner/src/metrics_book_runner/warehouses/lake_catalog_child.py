@@ -27,6 +27,13 @@ from typing import Any, NoReturn
 
 import duckdb
 
+# How every connection opens (metrics_book/duckdb_open.py, OPTIONS; this file
+# imports nothing of the project, and a test holds the two equal).
+OPTIONS: dict[str, str | bool] = {
+    "disabled_optimizers": "statistics_propagation",
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+}
 CHUNK_BYTES = 1024 * 1024
 PAGE_ROWS = 2000
 # One line stays well under the supervisor's reply cap.
@@ -55,19 +62,29 @@ QUERIES = {
     "and (end_snapshot is null or end_snapshot > $s)",
 }
 KEYS = (*QUERIES, "inlined", "inlined_deletes")
-# DuckLake keeps its catalog in plain tables: no view, no macro, no computed column.
-# DuckDB's functions go by their full name here.
+# DuckLake keeps its catalog in plain tables: no view, macro, trigger or computed
+# column. DuckDB's functions go by their full name here.
 NOT_PLAIN_TABLES = (
     "select exists(select 1 from system.main.duckdb_views() where not internal) "
     "or exists(select 1 from system.main.duckdb_functions() where not internal) "
+    "or exists(select 1 from system.main.duckdb_triggers()) "
     "or exists(select 1 from system.main.duckdb_tables() "
     "where system.main.contains(sql, 'GENERATED ALWAYS AS('))"
 )
-INLINED_DATA_COUNT = (
-    "select system.main.count_star() from system.main.query_table($name) "
-    "where begin_snapshot <= $s "
-    "and (end_snapshot is null or end_snapshot > $s)"
+# In any case, as DuckDB reads a column's name.
+INLINED_COLUMNS = (
+    "select system.main.lower(column_name) from system.main.duckdb_columns() "
+    "where schema_name = 'main' and table_name = $name and "
+    "system.main.lower(column_name) in ('begin_snapshot', '_ducklake_begin_snapshot')"
 )
+# By the name of the snapshot column: DuckLake 1.1 put its own prefix before it.
+INLINED_DATA_COUNT = {
+    f"{prefix}begin_snapshot": "select system.main.count_star() "
+    "from system.main.query_table($name) "
+    f"where {prefix}begin_snapshot <= $s "
+    f"and ({prefix}end_snapshot is null or {prefix}end_snapshot > $s)"
+    for prefix in ("", "_ducklake_")
+}
 # A delete is live when it applies to a data file that is live at the snapshot.
 # Rows left for a file an earlier rewrite ended are stale and count for nothing.
 INLINED_DELETE_COUNT = (
@@ -134,8 +151,11 @@ def inlined(connection: duckdb.DuckDBPyConnection, snapshot: int) -> None:
         found = INLINED_DATA.fullmatch(name)
         if found is None or int(found[1]) != table_id or name not in names:
             refuse("inlined_table")
+        columns = connection.execute(INLINED_COLUMNS, {"name": name}).fetchall()
+        if len(columns) != 1:
+            refuse("inlined_table")
         count = connection.execute(
-            INLINED_DATA_COUNT, {"name": f"main.{name}", "s": snapshot}
+            INLINED_DATA_COUNT[columns[0][0]], {"name": f"main.{name}", "s": snapshot}
         ).fetchone()
         assert count is not None
         data_rows.append([table_id, name, count[0]])
@@ -170,6 +190,7 @@ def main(argv: list[str]) -> None:
                     "autoload_known_extensions": False,
                     "autoinstall_known_extensions": False,
                     "allow_community_extensions": False,
+                    **OPTIONS,
                 },
             )
         except duckdb.Error:

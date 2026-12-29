@@ -6,7 +6,7 @@ description: Upgrade the core pin and managed files while preserving project def
 Your project's `stack.yml` pins its core version. The core and project have separate git histories, so an upgrade changes the pin and generated files rather than merging the core into your repository.
 
 ```yaml
-format: 7
+format: 8
 core: <version>
 ```
 
@@ -32,6 +32,55 @@ The migration from format 1 to 2 makes the design kit's file checks and two pale
 The migration from format 2 to 3 gives each model one name: `mb check` refuses a model whose `alias:` is not its name (`models.one_name`). An alias let the warehouse, AML and every query use one name while the catalog, lineage and `mb check` used another. The migration renames each of your own aliased models to its alias: `<name>.sql` moves to `<alias>.sql`, the `alias:` line goes, and every whole-word mention of the old name in `transform/`, `conventions.yml` and the template lock's `fill:` edits becomes the new one, so every `ref()`, unit test and staging adapter follows. Every relation in the warehouse keeps its name. `details.migrated` lists `models_renamed`, `aliases_left` for an alias it did not apply (one set in a model's SQL or `dbt_project.yml`, one that is not a plain name, is over 51 characters or is another model's name), each with a suggestion, and `templates_to_install`. For each template listed there, run `mb templates install <id>`: it replaces every copy you have not edited with the template's renamed model.
 
 The migration from format 3 to 4 moves your marts into DuckLake. It rewrites a mart's materialization, which format 3 wrote as `external` on `duckdb` and `table` elsewhere, to `materialized: table`, deletes the zstd `options` line, renames `partition_by` to `partitioned_by`, and replaces `transform/macros/generate_schema_name.sql` when it is still the format 3 text. A template copy you had not edited stays unedited in `templates.lock.yml`. `details.migrated` lists `materializations_left` for a mart whose materialization it does not know and `schema_macro` when you edited the macro, each with a suggestion. The first run after the upgrade rebuilds every mart, and no rollback reaches a run published before it.
+
+## Moving to DuckDB 2
+
+Format 8 loads, builds and serves with DuckDB 2.0.1. Your marts are not rebuilt for it: the first load and build after the upgrade go on with the files you have.
+
+**Copy the warehouse before you deploy.** After the first load or build, the version before can't open its files any more. The nightly backups hold the app database only. With `jobs` and `anfra` stopped, a person copies the volumes `build`, `marts` and `anfra_config`, and keeps owners and modes. The copy holds your raw data, so store it as safely as the server, and delete it when you're sure.
+
+**Check what `mb upgrade` lists.** The step from format 7 to 8 changes no file but `stack.yml`. `details.migrated` holds `places_to_check`: the file, the line and the reason for each place it found that DuckDB 2 may read in another way. It looks in the SQL files under `transform/`, in the SQL of model fields and in the Python files under `pipelines/`. It goes by words, so it can name a place that is fine. It reads no SQL in YAML, such as a test's expression, and none inside a Python text, so look there yourself. `files_unreadable` holds the files it could not read, such as one that is not UTF-8.
+
+**Check your models.** These answer differently now:
+
+| In your SQL | Before | Now |
+|---|---|---|
+| `a // b`, `a % b`, `divide(a, b)` and `mod(a, b)` where `b` is 0 | Null | The query stops. Write `nullif(b, 0)`. An interval divided by 0 stops too. For doubles, `%` and `mod` still give `nan` |
+| `ln(x)`, `log(x)`, `log2(x)`, `log10(x)`, `sqrt(x)`, `acos(x)`, `asin(x)`, `atanh(x)`, `gamma(x)`, `lgamma(x)` and `cot(x)` where `x` is out of range | The query stopped, or null inside `try()` | `-inf`, `inf` or `nan`, also inside `try()`. Write `ln(nullif(x, 0))`, or a `case` for the range |
+| `text ~ 'pattern'` | True when the pattern matches the whole text | True when it matches a part. Write `^(?:` and `)$` around it for the whole |
+| `x -> x + 1` in a list function | Allowed | Refused. Write `lambda x: x + 1` |
+
+A model field with SQL of its own can't call a macro of yours whose name starts with `aws_`, `avro_`, `glue_`, `s3_`, `s3tables_`, `cloudformation_`, `quack_` or `sirius_`. DuckDB 2 has functions under those names that reach outside the warehouse. Give the macro another name.
+
+A macro of yours that replaces one of the DuckDB adapter's needs the argument the adapter now calls it with. Without it the build stops with "takes no keyword argument". Add `table_options=none` to a `create_table_as` or `py_write_table` of your own, and `wrote_sentinel=false` to a `store_relation`. `duckdb__create_table_as` and `default__create_table_as` need it too.
+
+**Check your pipelines.** These stop a load or lose its rows now:
+
+- `fetch_arrow_table()` on a DuckDB connection. Use `to_arrow_table()`.
+- `arrow()` and `fetch_record_batch()` on a DuckDB connection. Use `to_arrow_reader()`, which reads in batches as they did.
+- `pl()` on a DuckDB connection. Use `connection.sql(...).pl()`.
+- `fetchone()`, `fetchmany()`, `fetch_df_chunk()` and `execute()` on the result of `connection.sql(...)` or `connection.query(...)`. Use `connection.execute(...).fetchall()`. `mb upgrade` finds the call only where it follows directly, not on a result you gave a name.
+- `connection.sql(...)` after a `connection.execute(...)` whose rows you haven't all fetched. One `fetchone()` leaves the result open, even when there is only one row. Use `fetchall()`, or ask the second query on `connection.cursor()`.
+- Any query while a `to_arrow_reader()` on the same connection still has rows. Read it to its end first.
+- A transaction you begin on a DuckDB connection that goes on after an error you caught. An error in `execute()`, such as a missing table, ends the transaction now. The next statement is refused, and **a commit saves nothing and raises nothing**. Roll back and start again, or ask such a question before the transaction begins. dlt's `begin_transaction()` works as before.
+- Since 0.9.0: `dlt.current.pipeline().sql_client()` that reads a file, reaches a host or attaches a database. The load's own connection opens its load files and nothing else. Open a connection of your own for that.
+- Since 0.9.0: a `sql_client()` that is still open when your source ends. Close it, or the load is refused with "Cannot change allowed_directories".
+
+**Your own `duckdb` shell or notebook.** DuckDB 2.0.1 answers some left joins wrongly with one of its optimizer steps on. Everything the stack opens has that step off. In your own session, run this first:
+
+```sql
+set disabled_optimizers = 'statistics_propagation';
+```
+
+A model's run step now shows how many rows it built. Don't compare its memory, bytes and row counts inside the profile with runs from before: DuckDB 2 counts them in another way.
+
+### Going back from DuckDB 2
+
+If no load and no build has run since the upgrade, deploy the version before. If anfra then refuses to start, [the operator's notes](https://github.com/enum-studio/metrics-book/blob/main/docs/operations/serving-state.md) say which setting to take out.
+
+After a load or a build, a person stops `jobs` and `anfra`, puts the copied volumes back, and deploys the version before. Loads since the copy run again from your sources.
+
+Without a copy, the version before can only start with an empty warehouse and load everything again. Rows that no source still holds are lost.
 
 ## Upgrading to format 7
 

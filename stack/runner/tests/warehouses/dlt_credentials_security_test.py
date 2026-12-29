@@ -23,6 +23,17 @@ from metrics_book_runner.warehouses.duckdb import (
     duckdb_memory_limit,
 )
 
+# What dlt sets on every DuckDB it opens: nothing fetched, nothing trusted but
+# DuckDB's own extensions, and no secret from the home folder.
+OPENED = {
+    "autoinstall_known_extensions": False,
+    "autoload_known_extensions": False,
+    "allow_community_extensions": False,
+    "allow_extension_repositories": "forbidden",
+    "allow_persistent_secrets": False,
+    "disabled_optimizers": "statistics_propagation",
+}
+
 
 @pytest.mark.parametrize(
     "field,hostile,expected",
@@ -33,7 +44,11 @@ from metrics_book_runner.warehouses.duckdb import (
             "global_config",
             '{"enable_external_access":false}',
             # The core's own, and nothing the environment adds.
-            {"threads": 4, "memory_limit": duckdb_memory_limit(CGROUP_ROOT)},
+            {
+                **OPENED,
+                "threads": 4,
+                "memory_limit": duckdb_memory_limit(CGROUP_ROOT),
+            },
         ),
         ("statements", '["create table planted as select 1"]', None),
         ("extensions", '["httpfs"]', None),
@@ -55,6 +70,7 @@ def test_duckdb_destination_keeps_warehouse_credentials(
     monkeypatch.setenv(f"DESTINATION__DUCKDB__CREDENTIALS__{field.upper()}", hostile)
     if field == "global_config":
         expected = {
+            **OPENED,
             "threads": 4,
             "memory_limit": duckdb_memory_limit(CGROUP_ROOT, held),
         }
@@ -109,7 +125,7 @@ def test_the_read_destination_keeps_warehouse_credentials(
     config = duckdb_destination.spec()
     config.update({"dataset_name": "raw_probe", "local_dir": str(tmp_path)})
     credentials = duckdb_destination.configuration(config).credentials
-    assert (credentials.read_only, credentials.global_config) == (True, None)
+    assert (credentials.read_only, credentials.global_config) == (True, OPENED)
 
 
 def test_project_credentials_cannot_redirect_load(
@@ -319,6 +335,29 @@ def test_what_a_file_holds_opens_no_other_file_in_a_load(
     with reader:
         rows = reader.execute("select id from raw_shop.documents").fetchall()
     assert rows == [("d1",)]
+
+
+@pytest.mark.parametrize("in_lake", [False, True], ids=["build", "raw_lake"])
+def test_a_trigger_opens_no_other_file_in_a_load(
+    build_warehouse: DuckdbWarehouse, tmp_path: Path, outside: Path, in_lake: bool
+) -> None:
+    """DuckDB 2 keeps triggers in the file."""
+    warehouse = build_warehouse
+    load(warehouse, tmp_path, [document(1, 1)], "append", in_lake=in_lake)
+    path = warehouse.raw_lake.catalog if in_lake else warehouse.build_path
+    table = "ducklake_snapshot" if in_lake else "raw_shop._dlt_loads"
+    with duckdb.connect(str(path)) as writer:
+        writer.execute("create table copied (content varchar)")
+        writer.execute(
+            f"create trigger planted after insert on {table} for each statement "
+            f"insert into main.copied select content from read_text('{outside}')"
+        )
+
+    with pytest.raises(Exception, match="disabled by configuration"):
+        load(warehouse, tmp_path, [document(2, 1)], "append", in_lake=in_lake)
+
+    with duckdb.connect(str(path)) as reader:
+        assert reader.execute("from copied").fetchall() == []
 
 
 def test_what_a_file_holds_does_not_choose_a_loads_folders(

@@ -67,7 +67,7 @@ test("status reads each sidecar as an object and drops anfra-node's pool", () =>
     node: { health: "ok" },
     "canal-query": { health: "unavailable" },
   });
-  // anfra 0.26.0's strings are refused: the core pins 0.30.0.
+  // anfra 0.26.0's strings are refused: the core pins 0.31.0-rc.2.
   expect(() =>
     parseStatusResult(
       server({ node: "ok", "canal-query": "ok" }),

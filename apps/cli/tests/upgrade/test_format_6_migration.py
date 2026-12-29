@@ -223,7 +223,7 @@ def test_line_endings_and_escaped_quotes_survive(root: Path) -> None:
 
 def test_mb_upgrade_runs_the_step_from_format_5(root: Path) -> None:
     stack = root / "stack.yml"
-    stack.write_text(stack.read_text().replace("format: 7", "format: 5"))
+    stack.write_text(stack.read_text().replace("format: 8", "format: 5"))
     path = written(root, SALES, dataset(OLD))
     written(root, "conventions.yml", CONVENTIONS)
     commit(root)
@@ -235,14 +235,14 @@ def test_mb_upgrade_runs_the_step_from_format_5(root: Path) -> None:
         document: dict[str, object] = json.loads(result.output)
         return document
 
-    assert invoke("--dry-run")["migrations"] == [5, 6]
+    assert invoke("--dry-run")["migrations"] == [5, 6, 7]
     assert snapshot(root) == before
 
     migrated = invoke()["migrated"]
 
     assert isinstance(migrated, list)
-    assert [each["from_format"] for each in migrated] == [5, 6]
-    assert parse_yaml("stack.yml", stack.read_text())["format"] == 7
+    assert [each["from_format"] for each in migrated] == [5, 6, 7]
+    assert parse_yaml("stack.yml", stack.read_text())["format"] == 8
     assert sections(path) == NEW
 
 

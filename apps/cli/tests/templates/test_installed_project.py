@@ -296,7 +296,7 @@ def test_shipped_empty_contracts_and_adapter_ids_build(tmp_path: Path) -> None:
                 assert db.execute(
                     "select count(*) from query_table(?)",
                     [node["schema"] + "." + node["alias"]],
-                ).fetchone() == (0,)
+                ).fetchall() == [(0,)]
             assert db.sql(
                 "select * from main.stg_probe__keys order by a nulls last"
             ).fetchall() == [("a:1", "b:1"), (None, None)]

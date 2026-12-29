@@ -20,6 +20,7 @@ import logging
 import os
 import re
 
+from metrics_book import duckdb_open
 from metrics_book.output import codes
 from metrics_book.sizing import (
     ANFRA_SCRATCH_MAX,
@@ -37,6 +38,21 @@ PROCESSES = "ANFRA_PROCESSES"
 # process's own folder on the anfra_scratch volume.
 SCRATCH = "/tmp/anfra_scratch"
 READ_ONLY = "?access_mode=read_only"
+# How anfra opens every run's file: read-only, with this project's options.
+OPENED = READ_ONLY + "".join(
+    f"&{name}={value}" for name, value in duckdb_open.RIGHT_ANSWERS.items()
+)
+# Every opening a core has written into a manifest, longest first. An upgraded or
+# running stack still has the last one, so a form stays here when OPENED changes.
+OPENINGS = sorted(
+    {
+        OPENED,
+        READ_ONLY,
+        f"{READ_ONLY}&disabled_optimizers=statistics_propagation",
+    },
+    key=len,
+    reverse=True,
+)
 # After a run's id in its views' scratch folder. anfra can have a run's views and
 # its tables open at once, and DuckDB names spill files alike in every database of
 # a process: two that spill into one folder crash it.
@@ -66,16 +82,17 @@ def options(folder: str, current: str | None) -> str:
         return limited(folder, *sized(memory))
     if current is None:
         logger.warning("serving_limits_missing run=%s", folder.removesuffix(VIEWS))
-        return READ_ONLY
-    found = LIMITS.fullmatch(current.partition("?")[2].removeprefix(READ_ONLY[1:]))
+        return OPENED
+    _, mark, rest = current.partition("?")
+    found = LIMITS.fullmatch(after_opening(mark + rest))
     if found is None:
-        return READ_ONLY
+        return OPENED
     return limited(folder, int(found["memory"]), int(found["scratch"]))
 
 
 def limited(folder: str, memory: int, scratch: int) -> str:
     return (
-        f"{READ_ONLY}&memory_limit={memory}MiB&temp_directory={SCRATCH}/{folder}"
+        f"{OPENED}&memory_limit={memory}MiB&temp_directory={SCRATCH}/{folder}"
         f"&max_temp_directory_size={scratch}MiB"
     )
 
@@ -107,13 +124,19 @@ def sized(memory: str) -> tuple[int, int]:
     )
 
 
+def after_opening(options: str) -> str:
+    """What follows the opening, in any of the forms a core has written."""
+    for opening in OPENINGS:
+        if options.startswith(opening):
+            return options.removeprefix(opening)
+    raise ValueError("not opened read-only")
+
+
 def split(path: str) -> tuple[str, str | None]:
     """A manifest path's file, and its scratch folder's name, or None when it has no
     limits. Raises ValueError when anything else follows the file."""
     file, mark, rest = path.partition("?")
-    limits = (mark + rest).removeprefix(READ_ONLY)
-    if not (mark + rest).startswith(READ_ONLY):
-        raise ValueError("not opened read-only")
+    limits = after_opening(mark + rest)
     if not limits:
         return file, None
     if (match := LIMITS.fullmatch(limits)) is None:

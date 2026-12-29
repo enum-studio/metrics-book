@@ -28,7 +28,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from runner_support import REPOSITORY, local_operator_endpoint
 from testkit.postgres import Database
-from warehouses.lake_support import built_lake
+from warehouses.lake_support import attach, built_lake
 
 from metrics_book.dev.test_resources import CHECKOUT as CHECKOUT_LABEL
 from metrics_book.dev.test_resources import resource_labels
@@ -918,8 +918,19 @@ def harness(
                 f"{ddl.string_literal(run)}::text published_id "
                 "from range(1,5) t(i)"
             )
-        built_lake(warehouse, {"fct_orders": orders_query})
+        built_lake(warehouse, {"fct_orders": orders_query}, maintained=not joined)
+        if joined:
+            # The real child then casts a default too, within its own limits.
+            with attach(warehouse) as connection:
+                connection.execute(
+                    "alter table lake.marts.fct_orders add column flag integer "
+                    "default 5"
+                )
+            built_lake(warehouse, {}, prepared=False)
         warehouse.publish(run, export_models=(model,), manifest=manifest)
+        if joined:
+            record = json.loads((marts / run / ".publication.json").read_text())
+            assert record["schema"]["fct_orders"][-1]["default"] == "5"
         warehouse.bind_run(build, build_run)
         jobs.execute(
             "insert into run(id,job,trigger,git_sha,status) "

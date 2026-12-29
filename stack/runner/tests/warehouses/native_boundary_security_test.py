@@ -79,9 +79,9 @@ def test_prune_never_opens_build_in_the_worker(
             warehouse.prune_catalog(connection).relations[("main", "example")]
             == "table"
         )
-    assert "SEQ_SCAN" in warehouse.explain_model("select * from example").plan
+    assert "Seq Scan" in warehouse.explain_model("select * from example").plan
     assert warehouse.source_tables(["shop"]) == [[]]
-    assert "SEQ_SCAN" in warehouse.explain("select * from marts.fct_orders").plan
+    assert "Seq Scan" in warehouse.explain("select * from marts.fct_orders").plan
     forget_tables(warehouse)
     assert "READ_PARQUET" in warehouse.explain("select * from marts.fct_orders").plan
 

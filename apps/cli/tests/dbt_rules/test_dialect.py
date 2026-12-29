@@ -238,9 +238,10 @@ def test_missing_adapter(tmp_path: Path) -> None:
 def test_harness_timeout_refuses_and_ends_descendants(
     tmp_path: Path, parent_exits: bool
 ) -> None:
-    import os
     import sys
     import time
+
+    import psutil
 
     from metrics_book.dbt_rules.harness import Harness, HarnessTimeoutError
 
@@ -261,9 +262,12 @@ def test_harness_timeout_refuses_and_ends_descendants(
     child_pid = int(marker.read_text())
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
+        # Dead but not reaped is ended. A runner test that started a step on this
+        # pytest worker made the worker adopt orphans, and it reaps none.
         try:
-            os.kill(child_pid, 0)
-        except ProcessLookupError:
+            if psutil.Process(child_pid).status() == psutil.STATUS_ZOMBIE:
+                break
+        except psutil.NoSuchProcess:
             break
         time.sleep(0.02)
     else:

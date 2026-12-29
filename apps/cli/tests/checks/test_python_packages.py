@@ -29,7 +29,7 @@ def test_required_check_covers_every_project_change(tmp_path: Path) -> None:
 
 def test_constraints_are_runner_runtime_closure() -> None:
     constraints = CONSTRAINTS.read_text()
-    assert "dlt==1.31.0\n" in constraints
+    assert "dlt==1.34.0\n" in constraints
     assert "psycopg-binary==3.3.10\n" in constraints
     assert "pytest==" not in constraints
 

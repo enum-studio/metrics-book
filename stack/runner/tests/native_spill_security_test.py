@@ -33,8 +33,8 @@ def failed(kind, error, traceback):
     Path('/data/build/spill-attempt.json').write_text(json.dumps({
         'message': text[:512],
         'permission_denied': 'Permission denied' in text,
-        'spill_file': 'duckdb_temp_storage_' in text,
-        'default_spill_file': 'duckdb_temp_storage_DEFAULT-0.tmp' in text}))
+        'spill_file': '/build.duckdb.tmp/duckdb_temp_' in text,
+        'default_spill_file': '_storage_DEFAULT-0.tmp' in text}))
 prune = DuckdbWarehouse._prune_session
 @contextmanager
 def observed(self, **options):
@@ -62,7 +62,11 @@ if kind == 'directory':
 elif kind == 'file':
     temporary.mkdir(mode=0o777)
     temporary.chmod(0o777)
-    (temporary / 'duckdb_temp_storage_DEFAULT-0.tmp').symlink_to(manifest)
+    # DuckDB puts the process and a count of its databases in the name.
+    for process in range(1, 1000):
+        for database in range(4):
+            name = f'duckdb_temp_{process}_{database}_storage_DEFAULT-0.tmp'
+            (temporary / name).symlink_to(manifest)
 profile = Path('/data/build/sort-profile.txt')
 refused = False
 try:
@@ -74,6 +78,8 @@ try:
         connection.execute(
             "copy (select i, repeat(md5(i::varchar), 4) as value "
             "from range(3000000) t(i) order by value) to '/dev/null'")
+        # The session's own last statement would write its profile over this one.
+        connection.execute('pragma disable_profiling')
 except native.WarehouseRefusalError as error:
     refused = True
     refusal = json.loads(str(error))
@@ -83,7 +89,8 @@ if refused:
 if marker.exists():
     report.update(json.loads(marker.read_text()))
 if profile.exists():
-    report['spill_bytes'] = json.loads(profile.read_text())['system_peak_temp_dir_size']
+    measured = json.loads(profile.read_text())['system']
+    report['spill_bytes'] = measured['peak_temp_dir_size']
 print(json.dumps(report))
 '''
 

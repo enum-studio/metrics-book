@@ -36,7 +36,7 @@ def _runtime() -> str:
 
 
 def test_pin_file_names_the_duckdb_version_and_every_digest() -> None:
-    assert PINS["duckdb_version"] == "1.5.6"
+    assert PINS["duckdb_version"] == "2.0.1"
     for platform in ARCHITECTURES.values():
         assert SHA256.fullmatch(PINS["platforms"][platform]["gz_sha256"])
     # A Mac's own install is compared by the local check; it has no archive pin.
@@ -73,11 +73,11 @@ def test_file_is_root_owned_read_only_in_a_root_owned_folder() -> None:
     assert (
         "COPY --from=ducklake_extension --chown=0:0 --chmod=0444 "
         "/out/ducklake.duckdb_extension \\\n"
-        "  /opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}/ducklake.duckdb_extension"
+        "  /opt/duckdb/extensions/v2.0.1/linux_${TARGETARCH}/ducklake.duckdb_extension"
     ) in runtime
     folders = (
-        "/opt/duckdb /opt/duckdb/extensions /opt/duckdb/extensions/v1.5.6"
-        ' \\\n    "/opt/duckdb/extensions/v1.5.6/linux_${TARGETARCH}"'
+        "/opt/duckdb /opt/duckdb/extensions /opt/duckdb/extensions/v2.0.1"
+        ' \\\n    "/opt/duckdb/extensions/v2.0.1/linux_${TARGETARCH}"'
     )
     assert f"chmod 0755 {folders}" in runtime
     # The folders are made while the build still runs as root.
