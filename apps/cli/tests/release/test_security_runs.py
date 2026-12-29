@@ -29,6 +29,11 @@ class Git:
     def __init__(self, changed: dict[str, str], previous: str = "v1.2.2"):
         self.changed, self.previous = changed, previous
         self.listed = FILES
+        # The files of each commit this repository has, as git names them.
+        self.trees = {COMMIT: "1" * 40}
+        # What git exits with when asked if a commit was made after this one.
+        self.after = 1
+        self.shallow = "false"
 
     def __call__(self, argv, cwd, *, env=None, stream=False):
         if argv[0] == "uv":
@@ -38,6 +43,18 @@ class Git:
                 if path.endswith(".py")
             )
         command = argv[1]
+        if argv[-1] == "--is-shallow-repository":
+            return self.shallow + "\n"
+        if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
+            commit = argv[-1].removesuffix("^{tree}")
+            if commit not in self.trees:
+                raise subprocess.CalledProcessError(1, argv)
+            return self.trees[commit] + "\n"
+        if argv[1:4] == ["--no-replace-objects", "merge-base", "--is-ancestor"]:
+            assert argv[4] == COMMIT
+            if self.after:
+                raise subprocess.CalledProcessError(self.after, argv)
+            return ""
         if command == "rev-parse":
             return COMMIT + "\n"
         if command == "ls-files":
@@ -160,11 +177,111 @@ def test_two_runs_that_together_pass_every_test_count(tmp_path):
 def test_a_run_of_another_commit_does_not_count(tmp_path):
     lines = [passed(path) for path in NEEDED]
     folder = proof(tmp_path / "one", lines, sha="b" * 40)
-    value = refused(Git(RUNNER_CHANGE), [folder])
+    git = Git(RUNNER_CHANGE)
+    value = refused(git, [folder])
     assert value["not_run"] == NEEDED
-    assert value["ignored_results"] == [
-        dict(results=str(folder), reason="another commit")
-    ]
+    unknown = dict(results=str(folder), reason="a commit unknown here: fetch it")
+    assert value["ignored_results"] == [unknown]
+
+    git.trees["b" * 40] = "2" * 40
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert value["ignored_results"] == [{**unknown, "reason": "another commit"}]
+
+
+def test_a_run_of_another_commit_with_the_same_files_counts(tmp_path):
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha="b" * 40)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40] = git.trees[COMMIT]
+    result = release.security_runs(Path("."), "1.2.3", [folder], run=git)
+    assert (result["ok"], result["commit"]) == (True, COMMIT)
+    assert result["ignored_results"] == []
+
+    # A failure there counts as much as a pass.
+    red = f"[gw0] [ 50%] FAILED {RUNNER}::test_two "
+    broken = proof(tmp_path / "two", [red], sha="b" * 40)
+    with pytest.raises(release.RefusedError) as error:
+        release.security_runs(Path("."), "1.2.3", [folder, broken], run=git)
+    assert error.value.result["value"]["failed"] == [RUNNER]
+
+
+@pytest.mark.parametrize(
+    ("answer", "shallow", "reason"),
+    [
+        (0, "false", "a commit made after this one"),
+        (128, "false", "a commit git cannot place"),
+        # The history that would show it is not there.
+        (1, "true", "a commit git cannot place"),
+    ],
+)
+def test_a_run_of_a_later_commit_with_the_same_files_does_not_count(
+    tmp_path, answer, shallow, reason
+):
+    # `main` holds the change by then, and some tests do less without a change.
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha="b" * 40)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40] = git.trees[COMMIT]
+    git.after, git.shallow = answer, shallow
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert value["ignored_results"] == [dict(results=str(folder), reason=reason)]
+
+
+def test_one_changed_byte_or_file_mode_makes_it_another_version(tmp_path):
+    def git(*arguments: str) -> str:
+        return release.execute(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments],
+            tmp_path,
+        ).strip()
+
+    def commit() -> str:
+        git("add", "--all")
+        git("commit", "--quiet", "--allow-empty", "--no-verify", "--message", "x")
+        return git("rev-parse", "HEAD")
+
+    git("init", "--quiet")
+    script = tmp_path / "run.sh"
+    script.write_text("exit 0\n")
+    script.chmod(0o644)
+    first = commit()
+    same = commit()
+    assert first != same
+    assert release.other_files(tmp_path, first, same, release.execute) is None
+    later = release.other_files(tmp_path, same, first, release.execute)
+    assert later == "a commit made after this one"
+    # A squash merge: the tested commit is on a branch that main never holds.
+    squash = git("commit-tree", f"{first}^{{tree}}", "-m", "squash")
+    assert squash not in (first, same)
+    assert release.other_files(tmp_path, same, squash, release.execute) is None
+
+    script.write_text("exit 1\n")
+    byte = commit()
+    script.write_text("exit 0\n")
+    script.chmod(0o755)
+    mode = commit()
+    (tmp_path / "notes.md").write_text("")
+    script.chmod(0o644)
+    added = commit()
+    # Git can be told to read one commit as another; the check does not follow.
+    git("replace", byte, same)
+    assert git("rev-parse", f"{byte}^{{tree}}") == git("rev-parse", f"{same}^{{tree}}")
+    for other in (byte, mode, added, "b" * 40):
+        assert release.other_files(tmp_path, other, same, release.execute), other
+
+
+@pytest.mark.parametrize(
+    "sha", ["b" * 40, "a" * 40 + "~1", "HEAD", "main", "a" * 12, "", None, 7]
+)
+def test_a_run_whose_files_differ_or_are_unknown_does_not_count(tmp_path, sha):
+    folder = proof(tmp_path / "one", [passed(p) for p in NEEDED], sha=sha)
+    git = Git(RUNNER_CHANGE)
+    git.trees["b" * 40] = "2" * 40
+    # A name can move to other files after the run, so only a full id is asked for.
+    names = ("a" * 40 + "~1", "HEAD", "main", "a" * 12, "")
+    git.trees |= dict.fromkeys(names, git.trees[COMMIT])
+    value = refused(git, [folder])
+    assert value["not_run"] == NEEDED
+    assert [each["reason"] for each in value["ignored_results"]] == ["another commit"]
 
 
 @pytest.mark.parametrize(
@@ -256,6 +373,14 @@ def repository(tmp_path):
             if target == GATED:
                 return ids_in(GATED)
             return ids_in(*(p for p in (PLAIN, RUNNER, E2E) if p.startswith(target)))
+        if argv[-1] == "--is-shallow-repository":
+            return "false\n"
+        if argv[1:3] == ["--no-replace-objects", "rev-parse"]:
+            # This commit, one with the same files and one with others.
+            trees = {COMMIT: "1" * 40, "c" * 40: "1" * 40, "b" * 40: "2" * 40}
+            return trees[argv[-1].removesuffix("^{tree}")] + "\n"
+        if argv[1:3] == ["--no-replace-objects", "merge-base"]:
+            raise subprocess.CalledProcessError(1, argv)
         if argv[1] == "rev-parse":
             return COMMIT + "\n"
         assert argv[2:] == list(release.PYTEST_PATHSPECS)
@@ -285,7 +410,8 @@ def test_pytest_runs_keeps_a_failure_although_a_later_run_passed(repository, pat
     root, run = repository
     bad = proof(root / "bad", [f"FAILED {path}::test_two - AssertionError"])
     files = (PLAIN, RUNNER, E2E, GATED, SITE_PAGE)
-    good = proof(root / "good", [passed(p) for p in files])
+    # A commit with the same files counts here too.
+    good = proof(root / "good", [passed(p) for p in files], sha="c" * 40)
     result = release.pytest_runs(root, "1.2.3", [bad, good], run=run)
     assert result["failed"] == [path]
     assert result["passed"] == (5 if path == UNBUILT else 4)
