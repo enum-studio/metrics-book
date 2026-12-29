@@ -56,6 +56,7 @@ PAGES = {
         "glossary/roas/",
         "glossary/marketing-efficiency-ratio/",
     ],
+    "ask-in-search": ["ask/"],
 }
 SHOWN = [(film, path) for film, paths in PAGES.items() for path in paths]
 # The repository keeps every version of a film for good.
@@ -119,7 +120,10 @@ def test_a_film_plays_and_loads_only_when_asked(
         video = page.locator("#check video:visible")
         assert video.count() == 1
         stills = {Path(urlsplit(url).path).name for url in asked if "/films/" in url}
-        assert stills == {f"check-a-number-{cut}.webp"}
+        # The page's other film may load its still early, in the same shape only.
+        shown = {f"{film}-{cut}.webp" for film, on in PAGES.items() if "ask/" in on}
+        assert f"check-a-number-{cut}.webp" in stills
+        assert stills <= shown
         play = page.locator("#check button:visible")
         assert not video.evaluate("video => video.controls")
         with page.expect_request(

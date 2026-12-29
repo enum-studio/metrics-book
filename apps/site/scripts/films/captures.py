@@ -280,6 +280,36 @@ def what_ads_really_return(browser: Browser, cut: str, folder: Path) -> None:
     )
 
 
+def ask_in_search(browser: Browser, cut: str, folder: Path) -> None:
+    page = tab(browser, *((1200, 1000, 3) if cut == "wide" else (430, 1400, 3)))
+    page.goto(f"{DEMO}/search")
+    settle(page)
+    page.locator("body").click(position={"x": 5, "y": 5})
+    page.screenshot(path=folder / f"mira-{cut}-start.png")
+    for name, question in (
+        ("chart", "Are more customers coming back over time?"),
+        ("none", "How many orders will we get next month?"),
+    ):
+        button = page.get_by_role("button", name=question)
+        tell(f"mira {cut}", **{f"{name}_question": button})
+        button.click()
+        settle(page)
+        page.mouse.move(2, 2)
+        page.screenshot(path=folder / f"mira-{cut}-{name}.png")
+        tell(
+            f"mira {cut} {name}",
+            no_ai=page.get_by_text("Mira answers these questions in the demo."),
+            read_as=page.get_by_text("Read as:"),
+            where=page.get_by_text("Already on a page"),
+            opens=page.get_by_text("Open on Customer retention"),
+        ) if name == "chart" else tell(
+            f"mira {cut} {name}",
+            cannot=page.get_by_text("Your data cannot answer this."),
+            why=page.get_by_text("There is no forecast."),
+            instead=page.get_by_role("link", name="Number of orders"),
+        )
+
+
 FILMS: dict[str, Callable[[Browser, str, Path], None]] = {
     "check-a-number": check_a_number,
     "why-it-moved": why_it_moved,
@@ -293,6 +323,7 @@ FILMS: dict[str, Callable[[Browser, str, Path], None]] = {
     "ask-for-a-change": ask_for_a_change,
     "where-each-euro-goes": where_each_euro_goes,
     "what-ads-really-return": what_ads_really_return,
+    "ask-in-search": ask_in_search,
 }
 
 

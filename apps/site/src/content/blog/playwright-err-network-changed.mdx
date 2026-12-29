@@ -1,16 +1,16 @@
 ---
 title: "Playwright net::ERR_NETWORK_CHANGED: stop the cause, don't retry"
-description: "Chromium aborts requests when a network interface appears or goes, often because Docker started a container. How to tell, and three ways to make it stop."
+description: "Chromium cancels waiting requests when a network interface appears or goes, often because Docker started a container. What we measured, and how to stop it."
 headline: "Browser tests fail when Docker starts a container"
 topic: Tests and tools
 published: 2026-12-29
-cover: { text: "net::ERR_NETWORK_CHANGED", note: "Something else added a network interface" }
+cover: { text: "28 changes, 28 broken pages", note: "And goto reported no error" }
 related: [blog/docker-build-cache-fills-disk, blog/cli-hangs-when-an-agent-runs-it, blog/access-test-passes-on-a-typo]
 ---
 
 A browser test fails with `net::ERR_NETWORK_CHANGED` on a server that never lost its network. It's usually enough that a network interface appeared or disappeared somewhere the browser can see it. Starting a Docker container does that. Keep containers from starting beside the browser, or give the browser a container of its own. A retry around `goto` can leave you testing half a page.
 
-On Linux, Chromium [listens to the kernel](https://github.com/chromium/chromium/blob/161.0.8219.4/net/base/address_tracker_linux.cc#L222-L247) for changes to addresses and links, over a netlink socket. When an address changes, it [cancels the connections and requests it has waiting](https://github.com/chromium/chromium/blob/161.0.8219.4/net/socket/transport_client_socket_pool.cc) with this error. A request to `127.0.0.1` can be among them. That's a sensible thing to do on a laptop that moved to another Wi-Fi, and a nuisance on a build server.
+On Linux, Chromium [listens to the kernel](https://github.com/chromium/chromium/blob/161.0.8219.4/net/base/address_tracker_linux.cc#L222-L247) for changes to addresses and links, over a netlink socket. When an address changes, it [cancels the connections it's making and the requests that wait for one](https://github.com/chromium/chromium/blob/161.0.8219.4/net/socket/transport_client_socket_pool.cc#L1209-L1220) with this error. A request to `127.0.0.1` can be among them. Over HTTP/1.1, a request that already has its connection carries on. That's a sensible thing to do on a laptop that moved to another Wi-Fi, and a nuisance on a build server.
 
 ## How to tell whether this is your cause
 
@@ -33,7 +33,28 @@ page.on("requestfailed", (request) =>
 
 The obvious fix is to catch the error from `page.goto` and load again. That works when the page itself was cancelled. When only a stylesheet, a font or a script was, `goto` succeeds and your test goes on with half a page.
 
-Here's that effect on its own. A route that aborts the stylesheet stands in for the network change, since we can't cause one on demand. Install with `npm i playwright@1.66.1`, then `npx playwright install chromium`, and run this as `half-loaded.mjs`:
+We caused it on purpose on 29 December 2026. A page with 36 stylesheets was loaded again and again in a container, with Playwright 1.66.1 and its Chromium 161. Meanwhile we connected the container to a second Docker network and disconnected it, 14 times each, so an interface came or went 28 times:
+
+| What happened in about 45 seconds | Count |
+|---|---|
+| Pages loaded | 84 |
+| Times `goto` threw an error | 0 |
+| Pages with missing styles | 28 |
+| Stylesheets that failed with `net::ERR_NETWORK_CHANGED` | 588 |
+
+That's as many broken pages as changes. Each had lost 21 of its 36 stylesheets on average, and a retry around `goto` had nothing to catch.
+
+The number of files matters. Over HTTP/1.1, Chromium opens at most six connections to a server, so on a page like this most requests stand in line, and those are the ones it cancels. We first tried a page with one stylesheet and made the same changes. All 73 loads were fine. So a small test page can pass all day while your real app fails.
+
+You can cause a change yourself with a container that runs a browser:
+
+```bash
+docker network create --internal churn
+docker network connect churn my-browser
+docker network disconnect churn my-browser
+```
+
+To see a half-loaded page without Docker, use a route that aborts the stylesheet. Install with `npm i playwright@1.66.1`, then `npx playwright install chromium`, and run this as `half-loaded.mjs`:
 
 ```js
 import { createServer } from "node:http";
@@ -118,7 +139,7 @@ int socket(int domain, int type, int protocol) {
 
 The image build compiles [the whole file](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/chromium-quiet-network.c) and lists it in `/etc/ld.so.preload`, which loads it into every process without an environment variable. That matters when something starts a browser with a clean environment. The same [Dockerfile proves it](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/test.Dockerfile) with a tiny program copied under each of those names: it must be refused, and under the name `node` it must get its socket.
 
-That proof covers the refusal. That Chromium then stays quiet rests on its source, and on our own test setup: we took the reload wrapper out afterwards, and the tests load each page once.
+That proof covers the refusal. To see whether Chromium then stays quiet, we ran a second browser with this library in the same container, at the same time as the one in the table above. It went through the same 28 changes and loaded 69 pages, and not one stylesheet was missing. In our own tests we took the reload wrapper out, and they load each page once.
 
 ## Keep it out of anything real
 

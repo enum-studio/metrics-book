@@ -74,6 +74,22 @@ def bars(heading: str, rows: list[tuple[str, str, float, str]]) -> str:
     return f'<div class="card bars"><small>{heading}</small>{lines}</div>'
 
 
+# Returning customers a month in 2026, as the demo's chart draws them.
+CUSTOMERS = [1260, 950, 1120, 1035, 1165, 1135, 805, 1043, 1060, 1087, 1400, 1399]
+
+
+def customers() -> str:
+    points = " ".join(
+        f"{index * 60},{(1450 - value) * 0.3:.0f}"
+        for index, value in enumerate(CUSTOMERS)
+    )
+    return (
+        '<svg viewBox="-8 0 676 210" fill="none" stroke-width="9"'
+        ' stroke-linecap="round" stroke-linejoin="round">'
+        f'<polyline points="{points}"/></svg>'
+    )
+
+
 def picture(film: str, cut: str) -> str:
     return {
         "where-a-miss-starts": (
@@ -170,6 +186,10 @@ def picture(film: str, cut: str) -> str:
                 ("Ads claim", "low", 100, "\u20ac174k"),
                 ("Orders show", "", 62.1, "\u20ac108k"),
             ],
+        ),
+        "ask-in-search": (
+            '<div class="card asked"><h2>Are more customers coming back?</h2>'
+            f"{customers()}</div>"
         ),
     }[film]
 

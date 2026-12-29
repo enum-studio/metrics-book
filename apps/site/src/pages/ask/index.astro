@@ -13,6 +13,8 @@
 // - data apps: apps/cli help_topics/reports.md and apps/docs
 //   features/data-apps.md (a flash report or a planner);
 // - your own UI: apps/docs guides/build-your-own-frontend.md;
+// - asking in search: apps/docs guides/ask-ai.md (off until a project turns it
+//   on, the limits on spend, the demo's prepared questions);
 // - syncs: apps/cli project/sync_adapters.py, whose ADAPTERS is empty.
 // test_product_pages.py and test_ask_pages.py hold the overview's links.
 import Closing from "../../components/Closing.astro";
@@ -189,6 +191,10 @@ const faq = [
       />
     </div>
   </Lead>
+
+  <Film id="search" title="Ask in search and get a chart" film="ask-in-search">
+    Turn on <a href="/docs/guides/ask-ai/">Ask AI</a>, and a question typed in search gets one chart, table or number. It says which metrics it used, or that your data has no answer. You choose the AI and cap its cost. The demo uses prepared questions and no AI.
+  </Film>
 
   <CardGrid id="more" columns={4}>
     <SmallFeature icon="lock" title="See only what you may see">Your access rules decide every request before any data is read.</SmallFeature>

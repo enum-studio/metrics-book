@@ -1119,6 +1119,57 @@ def what_ads_really_return(cut: str) -> Shot:
     }
 
 
+def ask_in_search(cut: str) -> Shot:
+    """Two of the demo's prepared questions: a chart, and one it cannot answer."""
+    wide = cut == "wide"
+    chart = [575, 205, 304, 32] if wide else [16, 324, 312, 44]
+    orders = [308, 245, 285, 32] if wide else [16, 376, 293, 44]
+    read = [300, 349, 780, 44] if wide else [10, 520, 410, 66]
+    cannot = [300, 319, 200, 58] if wide else [10, 486, 200, 62]
+    view = (
+        [
+            [0.7, 2.0, 290, 130, 1.4],
+            [4.6, 5.8, 290, 318, 1.4],
+            [9.0, 10.0, 290, 190, 1.4],
+        ]
+        if wide
+        else [
+            [0.7, 2.0, 0, 130, 1.507],
+            [4.6, 5.8, 0, 575, 1.507],
+            [9.0, 10.0, 0, 290, 1.507],
+        ]
+    )
+    shot = scene(
+        cut,
+        f"mira-{cut}-start",
+        [1200, 1000] if wide else [430, 1400],
+        (0, 18.6),
+        view,
+        marks=[hl(read, 10.1, 12.9), hl(cannot, 14.6)],
+        clicks=[
+            [3.8, chart[0] + chart[2] * 0.6, chart[1] + chart[3] * 0.6],
+            [13.6, orders[0] + orders[2] * 0.6, orders[1] + orders[3] * 0.6],
+        ],
+    )
+    shot["images"] += [[f"mira-{cut}-chart.png", 4.0], [f"mira-{cut}-none.png", 13.8]]
+    return {
+        "length": 22,
+        "ends": 18.8,
+        "end": end(
+            "Ask Mira yourself",
+            f"{DEMO}/search",
+            "Five prepared questions. No sign-up. Sample data.",
+        ),
+        "captions": [
+            say("Pick a question / in search", 0, 4.3, cut),
+            say("Get a chart / your team already uses", 4.6, 8.9, cut),
+            say("See which metrics / the answer used", 9.2, 13.1, cut),
+            say("No forecast in the data? / It says so", 13.4, 18.5, cut),
+        ],
+        "windows": [shot],
+    }
+
+
 FILMS = {
     "check-a-number": check_a_number,
     "why-it-moved": why_it_moved,
@@ -1136,4 +1187,5 @@ FILMS = {
     "ask-for-a-change": ask_for_a_change,
     "where-each-euro-goes": where_each_euro_goes,
     "what-ads-really-return": what_ads_really_return,
+    "ask-in-search": ask_in_search,
 }
