@@ -901,3 +901,22 @@ writes, with their hostile cases, by `look.test.tsx` and
 No longer measured: that the `dbt build` step of a chain records
 `full_refresh: true`. `test_transform.py::test_a_full_refresh_rebuilds_an_incremental_mart_that_lost_a_column`
 still reads that record.
+
+## Whole grader runs and full checks do the unrelated work once (29 December 2026)
+
+Every case, attack and assertion stays, against the real grader, its container and
+the real `mb check`. What a case does not ask about runs once, not in every case.
+
+| Test | Action | Still guarded by |
+|---|---|---|
+| `verdict_security_test.py`: the daemon, file swap, private copy and captured lint cases, and the models that hide from SQLFluff | Graded on the inventory package's six models, not the whole template | `test_models_cannot_hide_from_sqlfluff[inline_exclude_grader]` runs `task_verdict` with every check on the whole template |
+| `agent_evals_security_test.py::test_capture_refusal_reaches_evaluate` | The same six models, and the checks its refusal does not come from turned off in the task's `stack.yml`. It now also asserts that the capture refused, not a check before it | `test_hourly_task_with_real_check_and_stub_agent[False-False]` runs `evaluate` and `grade` with every check on a whole project, and now asserts that the check passed |
+| `verdict_security_test.py::test_no_grader_phase_check_with_agent_code_starts_an_anfra_server` | Parses each source file once, not once per check | Itself |
+| `api_image_files_security_test.py::test_cli_refuses_planted_inputs`, the two internal links | Every check `--all` plans but the six that run dbt | `test_clean_project_passes_every_check` runs `mb check --all` on the same `transform/` |
+| `project_input_recovery_security_test.py`, the two committed shapes and the untracked one | The same, after Git confirms that `transform/` and `stack.yml` are as `mb init` made them | The parent shapes run `mb check --all` |
+
+`testkit.full_check.check_without_dbt` names the six checks and fails when `--all`
+plans none of a name, or gives one a file outside `transform/`.
+
+No longer measured: that the dbt checks pass or run beside a linked access file, or
+after those three repairs.

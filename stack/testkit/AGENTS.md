@@ -61,6 +61,9 @@ on their import path. pytest's `pythonpath` setting does not set their
 - `testkit.projects.parse_project(root)`: a real dbt parse cached by reviewed
   definitions and core inputs, copied to the project's ignored manifest path.
   It runs dbt and belongs to the heavy track.
+- `testkit.full_check.check_without_dbt(mb, project)`: the arguments that run every
+  check `mb check --all` plans for a project but the six that run dbt, for a test
+  whose project has the `transform/` another test checks in full.
 - `testkit.dbt.run_dbt(*arguments, ...)`: local dbt with private downloads under
   `.cache/dbt-downloads/`, removed on exit, including failure. Direct test dbt
   processes use this helper; harness runs manage their own download context.
