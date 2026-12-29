@@ -491,6 +491,33 @@ const list = (value: string | string[] | undefined) =>
     (each) => each !== "",
   );
 
+/** The one value of a period, a comparison or a currency: alone or in a list of one. */
+const one = (value: string | string[] | undefined) => {
+  const values = list(value);
+  return values.length === 1 ? values[0] : undefined;
+};
+
+/** The names a period or a comparison may take; none for the other kinds. */
+export const filterChoices = ({
+  kind,
+}: Pick<ShellFilter, "kind">): readonly string[] | undefined =>
+  kind === "period" ? PERIODS : kind === "compare" ? COMPARES : undefined;
+
+/**
+ * Whether a page reads this value of a filter: `pageFilters` takes its default
+ * for a period or comparison it has no name for. No value at all is read, as
+ * the default. A dimension's values only the data knows.
+ */
+export function readsFilter(
+  filter: Pick<ShellFilter, "kind">,
+  value: string | string[],
+): boolean {
+  const choices = filterChoices(filter);
+  if (choices === undefined || list(value).length === 0) return true;
+  const named = one(value);
+  return named !== undefined && choices.includes(named);
+}
+
 /** The value a dimension filter opens on, as the address would hold it; none without a default. */
 export const dimensionDefault = ({
   kind,
@@ -537,7 +564,9 @@ export const openFilters = <T extends ShellFilter>(
  *   caller to label, and no query changes with it.
  *
  * A key the URL leaves out or mistypes reads as the shell's default; a
- * dimension named with no value is cleared, not left out.
+ * dimension named with no value is cleared, not left out. So an old address
+ * still opens on a screen. The api refuses what it would leave out here
+ * (apps/api/src/services/page-filter-refusals.ts).
  */
 export function pageFilters(
   filters: readonly ShellFilter[],
@@ -570,7 +599,7 @@ export function pageFilters(
         (entry) => entry.kind === kind && context.shown?.includes(entry.name),
       ) ?? named(kind);
     return (
-      oneOf(allowed, asked(filter)) ??
+      oneOf(allowed, one(asked(filter))) ??
       oneOf(allowed, filter?.default) ??
       otherwise
     );
@@ -581,7 +610,7 @@ export function pageFilters(
   const currency =
     currencyFilter === undefined
       ? null
-      : (text(asked(currencyFilter)) ?? text(currencyFilter.default) ?? null);
+      : (one(asked(currencyFilter)) ?? text(currencyFilter.default) ?? null);
   const dimensions: Record<string, string[]> = {};
   const input: QueryInput = {
     filters: [],

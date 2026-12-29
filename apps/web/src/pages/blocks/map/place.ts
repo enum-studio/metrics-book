@@ -6,7 +6,7 @@ import {
 } from "../../../charts/map-layout";
 
 /** The address key that keeps the place a page's map shows. */
-export const MAP_PLACE = "map_place";
+export { MAP_PLACE } from "@metrics-book/charts/block-view";
 
 /** The picker's choice that shows every point, and the only value of `opens`. */
 export const EVERYWHERE = "everywhere";

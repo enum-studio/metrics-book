@@ -8,7 +8,7 @@ import { useShownTheme } from "../../../shell/theme";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { PinnedBlock } from "../../content";
 import { pageQuery } from "../../data";
-import { openFilters } from "../../filters";
+import { openFilters, pageOwnFilters } from "../../filters";
 import { PageReadContext, pageReadQuery } from "../../page-read";
 import { usePageFilters } from "../../use-filters";
 import { usePageViewer } from "../../viewer";
@@ -26,12 +26,10 @@ export default function PointPage({ path }: { path: string }) {
   const viewer = usePageViewer(true);
   const address = useLocation({ select: (location) => location.search });
   const shown = page.data?.filters;
-  const search = useMemo(() => {
-    const all = pagesSearch({ ...address });
-    return Object.fromEntries(
-      Object.entries(all).filter(([name]) => shown?.includes(name)),
-    );
-  }, [address, shown]);
+  const search = useMemo(
+    () => pageOwnFilters(page.data, pagesSearch({ ...address })),
+    [address, page.data],
+  );
   const filters = usePageFilters(search, shown);
   // The page waits for a choice here as on its own screen, where it is made.
   const [open] = openFilters(page.data?.filter_definitions ?? [], search);

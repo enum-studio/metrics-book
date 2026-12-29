@@ -7,7 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **A Page refuses a filter it cannot read.** `get_page`, the page read of the API and every export left out an unknown filter and read `last month` as the Page's own period, without a word, so an agent could quote the wrong month. They now refuse, and the refusal says what the Page takes and gives a call that works. `get_page` and the Markdown export also refuse a value that no row has, such as a misspelled country, and a currency the numbers are not in. [Filters in a call](/docs/guides/pages/#filters-in-a-call)
+- **Check what your own client sends.** A call that worked before can now answer 400: an unknown filter (`pages.filter_not_offered`), a period or comparison that is no name the Page knows (`pages.filter_value_unknown`), and a `parameter` for a Page that is not about one entity (`pages.parameter_unused`). Leave such a filter out to get the answer you got before. Links in the web app still open: a period or filter the Page no longer has is left out there, as before.
+- **A period may be sent as a list of one,** as a dimension's value is: `{"period": ["last_month"]}`. It was read as the default.
+- **An assistant's `search` refuses a label the project does not have** and names the ones there are, where it answered an empty list.
 
 ## 0.9.1 (2026-12-30)
 
