@@ -21,13 +21,18 @@ from warehouses.lake_support import (
     built_lake,
     generation_files,
     lake_rows,
+    maintain,
     orders,
     prepare,
     served_rows,
 )
 from warehouses_support import PUBLISH_MANIFEST
 
-from metrics_book_runner.warehouses import WarehouseError, WarehouseRefusal
+from metrics_book_runner.warehouses import (
+    WarehouseError,
+    WarehouseRefusal,
+    lake_catalog_child,
+)
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
 SYNCED = ("model.acme.fct_orders",)
@@ -67,6 +72,12 @@ def written(warehouse: DuckdbWarehouse) -> list[Path]:
 
 def refused(warehouse: DuckdbWarehouse, exports: tuple[str, ...] = ()) -> str:
     """Publishes a new run and returns the refused field; nothing is served."""
+    return refusal(warehouse, exports).field
+
+
+def refusal(
+    warehouse: DuckdbWarehouse, exports: tuple[str, ...] = ()
+) -> WarehouseRefusal:
     before = written(warehouse)
     run = str(uuid.uuid4())
     with pytest.raises(WarehouseRefusal) as caught:
@@ -77,7 +88,7 @@ def refused(warehouse: DuckdbWarehouse, exports: tuple[str, ...] = ()) -> str:
     assert not (warehouse.marts / run).exists()
     assert not (warehouse.anfra_config / "served.json").exists()
     assert written(warehouse) == before
-    return caught.value.field
+    return caught.value
 
 
 def export_manifest() -> dict[str, Any]:
@@ -239,6 +250,114 @@ def inlined_rows(lake: DuckdbWarehouse, begin: int, end: int | None) -> None:
 def test_publish_refuses_a_live_inlined_row(lake: DuckdbWarehouse) -> None:
     inlined_rows(lake, latest(lake), None)
     assert refused(lake) == "marts.fct_orders.inlined"
+
+
+# DuckLake makes none of these in its catalog's file.
+NOT_PLAIN_TABLES = {
+    "view": "alter table ducklake_tag rename to kept; "
+    "create view ducklake_tag as select * from kept",
+    "view_in_another_schema": "create schema other; "
+    "create view other.one as select 1 as a",
+    "computed_column": "alter table ducklake_tag rename to kept; "
+    "create table ducklake_tag(object_id bigint, begin_snapshot bigint, "
+    "end_snapshot bigint, key varchar, value varchar as (current_database()))",
+    "macro": "create macro double(a) as a * 2",
+    "macros_that_hide_macros": "create macro duckdb_functions() as table "
+    "select true as internal; create macro duckdb_views() as table "
+    "select true as internal",
+}
+
+
+@pytest.mark.parametrize("case", sorted(NOT_PLAIN_TABLES))
+def test_publish_refuses_a_catalog_that_is_not_plain_tables(
+    lake: DuckdbWarehouse, case: str
+) -> None:
+    catalog(lake, NOT_PLAIN_TABLES[case])
+    found = refusal(lake)
+    # The reader's own refusal, and not the end of a reader that fell over.
+    assert (found.field, found.value) == ("catalog.parse", "not_plain_tables")
+
+
+@pytest.mark.parametrize(
+    "macro",
+    [
+        "count_star() as 0",
+        "query_table(name) as table select 0 as begin_snapshot, "
+        "0 as end_snapshot, 0 as file_id where false",
+        "duckdb_tables() as table select 'x' as table_name where false",
+    ],
+)
+def test_the_reader_counts_with_duckdbs_own_functions(
+    lake: DuckdbWarehouse, capfd: pytest.CaptureFixture[str], macro: str
+) -> None:
+    # Past the refusal above, which keeps such a macro out of a real publish.
+    snapshot = latest(lake)
+    inlined_rows(lake, snapshot, None)
+    catalog(
+        lake,
+        "create table ducklake_inlined_delete_2 as select data_file_id as file_id, "
+        f"0 as row_id, {snapshot} as begin_snapshot from ducklake_data_file",
+    )
+    catalog(lake, f"create macro {macro}")
+    with duckdb.connect(str(lake.lake.catalog), read_only=True) as connection:
+        lake_catalog_child.inlined(connection, snapshot)
+    answer = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    assert answer == [
+        {"key": "inlined", "rows": [[2, "ducklake_inlined_data_2_2", 1]]},
+        {"key": "inlined_deletes", "rows": [[2, 1]]},
+    ]
+
+
+@pytest.mark.parametrize("compacted", [False, True], ids=["as_built", "compacted"])
+def test_publish_accepts_the_catalog_of_a_partitioned_mart_built_twice(
+    duckdb_warehouse: DuckdbWarehouse, compacted: bool
+) -> None:
+    """All that a build may put in the catalog: partitions, sort keys, rows added
+    and deleted, a new column, comments, and a macro of the lake's own."""
+    warehouse = duckdb_warehouse
+    rows = (
+        "select 'o' || i as order_id, cast(i as decimal(18, 4)) as net_sales, "
+        "date '2026-01-01' + cast(i % 90 as integer) as ordered_on "
+        "from range({}, {}) as made(i)"
+    )
+    prepare(warehouse)
+    with attach(warehouse) as connection:
+        for statement in (
+            f"create table lake.marts.fct_orders as {rows.format(0, 0)}",
+            "alter table lake.marts.fct_orders set partitioned by "
+            "(year(ordered_on), month(ordered_on))",
+            "alter table lake.marts.fct_orders set sorted by (ordered_on)",
+            f"insert into lake.marts.fct_orders {rows.format(0, 900)}",
+            "comment on table lake.marts.fct_orders is 'one row an order'",
+            "comment on column lake.marts.fct_orders.net_sales is 'in euro'",
+            "create macro lake.marts.double(a) as a * 2",
+        ):
+            connection.execute(statement)
+    if compacted:
+        maintain(warehouse)
+    published(warehouse)
+
+    # The next build starts from what is served, and adds to it.
+    prepare(warehouse)
+    with attach(warehouse) as connection:
+        connection.execute("alter table lake.marts.fct_orders add column note varchar")
+        if compacted:
+            # A deleted row is a delete file until the lake is compacted.
+            connection.execute("delete from lake.marts.fct_orders where net_sales < 9")
+        connection.execute(
+            "insert into lake.marts.fct_orders "
+            f"select *, 'late' from ({rows.format(900, 1000)})"
+        )
+    if compacted:
+        maintain(warehouse)
+    published(warehouse)
+
+    folders = {file.parent.name for file in warehouse.lake.data.rglob("*.parquet")}
+    assert {"month=1", "month=2", "month=3"} <= folders
+    counted = "select count(*), sum(net_sales), count(note) from {}marts.fct_orders"
+    expected = lake_rows(warehouse, counted.format("lake."))
+    assert expected[0][0] == (991 if compacted else 1000)
+    assert served_rows(warehouse, counted.format("")) == expected
 
 
 def test_publish_accepts_a_stale_inlined_row(lake: DuckdbWarehouse) -> None:

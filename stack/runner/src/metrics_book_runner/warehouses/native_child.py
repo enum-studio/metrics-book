@@ -168,21 +168,27 @@ def main(configuration: list[str]) -> None:
                             listed = warehouse.stored_dlt_tables(reader, args[0])
                             # A view or a macro holds the entry, as in the build
                             # file: the drop's cascade would take it silently.
+                            database = reader.execute(
+                                "select system.main.current_database()"
+                            ).fetchone()
+                            assert database is not None
                             result = [
                                 name
                                 for (name, kind) in reader.execute(
-                                    "select table_name, 'table' from duckdb_tables() "
-                                    "where database_name = current_database() "
+                                    "select table_name, 'table' "
+                                    "from system.main.duckdb_tables() "
+                                    "where database_name = $2 "
                                     "and schema_name = $1 union all "
-                                    "select view_name, 'view' from duckdb_views() "
-                                    "where database_name = current_database() "
+                                    "select view_name, 'view' "
+                                    "from system.main.duckdb_views() "
+                                    "where database_name = $2 "
                                     "and schema_name = $1 and not internal "
                                     "union all select function_name, 'macro' "
-                                    "from duckdb_functions() "
-                                    "where database_name = current_database() "
+                                    "from system.main.duckdb_functions() "
+                                    "where database_name = $2 "
                                     "and schema_name = $1 and not internal "
                                     "order by 1",
-                                    args,
+                                    [args[0], *database],
                                 ).fetchall()
                                 if kind != "table" or name not in listed
                             ]

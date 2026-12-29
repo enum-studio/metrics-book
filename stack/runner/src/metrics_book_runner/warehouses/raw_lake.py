@@ -143,8 +143,8 @@ class RawLake:
             return frozenset()
         with self.read() as connection:
             rows = connection.execute(
-                "select schema_name from duckdb_schemas() "
-                "where database_name = current_database() and not internal"
+                "select schema_name from system.main.duckdb_schemas() where "
+                "database_name = system.main.current_database() and not internal"
             ).fetchall()
         return frozenset(name for (name,) in rows)
 
@@ -181,8 +181,9 @@ def drop_statement(schema: str) -> str:
 def loaded_schemas(connection: duckdb.DuckDBPyConnection) -> frozenset[str]:
     """The schemas of the connection's own database with a completed dlt load."""
     schemas = connection.execute(
-        "select schema_name from duckdb_tables() where table_name = '_dlt_loads' "
-        "and database_name = current_database()"
+        "select schema_name from system.main.duckdb_tables() "
+        "where table_name = '_dlt_loads' "
+        "and database_name = system.main.current_database()"
     ).fetchall()
     return frozenset(
         schema

@@ -469,7 +469,8 @@ def refuse_other_contents(
             "file": str(file),
             **resources.request(),
             "counts": {
-                f"{SERVED_SCHEMA}.{name}": f"select count(*) from {relation(name)}"
+                f"{SERVED_SCHEMA}.{name}": "select system.main.count_star() "
+                f"from {relation(name)}"
                 for name in marts
             },
         },

@@ -7,7 +7,14 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.9.1 (2026-12-30)
+
+Project format 7. To upgrade: `mb upgrade 0.9.1`.
+
 - **The controls inside an answer in search work.** Pressing Table on a chart, or sorting a table, left the search page and ended on an error. The answer now changes where it stands, and so does a block you added to Your space. A shared link to a page still carries the view and the sorting.
+- **More steps open only the files they need.** This is a security fix: upgrade soon if people you don't fully trust can change your project's dbt code or the packages it installs, above all if it builds in BigQuery. The step that copies marts from BigQuery opens the lake's folder and nothing else, publish refuses a lake whose catalog is not plain tables, and a load opens its own load files, not dlt's working folder around them. A source that reads another file through `dlt.current.pipeline().sql_client()` needs a connection of its own, as since 0.9.0. Nothing to change in other projects.
 
 ## 0.9.0 (2026-12-29)
 

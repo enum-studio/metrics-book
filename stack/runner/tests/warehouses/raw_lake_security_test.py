@@ -13,6 +13,7 @@ from raw_lake_support import RUN, build_view, catalog, copy, document, load, rel
 from runner_support import REPOSITORY
 from testkit.postgres import container_name, docker
 
+from metrics_book.project.warehouse_drops import DropEntry
 from metrics_book_runner.warehouses import WarehouseError, lake, raw_lake_step
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 
@@ -84,6 +85,54 @@ def test_explain_refuses_a_macro_of_the_raw_lake(loaded: DuckdbWarehouse) -> Non
 
     with pytest.raises(WarehouseError, match=r"^diagnostics_sql$"):
         loaded.explain_model(query)
+
+
+# A macro that takes the place of DuckDB's own list of tables, and lists none.
+NO_TABLES = (
+    "duckdb_tables() as table select null as schema_name, null as table_name, "
+    "null as database_name where false"
+)
+
+
+def test_a_macro_in_the_raw_lake_hides_no_table_from_a_prune(
+    loaded: DuckdbWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No run holds the build lock here; the prune tests prove that guard.
+    monkeypatch.setattr(loaded, "confirm_prune_locks", lambda: None)
+    connection = raw_lake_step.connect(lake.extension_directory(), {})
+    try:
+        raw_lake_step.attach(connection, loaded.raw_lake.catalog, "raw_lake")
+        connection.execute("create table raw_lake.raw_shop.by_hand (id int)")
+        connection.execute(f"create macro raw_lake.main.{NO_TABLES}")
+    finally:
+        connection.close()
+
+    plan = loaded.plan_prune(
+        DropEntry("old_shop", "review", ("raw_shop",), ()),
+        {"nodes": {}, "sources": {}, "macros": {}},
+        frozenset(),
+    )
+
+    assert ("prune_unlisted_object", "raw_shop.by_hand") in plan.exclusions
+    assert plan.statements == ()
+
+
+def test_a_macro_in_the_catalog_hides_nothing_a_copy_would_lose(
+    loaded: DuckdbWarehouse,
+) -> None:
+    connection = raw_lake_step.connect(lake.extension_directory(), {})
+    try:
+        raw_lake_step.attach(connection, loaded.raw_lake.catalog, "raw_lake")
+        connection.execute("comment on table raw_lake.raw_shop.documents is 'kept'")
+    finally:
+        connection.close()
+    with catalog(loaded) as plain:
+        plain.execute(f"create macro {NO_TABLES}")
+
+    with pytest.raises(raw_lake_step.Refused, match="would lose the lake's tag"):
+        raw_lake_step.refuse_what_a_copy_would_lose(
+            loaded.raw_lake.catalog, lake.extension_directory()
+        )
 
 
 def test_a_reader_cannot_write_to_the_lake(loaded: DuckdbWarehouse) -> None:

@@ -80,8 +80,10 @@ FAILURES: Mapping[str, tuple[str, str]] = {
         "Treat it as a fault of the core: the supervisor checks the same plan.",
     ),
     "lake_unopened": (
-        "The step opens the lake that lake_restore made",
-        f"{AGAIN} If it happens again, check the build volume.",
+        "The step opens the lake that lake_restore made, a folder of plain files",
+        f"{AGAIN} If it happens again, look in the lake's folder on the build volume "
+        "for a link, or a folder the step cannot read, such as lost+found at the root "
+        "of a disk.",
     ),
     "write_failed": (
         "Every row of a mart fits its column's type and the lake's disk",

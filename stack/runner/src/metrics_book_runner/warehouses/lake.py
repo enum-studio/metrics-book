@@ -10,6 +10,7 @@ value. Nothing a catalog says reaches SQL except through this module's table.
 
 import os
 import re
+import stat
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -151,6 +152,25 @@ class LakeSettings:
 
 
 EXTENSION_DIRECTORY = "MB_DUCKDB_EXTENSION_DIR"
+
+
+def first_not_plain(top: Path) -> Path | None:
+    """The first path that is neither a folder nor a regular file: top itself, or one
+    under it."""
+
+    def unlistable(error: OSError) -> None:
+        # os.walk skips a folder it cannot list unless told otherwise, and a step can
+        # make one that DuckDB can still pass through to a FIFO or a link inside.
+        raise error
+
+    if not stat.S_ISDIR(top.lstat().st_mode):
+        return top
+    for root, folders, files in os.walk(top, onerror=unlistable):
+        for name in (*folders, *files):
+            mode = os.lstat(Path(root) / name).st_mode
+            if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+                return Path(root) / name
+    return None
 
 
 def extension_directory() -> str:

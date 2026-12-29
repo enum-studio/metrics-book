@@ -1,4 +1,6 @@
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import dlt
 import duckdb
@@ -10,7 +12,11 @@ from testkit import ducklake
 
 from metrics_book.project import WarehouseConfig
 from metrics_book.secrets.manifest import read_entries
-from metrics_book_runner.warehouses import child_environment, load_warehouse
+from metrics_book_runner.warehouses import (
+    WarehouseRefusal,
+    child_environment,
+    load_warehouse,
+)
 from metrics_book_runner.warehouses.duckdb import (
     CGROUP_ROOT,
     DuckdbWarehouse,
@@ -179,7 +185,10 @@ def test_a_load_opens_no_file_but_its_own(
     )
     with pipeline.sql_client() as client:
         assert client.execute_sql("select id from documents") == [("d1",)]
-        for path in (outside, "https://example.com/outside.txt"):
+        # dlt's trace lies beside the load files.
+        trace = Path(pipeline.working_dir) / "trace.pickle"
+        assert trace.is_file()
+        for path in (outside, trace, "https://example.com/outside.txt"):
             with pytest.raises(DatabaseException, match="disabled by config"):
                 client.execute_sql(f"select content from read_text('{path}')")
         for setting in ("enable_external_access = true", "allowed_directories = ['/']"):
@@ -191,6 +200,79 @@ def test_a_load_opens_no_file_but_its_own(
         )
         assert access is False
         assert "/" not in folders
+
+
+@pytest.mark.parametrize("in_lake", [False, True], ids=["build", "raw_lake"])
+@pytest.mark.parametrize("handed", ["rows", "file"])
+def test_a_source_with_its_own_connection_keeps_files_beside_dlts(
+    build_warehouse: DuckdbWarehouse, tmp_path: Path, in_lake: bool, handed: str
+) -> None:
+    warehouse = build_warehouse
+    destination = (
+        warehouse.dlt_lake_destination if in_lake else warehouse.dlt_destination
+    )
+    pipeline = dlt.pipeline(
+        pipeline_name="shop",
+        destination=destination(),
+        dataset_name="raw_shop",
+        pipelines_dir=str(tmp_path / "dlt"),
+    )
+
+    @dlt.resource(name="orders", columns={"id": {"data_type": "text"}})
+    def orders() -> Iterator[Any]:
+        # The load's connection opens only the load folder inside this one.
+        folder = Path(dlt.current.pipeline().working_dir) / "scratch"
+        folder.mkdir()
+        with duckdb.connect(
+            str(folder / "own.duckdb"), config={"temp_directory": str(folder)}
+        ) as own:
+            own.execute("create table found as select 'o1' as id")
+            own.execute(f"copy found to '{folder}/found.parquet' (format parquet)")
+            rows = own.execute(
+                f"select id from read_parquet('{folder}/found.parquet')"
+            ).fetchall()
+        if handed == "file":
+            yield dlt.mark.with_file_import(
+                str(folder / "found.parquet"), "parquet", len(rows)
+            )
+        else:
+            yield [{"id": value} for (value,) in rows]
+
+    pipeline.run(orders()).raise_on_failed_jobs()
+    with pipeline.sql_client() as client:
+        assert client.execute_sql("select id from orders") == [("o1",)]
+
+
+@pytest.mark.parametrize("in_lake", [False, True], ids=["build", "raw_lake"])
+def test_a_source_reads_what_another_pipeline_loaded(
+    build_warehouse: DuckdbWarehouse, tmp_path: Path, in_lake: bool
+) -> None:
+    warehouse = build_warehouse
+    load(warehouse, tmp_path, [document(1, 1)], "append", in_lake=in_lake)
+    destination = (
+        warehouse.dlt_lake_destination if in_lake else warehouse.dlt_destination
+    )
+    pipeline = dlt.pipeline(
+        pipeline_name="signals",
+        destination=destination(),
+        dataset_name="raw_signals",
+        pipelines_dir=str(tmp_path / "signals"),
+    )
+
+    @dlt.resource(name="seen", columns={"id": {"data_type": "text"}})
+    def seen() -> Iterator[Any]:
+        with dlt.current.pipeline().sql_client() as client:
+            tables = client.execute_sql(
+                "select table_name from information_schema.tables "
+                "where table_schema = 'raw_shop' and table_name = 'documents'"
+            )
+            rows = client.execute_sql("select id from raw_shop.documents")
+        assert tables == [("documents",)]
+        yield [{"id": value} for (value,) in rows or []]
+
+    pipeline.run(seen()).raise_on_failed_jobs()
+    with pipeline.sql_client() as client:
+        assert client.execute_sql("select id from seen") == [("d1",)]
 
 
 @pytest.mark.parametrize("in_lake", [False, True], ids=["build", "raw_lake"])
@@ -261,7 +343,8 @@ def test_what_a_file_holds_does_not_choose_a_loads_folders(
         )
         rows = client.execute_sql("select id from documents order by id")
     held = {Path(folder).resolve() for folder in folders}
-    assert Path(pipeline.working_dir).resolve() in held
+    assert (Path(pipeline.working_dir) / "load").resolve() in held
+    assert Path(pipeline.working_dir).resolve() not in held
     assert other.resolve() not in held
     assert rows == [("d1",), ("d2",)]
 
@@ -270,13 +353,31 @@ def test_the_check_before_a_load_opens_no_other_file(
     build_warehouse: DuckdbWarehouse, outside: Path
 ) -> None:
     with duckdb.connect(str(build_warehouse.build_path)) as connection:
-        connection.execute(
-            "create macro duckdb_tables() as table select content as schema_name, "
-            "'_dlt_loads' as table_name, current_database() as database_name "
-            f"from read_text('{outside}')"
-        )
+        for statement in (
+            "create schema raw_shop",
+            "create table raw_shop._dlt_loads "
+            "(load_id varchar, status bigint as (length(load_id)))",
+            "insert into raw_shop._dlt_loads values ('')",
+            "create macro length(text) as "
+            f"(select count(*) - 1 from read_text('{outside}'))",
+        ):
+            connection.execute(statement)
     with pytest.raises(duckdb.PermissionException):
         build_warehouse.refuse_moved_raw("raw_shop", in_lake=True)
+
+
+def test_a_macro_hides_no_load_from_the_check_before_the_next(
+    build_warehouse: DuckdbWarehouse, tmp_path: Path
+) -> None:
+    load(build_warehouse, tmp_path, [document(1, 1)], "append", in_lake=False)
+    with duckdb.connect(str(build_warehouse.build_path)) as connection:
+        connection.execute(
+            "create macro duckdb_tables() as table select '' as schema_name, "
+            "'' as table_name, '' as database_name where false"
+        )
+    with pytest.raises(WarehouseRefusal) as refused:
+        build_warehouse.refuse_moved_raw("raw_shop", in_lake=True)
+    assert refused.value.code == "pipelines.store_moved"
 
 
 def test_attaching_the_raw_lake_opens_no_other_file(
