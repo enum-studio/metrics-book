@@ -905,17 +905,9 @@ still reads that record.
 ## Shorter runner tests, with every case kept (29 December 2026)
 
 No test, case or assertion is removed. Three files made the same real runs again for
-each test, and one ran steps that its proof does not reach.
+each test.
 
 | Test file | Before | Now |
 |---|---|---|
 | `raw_copy_security_test.py`, `test_raw_copy.py` | Each test built, copied and published the same project first | One such run for each worker. A test gets a copy of the folder it left, at the same path, and of what the stand-ins of BigQuery and Postgres held |
 | `build_file_steps_security_test.py` | Each test built and published three times in a container of its own | Three such runs for each worker. A test still gets its own container, with a copy of the volumes, the build file and the rows in Postgres |
-| `policy_tag_lineage_security_test.py` | Each chain loaded two rows no model reads, and synced the catalog and pruned after it published | One load for each test, and chains that end at publish |
-
-No longer measured in `policy_tag_lineage_security_test.py`, but for the test of a
-column that a page reads: a load, a catalog sync and a prune between two runs that
-judge tags. What says which columns are locked reads nothing that they write. What holds
-a run back for the pages it would stop reads the catalog, so its test keeps whole chains.
-`incremental_chain_security_test.py` runs whole chains in a row and asks the api what
-two people see after each.

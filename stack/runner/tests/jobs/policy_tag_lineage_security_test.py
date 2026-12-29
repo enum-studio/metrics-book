@@ -14,7 +14,6 @@ from testkit.postgres import Database
 from metrics_book.project import Project
 from metrics_book_runner import records
 from metrics_book_runner.cli import execute
-from metrics_book_runner.jobs import chain as chain_job
 from metrics_book_runner.warehouses import Warehouse
 
 PIPELINE = Path(__file__).parent / "fixtures" / "pipelines" / "fixture_orders"
@@ -50,34 +49,16 @@ models:
 """
 
 
-# What a chain does once its run serves. It writes no record that a later run's check
-# reads (KEPT_BUILDS, KEPT_TAGS), only the catalog that says which pages read a column.
-AFTER_PUBLISH = ("catalog", "prune")
-
-
 @pytest.fixture
-def cataloged(
+def chained(
     job_project: Project, built_runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> Project:
-    """The project with a pipeline whose rows are loaded. No model reads them."""
+    """The project with a pipeline for chain's load to run first."""
     shutil.copytree(PIPELINE, job_project.root / "pipelines" / "fixture_orders")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     built_runs.connection.execute("select pg_advisory_unlock_all()")
-    loaded = execute(job_project, "load", trigger="manual", arguments={})
-    assert loaded.status == "passed", loaded.error
     return job_project
-
-
-@pytest.fixture
-def chained(cataloged: Project, monkeypatch: pytest.MonkeyPatch) -> Project:
-    """The same, for tests of what a run locks and serves: their chains end at
-    publish. No project here has a page, so no run is held for one. Whole chains whose
-    columns are locked are in incremental_chain_security_test.py."""
-    kept = tuple(name for name in chain_job.JOBS if name not in AFTER_PUBLISH)
-    assert kept[-1] == "publish"
-    monkeypatch.setattr(chain_job, "JOBS", kept)
-    return cataloged
 
 
 def declare(project: Project, sales: str, refresh: str = "none") -> None:
@@ -121,8 +102,6 @@ def read_by_a_page(database: Database) -> None:
 
 
 def chain(project: Project, **arguments: object) -> str:
-    """A chain that passes, on the rows the fixture loaded unless it says otherwise."""
-    arguments = {"skip_load": True, **arguments}
     outcome = execute(project, "chain", trigger="manual", arguments=arguments)
     assert outcome.status == "passed", outcome.error
     return outcome.run_id
@@ -166,20 +145,20 @@ def test_a_later_run_of_an_incremental_mart_locks_only_what_its_rows_may_hold(
 
 @pytest.mark.parametrize("job_project", ["duckdb"], indirect=True)
 def test_a_run_that_would_lock_a_column_a_page_reads_is_not_published(
-    cataloged: Project, runs: Runs, warehouse: Warehouse, database: Database
+    chained: Project, runs: Runs, warehouse: Warehouse, database: Database
 ) -> None:
-    declare(cataloged, "{}")
-    mart = cataloged.root / "transform" / "models" / "marts" / "fct_orders.sql"
+    declare(chained, "{}")
+    mart = chained.root / "transform" / "models" / "marts" / "fct_orders.sql"
     sql = (
         "select order_id, {} as net_sales_excl_vat_eur from {{{{ ref('stg_orders') }}}}"
     )
     mart.write_text(sql.format("net_sales_excl_vat_eur"))
-    served = chain(cataloged)
+    served = chain(chained)
     assert COLUMN not in flagged(runs, served)
     read_by_a_page(database)
     # The column now holds what order_id does, and nothing says so.
     mart.write_text(sql.format("length(order_id)::numeric(18, 4)"))
-    held = execute(cataloged, "chain", trigger="manual", arguments={})
+    held = execute(chained, "chain", trigger="manual", arguments={})
     assert held.status == "failed"
     for part in (
         "policy_tags.new_locks_held",
@@ -191,9 +170,9 @@ def test_a_run_that_would_lock_a_column_a_page_reads_is_not_published(
     assert warehouse.current_run() == served
     assert flagged(runs, held.run_id)[COLUMN] == ["pii"]
 
-    declared = cataloged.root / "transform" / "models" / "marts" / "marts.yml"
+    declared = chained.root / "transform" / "models" / "marts" / "marts.yml"
     declared.write_text(declared.read_text().replace("meta: {}", f"meta: {CLEAR}"))
-    fixed = chain(cataloged)
+    fixed = chain(chained)
     assert warehouse.current_run() == fixed
     assert COLUMN not in flagged(runs, fixed)
 
@@ -366,10 +345,6 @@ def test_a_state_selection_gets_the_same_tag_answer_as_a_named_one(
 ) -> None:
     changed = {"select": "state:modified+"}
 
-    def state_chain() -> str:
-        """It loads, for such a chain compares the project once more before that."""
-        return chain(chained, **changed, skip_load=False)
-
     def built(run: str) -> list[str]:
         return sorted(s.name for s in steps(run) if s.kind == "dbt_model")
 
@@ -378,7 +353,7 @@ def test_a_state_selection_gets_the_same_tag_answer_as_a_named_one(
     # Only what the files say of the column changed, which dbt builds nothing for:
     # the mart's rows still hold the raw id.
     files.commit(STAGING_SQL, MART_SQL, PII, HASHED_META)
-    run = state_chain()
+    run = chain(chained, **changed)
     assert (built(run), warehouse.current_run()) == ([], run)
     assert flagged(runs, run) == {ORDER_ID: ["pii"]}
     assert flagged(runs, chain(chained, select="stg_orders")) == {ORDER_ID: ["pii"]}
@@ -390,7 +365,7 @@ def test_a_state_selection_gets_the_same_tag_answer_as_a_named_one(
 
     # The changed mart alone is built, as by its name.
     files.commit(STAGING_SQL, MART_SQL.replace(*HASHED), PII, HASHED_META)
-    run = state_chain()
+    run = chain(chained, **changed)
     assert built(run) == ["model.runner_fixture.fct_orders"]
     assert flagged(runs, run) == {}
     assert flagged(runs, chain(chained, select="fct_orders")) == {}
@@ -398,7 +373,7 @@ def test_a_state_selection_gets_the_same_tag_answer_as_a_named_one(
     # It reads the staging table an earlier commit built, whatever this one says.
     files.commit(STAGING_SQL, MART_SQL, "{}", "{}")
     both = {STAGED_ID: ["pii"], ORDER_ID: ["pii"]}
-    run = state_chain()
+    run = chain(chained, **changed)
     assert built(run) == ["model.runner_fixture.fct_orders"]
     assert flagged(runs, run) == both
     assert flagged(runs, chain(chained, select="fct_orders")) == both
