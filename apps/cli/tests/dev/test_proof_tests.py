@@ -49,6 +49,8 @@ def test_each_call_streams_test_names_and_vitest_runs_in_its_app() -> None:
     assert run[run.index("-n") + 1] == "2"
     # Without it, cases that share a stack run apart and fail for want of each other.
     assert run[run.index("--dist") + 1] == "loadgroup"
+    # release_parts.py reads each test's time from the log.
+    assert "--durations=0" in run
     assert proof_tests.command_of("vitest", "apps/api", ["src/x.test.ts"]) == [
         "pnpm",
         "--dir",

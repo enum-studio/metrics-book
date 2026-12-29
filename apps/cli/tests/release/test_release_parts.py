@@ -18,6 +18,9 @@ SLOW, QUICK = "stack/runner/tests/test_slow.py", "stack/runner/tests/test_quick.
 STACK_A, STACK_B = "stack/e2e/test_a.py", "stack/e2e/test_b.py"
 
 
+ALL_TIMED = "====== slowest durations ======"
+
+
 def results(folder: Path, *lines: str) -> Path:
     folder.mkdir()
     (folder / "log.txt").write_text("\n".join(lines) + "\n")
@@ -29,18 +32,45 @@ def test_a_files_time_is_its_tests_and_what_must_run_in_turn(tmp_path):
         tmp_path / "one",
         f"[gw0] [ 10%] PASSED {SLOW}::test_one[a b] ",
         f"[gw1] [ 20%] PASSED {QUICK}::test_quick ",
+        ALL_TIMED,
         "\x1b[33m120.00s setup    " + f"{SLOW}::test_one[a b]\x1b[0m",
         f"60.00s call     {SLOW}::test_one[a b]",
         f"60.00s call     {SLOW}::test_two@shared",
         f"180.00s call     {SLOW}::test_three@shared",
     )
     # A later run of the same step does not add to it; the slower one counts.
-    again = results(tmp_path / "two", f"90.00s call     {SLOW}::test_one[a b]")
-    known = parts.timings([first, again])
+    again = results(
+        tmp_path / "two", ALL_TIMED, f"90.00s call     {SLOW}::test_one[a b]"
+    )
+    known, unread = parts.timings([first, again])
+    assert unread == []
     assert known[SLOW].total == pytest.approx(7.5, abs=0.1)
     # The two tests of one group run one after another: 4 minutes, not 3.
     assert known[SLOW].longest == pytest.approx(4, abs=0.1)
     assert known[QUICK].total < 0.1
+
+
+@pytest.mark.parametrize("ending", ["", "====== slowest 5 durations ======"])
+def test_a_log_without_every_tests_time_makes_no_file_look_quick(tmp_path, ending):
+    # A proof stopped at its limit has the names of what passed, and no times.
+    stopped = results(
+        tmp_path / "stopped", f"[gw0] [ 10%] PASSED {SLOW}::test_one ", ending
+    )
+    assert parts.timings([stopped]) == ({}, [str(stopped)])
+
+
+def test_a_file_without_a_time_is_guessed_from_its_own_test_root():
+    known = {
+        STACK_A: parts.Timing(12, 12),
+        QUICK: parts.Timing(0.2, 0.2),
+        SLOW: parts.Timing(0.4, 0.4),
+    }
+    new, elsewhere = STACK_B, "apps/cli/tests/test_new.py"
+    split = parts.split([new, elsewhere], known, [], workers=4, minutes=30)
+    assert {part.root: part.total for part in split} == {
+        "stack/e2e": 12,
+        "apps/cli": 0.4,
+    }
 
 
 def test_every_file_is_in_one_part_and_a_part_has_one_root():
@@ -80,8 +110,20 @@ def test_a_file_longer_than_a_part_gets_one_of_its_own():
 def test_the_report_names_each_command_and_the_files_with_no_time():
     known = {STACK_A: parts.Timing(20, 12)}
     split = parts.split([STACK_A, QUICK], known, [], workers=4, minutes=30)
-    said = parts.report(split, known, sha="a" * 40, workers=4)
+    said = parts.report(
+        split,
+        known,
+        sha="a" * 40,
+        workers=4,
+        left_out={SLOW: "why"},
+        unread=["stopped"],
+    )
     assert (said["files"], said["without_a_time"]) == (2, [QUICK])
+    assert (said["left_out"], said["results_without_times"]) == (
+        {SLOW: "why"},
+        ["stopped"],
+    )
+    assert said["may_not_fit"] == []
     stack, quick = sorted(
         (part["command"] for part in said["parts"]), key=lambda c: "e2e" not in c
     )
@@ -90,8 +132,30 @@ def test_the_report_names_each_command_and_the_files_with_no_time():
     assert quick.endswith(f"--tests {'a' * 40} --workers 4 {QUICK}")
 
 
+def test_a_part_that_may_be_stopped_is_named():
+    known = {SLOW: parts.Timing(70, 70), QUICK: parts.Timing(1, 1)}
+    split = parts.split([QUICK, SLOW], known, [], workers=4, minutes=30)
+    said = parts.report(split, known, sha="a" * 40, workers=4, left_out={}, unread=[])
+    assert said["may_not_fit"] == [[SLOW]]
+
+
+def test_the_tests_that_spend_money_are_never_planned():
+    planned, left_out = parts.python_files(ROOT, "0.0.1", every=True)
+    free = {"stack/e2e_real/test_preflight.py", "stack/e2e_real/test_stand_in.py"}
+    # A new test beside the paid ones fails here until somebody says which it is.
+    beside = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "stack/e2e_real").glob("**/*.py")
+        if "\ndef test_" in path.read_text()
+    }
+    assert beside == parts.PAID | free
+    assert not parts.PAID & set(planned)
+    assert free <= set(planned)
+    assert all("money" in left_out[path] for path in parts.PAID)
+
+
 def test_every_python_file_pytest_would_run_is_planned():
-    planned = parts.python_files(ROOT, "0.0.1", every=True)
+    planned, said = parts.python_files(ROOT, "0.0.1", every=True)
     listed = subprocess.run(
         ["git", "ls-files", "*_test.py", "*/test_*.py"],
         cwd=ROOT,
@@ -105,12 +169,17 @@ def test_every_python_file_pytest_would_run_is_planned():
         if path not in planned and "\ndef test_" in (ROOT / path).read_text()
     ]
     # The site's tests read the built site, which no proof builds.
-    assert all(path.startswith("apps/site/") for path in left_out), left_out
+    others = {path for path in left_out if not path.startswith("apps/site/")}
+    assert others == parts.PAID
+    assert set(left_out) <= set(said)
+    assert not set(planned) & set(said)
 
 
 def test_the_command_prints_the_parts(tmp_path, capsys, monkeypatch):
-    folder = results(tmp_path / "one", f"[gw0] [ 10%] PASSED {QUICK}::test_quick ")
-    monkeypatch.setattr(parts, "python_files", lambda *_: [QUICK])
+    folder = results(
+        tmp_path / "one", f"[gw0] [ 10%] PASSED {QUICK}::test_quick ", ALL_TIMED
+    )
+    monkeypatch.setattr(parts, "python_files", lambda *_: ([QUICK], {}))
     assert parts.main(["1.2.3", "--timings", str(folder)]) == 0
     said = json.loads(capsys.readouterr().out)
     assert (said["ok"], len(said["parts"]), said["without_a_time"]) == (True, 1, [])

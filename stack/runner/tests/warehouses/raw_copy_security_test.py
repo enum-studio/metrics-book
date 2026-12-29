@@ -20,7 +20,6 @@ from raw_copy_support import (
     ORDERS,
     RawShop,
     loaded,
-    served_shops,
     shop,
     unserved,
 )
@@ -45,7 +44,7 @@ from metrics_book_runner.warehouses.bigquery import OWNER_VARIABLE
 from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.marts_copy_child import CopyError
 
-__all__ = ["loaded", "served_shops", "shop", "unserved"]
+__all__ = ["loaded", "shop", "unserved"]
 TABLE: dict[str, Any] = {
     "name": "orders",
     "columns": [["order_id", "BIGINT"]],

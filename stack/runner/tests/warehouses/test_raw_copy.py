@@ -13,7 +13,6 @@ from raw_copy_support import (
     SNAPSHOT,
     RawShop,
     loaded,
-    served_shops,
     shop,
     unserved,
     version,
@@ -29,7 +28,7 @@ from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 from metrics_book_runner.warehouses.raw_copies import Held
 from metrics_book_runner.warehouses.raw_copy import must_compare
 
-__all__ = ["loaded", "served_shops", "shop", "unserved"]
+__all__ = ["loaded", "shop", "unserved"]
 # Before a test puts its stand-in there.
 REAL_DBT = transform.DBT
 

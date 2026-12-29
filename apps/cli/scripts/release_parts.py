@@ -12,7 +12,12 @@ each server's own queue decides how many run at once.
 
 A file's time is what its tests took in the results given with --timings, which may
 be of any earlier commit: they only decide the split, never what counts as run. A
-file no result names gets the middle time of the others, and its name is printed.
+result whose log does not end with every test's time is not read, such as one that was
+stopped, and its name is printed. A file with no time gets the middle time of the
+others of its test root, and its name is printed.
+
+The two tests that spend money on a real account are never planned: only a maintainer
+runs them, by hand (docs/agents/checking.md). What is left out is printed with why.
 
 End-to-end files that share a started stack stay in one part. Split over two, each
 part would start that stack and run its chain again.
@@ -44,12 +49,20 @@ GROUP = re.compile(r"@[\w.:-]+$")
 PASSED = re.compile(
     r"^\[gw\d+\]\s+(?:\[\s*\d+%\]\s+)?PASSED (\S+?\.py)::(.+?)\s*$", re.M
 )
+# Printed at the end of a run, over the time of every test and not only the slowest few.
+ALL_TIMED = re.compile(r"^=+ slowest durations =+", re.M)
+PAID = {
+    "stack/e2e_real/test_build_and_copy.py",
+    "stack/e2e_real/test_real_account.py",
+}
 # A test that --durations does not list took less than the second it starts at.
 QUICK_MINUTES = 0.5 / 60
 # Two started stacks at once are what the memory of one slot holds.
 STACKS_AT_ONCE = 2
 # A test-vm.sh proof ends after an hour, so a part is planned well within it.
 MOST_MINUTES = 60
+# An estimate this close to it may be stopped.
+TIGHT_MINUTES = 50
 # What a proof spends before its first test: the clone and the environment.
 START_MINUTES = 2
 
@@ -71,11 +84,16 @@ class Timing:
     longest: float
 
 
-def timings(folders: Iterable[Path]) -> dict[str, Timing]:
-    """Each file's time in earlier results. A step seen twice counts once, slowest."""
+def timings(folders: Iterable[Path]) -> tuple[dict[str, Timing], list[str]]:
+    """Each file's time in earlier results, and the results that do not say it. A step
+    seen twice counts once, slowest."""
     steps: dict[str, dict[tuple[str, str], float]] = defaultdict(dict)
+    unread: list[str] = []
     for folder in folders:
         text = ANSI.sub("", (folder / "log.txt").read_text(errors="replace"))
+        if not ALL_TIMED.search(text):
+            unread.append(str(folder))
+            continue
         for path, test in PASSED.findall(text):
             steps[path].setdefault((test, "quick"), QUICK_MINUTES)
         for seconds, kind, path, test in TIMED.findall(text):
@@ -88,7 +106,21 @@ def timings(folders: Iterable[Path]) -> dict[str, Timing]:
             group = GROUP.search(test)
             in_turn[group[0] if group else test] += minutes
         found[path] = Timing(sum(in_turn.values()), max(in_turn.values()))
-    return found
+    return found, unread
+
+
+def test_root(path: str) -> str:
+    return "/".join(path.split("/")[:2])
+
+
+def guesses(known: dict[str, Timing]) -> dict[str, Timing]:
+    """The middle time of each test root, and of all under the name ""."""
+    totals: dict[str, list[float]] = defaultdict(list)
+    for path, timing in known.items():
+        totals[test_root(path)].append(timing.total)
+        totals[""].append(timing.total)
+    middles = {name: statistics.median(each) for name, each in totals.items()}
+    return {"": Timing(1.0, 1.0)} | {n: Timing(m, m) for n, m in middles.items()}
 
 
 def shared_stacks(root: Path) -> list[set[str]]:
@@ -125,8 +157,7 @@ def split(
     minutes: int,
 ) -> list[Part]:
     """Parts of one test root each, filled longest file first."""
-    middle = statistics.median(t.total for t in known.values()) if known else 1.0
-    guess = Timing(middle, middle)
+    guessed = guesses(known)
     left = set(files)
     units: list[Part] = []
     for wanted in [*together, *({path} for path in sorted(files))]:
@@ -134,11 +165,12 @@ def split(
         if not names:
             continue
         left -= set(names)
-        each = [known.get(path, guess) for path in names]
+        middle = guessed.get(test_root(names[0]), guessed[""])
+        each = [known.get(path, middle) for path in names]
         total = sum(timing.total for timing in each)
         # One stack serves them, so they run one after another.
         longest = total if len(names) > 1 else each[0].longest
-        units.append(Part("/".join(names[0].split("/")[:2]), names, total, longest))
+        units.append(Part(test_root(names[0]), names, total, longest))
     parts: list[Part] = []
     for unit in sorted(units, key=lambda unit: (-unit.total, unit.files)):
         room = [
@@ -163,8 +195,11 @@ def split(
     return sorted(parts, key=lambda part: (-part.minutes(workers), part.files))
 
 
-def python_files(root: Path, version: str, every: bool) -> list[str]:
-    """The files to run: what release.py requires, or all that pytest names."""
+def python_files(
+    root: Path, version: str, every: bool
+) -> tuple[list[str], dict[str, str]]:
+    """The files to run: what release.py requires, or all that pytest names. And the
+    files left out, each with why."""
     release = load("release")
     specs = release.PYTEST_PATHSPECS if every else release.SECURITY_PATHSPECS
     listed = release.execute(["git", "ls-files", *specs], root).splitlines()
@@ -174,17 +209,28 @@ def python_files(root: Path, version: str, every: bool) -> list[str]:
             *(release.security_files_of(listed, areas) | {release.ALWAYS_RUN}),
         ]
     needs_site = load("proof_tests").needs_built_site
-    return sorted(
-        path
-        for path in listed
-        if path.endswith(".py")
-        and not needs_site(path)
-        and release.TEST_DEFINITION.search((root / path).read_text())
-    )
+    left_out: dict[str, str] = {}
+    files = sorted(path for path in listed if path.endswith(".py"))
+    for path in files:
+        if path in PAID:
+            left_out[path] = "it spends money: a maintainer runs it by hand"
+        elif needs_site(path):
+            left_out[path] = "it reads the built site, which no proof builds"
+        elif not path.endswith("_security_test.py") and not (
+            release.TEST_DEFINITION.search((root / path).read_text())
+        ):
+            left_out[path] = "it defines no test"
+    return [path for path in files if path not in left_out], left_out
 
 
 def report(
-    parts: Sequence[Part], known: dict[str, Timing], *, sha: str, workers: int
+    parts: Sequence[Part],
+    known: dict[str, Timing],
+    *,
+    sha: str,
+    workers: int,
+    left_out: dict[str, str],
+    unread: Sequence[str],
 ) -> dict[str, object]:
     planned = []
     for part in parts:
@@ -206,7 +252,15 @@ def report(
         files=len(files),
         test_minutes=round(sum(part.total for part in parts)),
         longest_part_minutes=round(max((p.minutes(workers) for p in parts), default=0)),
+        # Their proof may be stopped before it ends.
+        may_not_fit=[
+            sorted(part.files)
+            for part in parts
+            if part.minutes(workers) >= TIGHT_MINUTES
+        ],
         without_a_time=sorted(path for path in files if path not in known),
+        results_without_times=list(unread),
+        left_out=left_out,
     )
 
 
@@ -224,16 +278,25 @@ def main(argv: list[str]) -> int:
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True
     )
-    known = timings(options.timings)
+    known, unread = timings(options.timings)
+    files, left_out = python_files(root, options.version, options.every)
     parts = split(
-        python_files(root, options.version, options.every),
+        files,
         known,
         shared_stacks(root),
         workers=options.workers,
         minutes=options.minutes,
     )
     sha = head.stdout.decode().strip()
-    print(json.dumps(report(parts, known, sha=sha, workers=options.workers), indent=2))
+    said = report(
+        parts,
+        known,
+        sha=sha,
+        workers=options.workers,
+        left_out=left_out,
+        unread=unread,
+    )
+    print(json.dumps(said, indent=2))
     return 0
 
 

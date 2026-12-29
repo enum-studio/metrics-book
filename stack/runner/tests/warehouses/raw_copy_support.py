@@ -327,11 +327,6 @@ class ServedShop:
         return shop
 
 
-@pytest.fixture(scope="session")
-def served_shops() -> list[ServedShop]:
-    return []
-
-
 @pytest.fixture
 def shop(
     loaded: RawShop,
