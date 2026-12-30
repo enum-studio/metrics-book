@@ -1,5 +1,5 @@
 {
-  "title": "See the thin margin earn more",
+  "title": "See which stock earns you more",
   "page": "/glossary/gmroi/",
   "made": "2026-12-30",
   "about": "GMROI is gross profit for each euro in stock. A product with a 30% margin can beat one with 60%, because it sells faster.",
@@ -12,11 +12,17 @@
   ],
   "note": "The two products are made up, to show the sum. The demo shop's year is 2025, read on 27 December 2026.",
   "still": {
-    "kind": "bars",
-    "title": "Gross profit per €1 in stock",
-    "bars": [
-      ["60% margin", 1.5, "1.5", "soft"],
-      ["30% margin", 2.4, "2.4"]
+    "hook": "Find stock that earns more",
+    "art": [
+      ["box", 60, 205, 210, 169, "soft", 14],
+      ["box", 370, 104, 210, 270, "good", 14],
+      ["text", "1.5", 165, 180, 80, "soft", "middle"],
+      ["text", "2.4", 475, 80, 80, "good", "middle"],
+      ["ring", 475, 52, 108, 54],
+      ["icon", "coins", 165, 290, 100, "ink"],
+      ["icon", "coins", 475, 240, 130, "ink"],
+      ["text", "60% margin", 165, 438, 48, "", "middle"],
+      ["text", "30% margin", 475, 438, 48, "", "middle"]
     ]
   },
   "scenes": [
@@ -25,14 +31,14 @@
       "head": ["In a year", "Slow", "Fast"],
       "beats": [
         {
-          "cap": "Two products, each with / €1,000 in stock",
+          "cap": "Say you hold €1,000 each / of two products",
           "rows": [
             ["Gross margin", "60%", "30%"],
             ["Gross profit", "€1,500", "€2,400"]
           ]
         },
         {
-          "cap": "Half the margin, / but more profit",
+          "cap": "Half the margin earns you / more profit here",
           "mark": ["€2,400", "30%"]
         }
       ],
@@ -43,7 +49,7 @@
       "title": "GMROI",
       "beats": [
         {
-          "cap": "GMROI: profit for each / euro tied up in stock",
+          "cap": "GMROI is your profit for / each euro in stock",
           "bars": [
             ["Slow and dear", 1.5, "1.5", "soft"],
             ["Fast and cheap", 2.4, "2.4"]
@@ -56,7 +62,7 @@
       "head": ["The whole of 2025", ""],
       "beats": [
         {
-          "cap": "A whole shop: / the same division",
+          "cap": "You divide a whole shop's / year the same way",
           "rows": [
             ["Gross profit", "€2,045,818"],
             ["Average stock, at cost", "€594,064"],
@@ -66,12 +72,12 @@
           "hold": 0.4
         },
         {
-          "cap": "It doesn't see packing / and sending, so check those"
+          "cap": "It leaves out packing and / sending, so check those"
         }
       ],
       "title": "A demo shop"
     }
   ],
-  "end": ["Before you drop a product", "See what GMROI leaves out, below."],
+  "end": ["Check before you drop stock", "See what GMROI leaves out, below."],
   "seconds": 22
 }

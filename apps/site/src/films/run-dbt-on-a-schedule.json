@@ -1,5 +1,5 @@
 {
-  "title": "Watch two dbt runs double the new rows",
+  "title": "Run your dbt schedule one run at a time",
   "page": "/blog/run-dbt-on-a-schedule/",
   "made": "2026-12-30",
   "about": "Two dbt runs start one second apart. Both succeed and the table has 7 rows for 5 orders. A lock stops the second run.",
@@ -11,12 +11,25 @@
   ],
   "note": "Made-up orders on Postgres 18.6 with dbt Core 1.12.8, with a five second sleep in the model. The lock is shown with sleep in place of dbt, and the commands are shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Orders", "5"],
-      ["Rows", "7", "low"]
-    ],
-    "sign": "!="
+    "hook": "Keep each order once",
+    "art": [
+      ["box", 0, 0, 330, 58, "", 12],
+      ["text", "order 1", 165, 44, 46, "ink"],
+      ["box", 0, 66, 330, 58, "", 12],
+      ["text", "order 2", 165, 110, 46, "ink"],
+      ["box", 0, 132, 330, 58, "", 12],
+      ["text", "order 3", 165, 176, 46, "ink"],
+      ["box", 0, 198, 330, 58, "", 12],
+      ["text", "order 4", 165, 242, 46, "ink"],
+      ["box", 0, 264, 330, 58, "", 12],
+      ["text", "order 5", 165, 308, 46, "ink"],
+      ["box", 0, 330, 330, 58, "bad", 12],
+      ["text", "order 4", 165, 374, 46, "ink"],
+      ["box", 0, 396, 330, 58, "bad", 12],
+      ["text", "order 5", 165, 440, 46, "ink"],
+      ["tile", "lock", 495, 190, 250, "good"],
+      ["text", "one run", 495, 400, 62, "good"]
+    ]
   },
   "scenes": [
     {
@@ -26,7 +39,7 @@
       "most": 10,
       "beats": [
         {
-          "cap": "A second run starts before / the first is done",
+          "cap": "Your second run starts / before the first is done",
           "blocks": [
             ["Run 1", 0, 5, "Read max(id)", "soft"],
             ["Run 2", 1, 6, "Read max(id)", "soft"]
@@ -48,7 +61,7 @@
       "head": ["", "Should be", "Table has"],
       "beats": [
         {
-          "cap": "Both exit 0. / The numbers are wrong.",
+          "cap": "Both exit 0, so check / your row counts",
           "rows": [
             ["Rows", "5", "7"],
             ["Total", "290", "350"]
@@ -63,7 +76,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "Take a lock first. / Sleep stands in for dbt",
+          "cap": "So you take a lock first. / Sleep stands in for dbt",
           "lines": [
             {
               "cmd": "python3 once.py dbt.lock sleep 5 &"
@@ -71,7 +84,7 @@
           ]
         },
         {
-          "cap": "Now the second run / doesn't start",
+          "cap": "Now your second run / stops at the lock",
           "lines": [
             {
               "cmd": "python3 once.py dbt.lock echo ran"
@@ -89,8 +102,8 @@
     }
   ],
   "end": [
-    "Cron, systemd or Airflow?",
-    "What each does with a second run is below."
+    "Choose your scheduler",
+    "See what each does with a second run, below."
   ],
   "seconds": 26
 }

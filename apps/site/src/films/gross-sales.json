@@ -1,5 +1,5 @@
 {
-  "title": "Watch gross sales shrink to net",
+  "title": "See your gross sales become net",
   "page": "/glossary/gross-sales/",
   "made": "2026-12-30",
   "about": "Gross sales are the list price of what customers bought. In a demo month €313,038 became €283,072 net. Shopify starts its gross sales lower.",
@@ -11,11 +11,19 @@
   ],
   "note": "October 2026 in our demo shop, read on 27 December 2026. The €100 item is the page's example.",
   "still": {
-    "kind": "cards",
-    "sign": "!=",
-    "cards": [
-      ["Here", "€100"],
-      ["Shopify", "€70", "low"]
+    "hook": "Watch what discounts take",
+    "art": [
+      ["box", 90, 0, 460, 460, "", 18],
+      ["text", "Gross", 125, 75, 48, "ink", "start"],
+      ["text", "€313,038", 515, 75, 54, "ink", "end"],
+      ["text", "-€7,213", 515, 170, 60, "ink", "end"],
+      ["icon", "tag", 165, 150, 76, "ink"],
+      ["text", "-€22,753", 515, 255, 60, "ink", "end"],
+      ["icon", "undo-2", 165, 235, 76, "ink"],
+      ["box", 125, 300, 390, 8, "ink", 4],
+      ["text", "Net", 125, 400, 48, "ink", "start"],
+      ["text", "€283,072", 515, 400, 62, "ink", "end"],
+      ["ring", 410, 150, 160, 52]
     ]
   },
   "scenes": [
@@ -24,18 +32,18 @@
       "title": "One month, without VAT",
       "beats": [
         {
-          "cap": "Gross sales: everything / sold, at list price",
+          "cap": "Your gross sales: all you / sold, at list price",
           "bars": [["Gross sales", 313038, "€313,038"]]
         },
         {
-          "cap": "Take off markdowns, / discounts and refunds",
+          "cap": "Take off your markdowns, / discounts and refunds",
           "bars": [
             ["Markdowns, discounts", 7213, "-€7,213", "low"],
             ["Refunds", 22753, "-€22,753", "low"]
           ]
         },
         {
-          "cap": "What's left is what / customers really paid",
+          "cap": "You're left with what / customers really paid",
           "bars": [["Net sales", 283072, "€283,072", "soft"]]
         }
       ]
@@ -45,11 +53,11 @@
       "sign": "!=",
       "beats": [
         {
-          "cap": "Careful: an item marked / down from €100 to €70",
+          "cap": "Say you mark an item down / from €100 to €70",
           "cards": [["Gross sales here", "€100"]]
         },
         {
-          "cap": "Shopify starts at the sale / price, so it says €70",
+          "cap": "Shopify starts at the sale / price, so it shows €70",
           "cards": [["Shopify's gross sales", "€70", "low"]]
         }
       ]
@@ -58,13 +66,13 @@
       "kind": "cards",
       "beats": [
         {
-          "cap": "Use it as the base: how / much do discounts take?",
+          "cap": "Now you can see how much / discounts take: 2.3%",
           "cards": [["€7,213 off €313,038", "2.3%"]],
           "hold": 0.6
         }
       ]
     }
   ],
-  "end": ["Keep an eye on 2.3%", "What a rising share means, below."],
+  "end": ["Keep your discounts in view", "What a rising share means, below."],
   "seconds": 22
 }

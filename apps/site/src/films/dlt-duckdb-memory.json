@@ -1,5 +1,5 @@
 {
-  "title": "Watch two dlt settings save gigabytes",
+  "title": "Load your rows with far less memory",
   "page": "/blog/dlt-duckdb-memory/",
   "made": "2026-12-30",
   "about": "The same dlt load into DuckDB took 2,092 MiB and 19 seconds with the defaults, and 306 MiB and 10 seconds with two settings changed.",
@@ -11,11 +11,18 @@
   ],
   "note": "dlt 1.31.0 and DuckDB 1.5.6 on a Mac, 28 December 2026, made-up rows, run once each. The code is shortened.",
   "still": {
-    "kind": "bars",
-    "title": "One dlt load, peak MiB",
-    "bars": [
-      ["Defaults", 2092, "2,092", "low"],
-      ["2 settings", 306, "306", ""]
+    "hook": "Load with less memory",
+    "art": [
+      ["box", 24, 16, 250, 430, "bad", 22],
+      ["text", "2,092", 149, 232, 84, "ink", "middle"],
+      ["text", "MiB", 149, 296, 48, "ink", "middle"],
+      ["box", 396, 58, 150, 72, "warn", 36],
+      ["box", 480, 66, 56, 56, "ink", 28],
+      ["box", 396, 154, 150, 72, "warn", 36],
+      ["box", 480, 162, 56, 56, "ink", 28],
+      ["text", "2 settings", 476, 276, 46, "warn", "middle"],
+      ["box", 356, 310, 250, 136, "good", 22],
+      ["text", "306 MiB", 481, 398, 58, "ink", "middle"]
     ]
   },
   "scenes": [
@@ -24,7 +31,7 @@
       "title": "load.py",
       "beats": [
         {
-          "cap": "A plain dlt load / into DuckDB",
+          "cap": "You load your rows / with a plain dlt run",
           "lines": [
             {
               "code": "pipeline.run(source)"
@@ -32,7 +39,7 @@
           ]
         },
         {
-          "cap": "A million rows take / two gigabytes",
+          "cap": "A million rows peak / at 2,092 MiB",
           "lines": [
             {
               "bad": "peak 2,092 MiB, 19 s"
@@ -46,7 +53,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "By default, the rows arrive / as long SQL text",
+          "cap": "By default your rows / travel as long SQL text",
           "steps": [
             ["dlt writes", "insert into ... values"],
             ["Your process", "takes the text apart", "low"]
@@ -59,7 +66,7 @@
       "title": "load.py",
       "beats": [
         {
-          "cap": "Change two settings",
+          "cap": "Change two settings / in your script",
           "lines": [
             {
               "code": "dlt.config[\"load.workers\"] = 1"
@@ -79,7 +86,7 @@
       "title": "Peak memory, MiB",
       "beats": [
         {
-          "cap": "Same rows, / far less memory",
+          "cap": "You keep the same rows / and save memory",
           "bars": [
             ["Defaults, 19 s", 2092, "2,092", "low"],
             ["jsonl", 660, "660", "soft"],
@@ -90,9 +97,6 @@
       ]
     }
   ],
-  "end": [
-    "One trap comes with jsonl",
-    "It's under the video, with the script."
-  ],
+  "end": ["Same rows, less memory", "The script and one trap are below."],
   "seconds": 23
 }

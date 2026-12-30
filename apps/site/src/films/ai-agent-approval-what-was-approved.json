@@ -1,5 +1,5 @@
 {
-  "title": "Watch a yes to 400 send an order for 600",
+  "title": "Watch your yes to 400 send 600",
   "page": "/blog/ai-agent-approval-what-was-approved/",
   "made": "2026-12-30",
   "about": "You approve an order at 400 and 600 goes out, because the price moved. Tie the yes to the values on the screen and compare them again when sending.",
@@ -11,12 +11,19 @@
   ],
   "note": "The order and prices are an example. The output is from the post's Python sample, on Python 3.13 and 3.15, shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["You saw", "400"],
-      ["Sent", "600", "low"]
-    ],
-    "sign": "!="
+    "hook": "Approve exactly what you saw",
+    "art": [
+      ["box", 0, 20, 350, 420, "", 30],
+      ["text", "100 mugs", 175, 100, 48, "ink"],
+      ["text", "400", 175, 240, 120, "ink"],
+      ["box", 45, 310, 260, 90, "good", 18],
+      ["text", "Approve", 175, 372, 52, "ink"],
+      ["pointer", 264, 372, 80],
+      ["arrow", 372, 206, 440, 206, "warn"],
+      ["text", "now", 540, 92, 46, "soft"],
+      ["text", "600", 540, 240, 100, "bad"],
+      ["ring", 540, 205, 96, 88]
+    ]
   },
   "scenes": [
     {
@@ -29,7 +36,7 @@
           "rows": [["You read it", "4", "400"]]
         },
         {
-          "cap": "The price moves, / and 600 goes out",
+          "cap": "Then the price moves, / and 600 goes out",
           "rows": [["It was sent", "6", "600"]],
           "bad": ["600"],
           "hold": 0.6
@@ -40,7 +47,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "So tie the yes / to what was on screen",
+          "cap": "So tie your yes / to what was on screen",
           "steps": [
             ["Show", "the values the action would use now"],
             ["Digest", "of everything shown"],
@@ -54,7 +61,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "The price moved, / so the click is refused",
+          "cap": "Now your click is refused, / and you see the new total",
           "lines": [
             {
               "out": "the person sees: 400"
@@ -66,7 +73,7 @@
           "bad": ["refused"]
         },
         {
-          "cap": "A yes to 600 sends 600, / and only once",
+          "cap": "Say yes to 600, and / your order goes out once",
           "lines": [
             "gap",
             {
@@ -88,6 +95,6 @@
       ]
     }
   ],
-  "end": ["The sample is one file", "Run it from the post below."],
+  "end": ["Tie each yes to its values", "Run the sample from the post."],
   "seconds": 26
 }

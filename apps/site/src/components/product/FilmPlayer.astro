@@ -12,10 +12,9 @@
 // (src/lib/films.ts) is not on screen: a screen reader and search engines get it.
 // Until a film plays, the still and one button stand in for the browser's
 // controls, which would lie over it; without JavaScript the controls stay.
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { jsonLd } from "../../lib/articles";
-import { FILMS, storyText, type FilmName } from "../../lib/films";
+import { FILMS, film as file, storyText, type FilmName } from "../../lib/films";
 
 type Props = { title: string; film: FilmName } | { story: string };
 
@@ -30,13 +29,6 @@ const cuts = [
 // AV1 with 10 bits at level 4.0, as films.py writes it. A browser that can't
 // play it takes the H.264 file below it, and a story has only that one.
 const AV1 = 'video/mp4; codecs="av01.0.08M.10"';
-// A browser keeps a film's files for a week, so a file made again needs a new
-// address.
-const file = (name: string) => {
-  const bytes = readFileSync(`public/films/${name}`);
-  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
-  return `/films/${name}?v=${version}`;
-};
 const address = (file: string) => new URL(`/films/${file}`, Astro.site).href;
 const data = jsonLd({
   "@type": "VideoObject",
@@ -53,11 +45,11 @@ const data = jsonLd({
 <div>
   {
     cuts.map((cut) => (
-      <div class:list={["film", cut.name]} data-film>
+      <div class:list={["film", cut.name, { story: "story" in props }]} data-film>
         <img
           src={file(`${film}-${cut.name}.webp`)}
           width={cut.width}
-          height={cut.height}
+          height={cut.name === "tall" && "story" in props ? cut.width : cut.height}
           alt=""
           loading="lazy"
           decoding="async"
@@ -102,6 +94,7 @@ const data = jsonLd({
     button.hidden = false;
     button.addEventListener("click", () => {
       button.hidden = true;
+      film.classList.add("playing");
       video.controls = true;
       video.focus();
       void video.play();
@@ -146,6 +139,14 @@ const data = jsonLd({
     color: var(--on-accent);
     transition: transform 160ms ease;
   }
+  /* A story's still is dark green. */
+  .story button {
+    color: #fff;
+  }
+  .story svg {
+    background: #fff;
+    color: #1f3d30;
+  }
   /* In an article the film is half as wide, and a full button would lie on the
      still's card. */
   .wide svg {
@@ -176,6 +177,15 @@ const data = jsonLd({
   }
   .tall {
     display: none;
+  }
+  /* A story's still is square on a phone, and the film takes its own height. */
+  .tall.story:not(.playing) {
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 20px;
+  }
+  .tall.story svg {
+    width: 48px;
   }
   @media (max-width: 639px) {
     .wide {

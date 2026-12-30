@@ -1,16 +1,20 @@
 ---
-title: "Human approval for AI agents: what did the person approve?"
-description: "A yes to a tool's name says little. Show the person the values the action would use now, take a digest of them, and check it again when they press."
-headline: "Approving an AI agent's action: show the exact values, then check"
+title: "How to build human approval into an AI agent"
+description: "Show the person the values your agent's action would use now, take a digest of them, and compare again when they press approve."
+headline: "How to build human approval into an AI agent"
+lede: "Build an approval where your yes holds only for the values you saw."
 topic: AI agents
 published: 2026-12-29
-cover: { text: "saw 400, sent 600", note: "The price moved between the question and the yes" }
 related: [blog/retry-timeout-duplicate-orders, glossary/writeback, glossary/mcp-server]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You ask a person to approve what your agent wants to do, and the values can change before it runs. Tie the yes to the values on the screen: show what the action would use now, take a digest of it, and compare again at the moment of sending. If anything differs, refuse and show what's new.
+
 Say an assistant asks to send an order for 100 mugs, and you approve. The price was 4 when you read the request and 6 when the order left. You approved a call to `send_order`, and 600 went out where you'd seen 400.
 
-So tie the yes to the values on the screen. Show what the action would use now, take a digest of it, and compare again at the moment of sending. If anything differs, refuse and show the new values.
+## Decide what each change should do
 
 | Between the question and the send | What should happen |
 |---|---|
@@ -20,7 +24,16 @@ So tie the yes to the values on the screen. Show what the action would use now, 
 | The person loses the right to do it | Nothing is sent |
 | The person clicks twice, or clicks yes and no | One answer counts |
 
-## Compare at the moment of the yes
+## Compare the values when the yes arrives
+
+<Flow
+  caption="What your server does before and after a yes."
+  steps={[
+    { icon: "eye", name: "Show", note: "the values now" },
+    { icon: "signature", name: "Digest", note: "of what's shown" },
+    { icon: "equal", name: "Compare", note: "when the yes arrives" },
+  ]}
+/>
 
 This sample plays the obvious way first, then the one that checks:
 
@@ -100,40 +113,40 @@ click: already answered
 orders sent: 1
 ```
 
-`begin immediate` is SQLite's way of letting one writer in at a time. In Postgres you'd lock the request's row with `for update`. That lock doesn't stop the price from changing, so write the values you checked into the order, as the sample does, and don't read them again.
+`begin immediate` is SQLite's way of letting one writer in at a time. In Postgres you'd lock the request's row with `for update`. The price can still change under that lock, so write the values you checked into the order, as the sample does, and use those.
 
-## Show what the action would do, not what the assistant says
+## Show what your action would really do
 
-The assistant's own summary of its request proves nothing. Run the action as the person, without doing it, and show what that run decided on: the record's name and current values, the units, old text under new, and whether it may delete something. What the assistant wrote can stand beside that, marked as its own.
+Treat the assistant's own summary of its request as a claim. Run the action as the person, without doing it, and show what that run decided on: the record's name and current values, the units, old text under new, and whether it may delete something. What the assistant wrote can stand beside that, marked as its own.
 
-Whatever the digest covers has to be on the page in words, so the person can read what they're approving: which note gets hidden, and not only that one will. If they may not read the record, don't give them an Approve button.
+Put whatever the digest covers on the page in words, so your user can read what they're approving: which note gets hidden, as well as that one will. Keep the Approve button for people who may read the record.
 
-Keep the whole request as well: the action, the target, every typed value. If the page reads one thing from your store and the send reads it again from somewhere else, you have two requests. Strip control characters and text direction marks before you store it, so the page can't show something in another order than it'll be sent.
+Keep the whole request as well: the action, the target, every typed value. If the page reads one thing from your store and the send reads it again from somewhere else, you have two requests. Strip control characters and text direction marks before you store it, so the page shows things in the order they'll be sent.
 
-## Put the yes on a page of your own
+## Put the yes on your own page
 
-The tool call changes nothing. It stores the request and answers with a link, and the person opens that in their own browser. Four rules for the page:
+Let the tool call change nothing. It stores the request and answers with a link, and the person opens that in their own browser. Four rules for your page:
 
 - **The person signed in there is the one whose assistant asked.** Check it.
 - **Opening the link does nothing.** Mail scanners and link previews open links too, so only the button counts.
 - **A request ends.** Ours do after a day, or when the assistant's connection ends.
-- **What's on screen stays put.** We got this wrong at first. The open page could fetch new values, for example when you came back from another tab, and Approve then stood for those. The check passed, although nobody had read the new values. Now the page stays as you read it, and says so when something has changed.
+- **What's on screen stays put.** We got this wrong at first. The open page could fetch new values, for example when you came back from another tab, and Approve then stood for those. The check passed, although the new values were unread. Now the page stays as you read it, and says so when something has changed.
 
-Give the assistant a second tool, so it can ask what became of its request.
+Give your assistant a second tool, so it can ask what became of its request.
 
-## Why the client's own approve button isn't enough
+## Add your own check behind the client's button
 
-Keep it on. The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28, says clients should prompt for confirmation on sensitive operations and show the tool's inputs. But that prompt is about the call: a name and its arguments. It doesn't know today's price, and your server can't see whether anyone pressed it.
+The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28, says clients should prompt for confirmation on sensitive operations and show the tool's inputs. Keep the client's button on, and add your own check behind it. The client's prompt is only about the call: a name and its arguments. Today's price is outside it, and your server can't see whether anyone pressed it.
 
-MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), where the server asks the person something through the client. In form mode the answer comes back from the client, so you're trusting it to say that a person said yes. URL mode sends the person to your own page, and there `accept` only means they agreed to open the link. You still need everything above on that page.
+MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), where your server asks the person something through the client. In form mode the answer comes back from the client, so you're trusting it to say that a person said yes. URL mode sends the person to your own page, and there `accept` only means they agreed to open the link. You still need everything above on that page.
 
-## When this is too much
+## Use this where a mistake costs you
 
 You need a table of waiting requests, a page that can run any action dry, expiry and locking. The person has to leave the chat, and a page that asks again after every small change will annoy them if the values move every minute.
 
-Skip it for reads, and for changes that are cheap to undo. Use it when money, goods or messages are sent, or when something is deleted. If you have time for one piece only, take the comparison in the sample.
+Skip it for reads, and for changes that are cheap to undo. Use it when your agent sends money, goods or messages, or when something is deleted. If your team has time for one piece only, take the comparison in the sample.
 
-## How ours is built
+## See how ours is built
 
 In Metrics Book this came with version 0.6.0, for the actions a project has opened to assistants. The digest is an HMAC with a secret only the server has, over [who asked, what was sent, everything the dry run found and the text of the page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/assistant-requests.ts). The request is marked answered [in the same transaction that queues the action](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0179_assistant_request.sql).
 

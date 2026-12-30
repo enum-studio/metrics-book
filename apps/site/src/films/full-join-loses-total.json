@@ -1,5 +1,5 @@
 {
-  "title": "Watch one row lose the ad spend total",
+  "title": "Keep your total on every row of a FULL JOIN",
   "page": "/blog/full-join-loses-total/",
   "made": "2026-12-30",
   "about": "Ad spend is one total of 100, copied onto every order. A full join adds one more order afterwards, and that row gets NULL, with no error.",
@@ -11,15 +11,25 @@
   ],
   "note": "The orders, refunds and ad spend are made up. The answer is DuckDB's, as the post shows it. The queries and column names are shortened.",
   "still": {
-    "kind": "table",
-    "head": ["order_id", "ad_spend"],
-    "rows": [
-      ["1", "100"],
-      ["2", "100"],
-      ["3", "100"],
-      ["4", "NULL"]
-    ],
-    "bad": ["NULL"]
+    "hook": "Keep totals on every row",
+    "art": [
+      ["box", 20, 0, 600, 98, "", 18],
+      ["icon", "receipt", 92, 49, 66, "ink"],
+      ["text", "100", 520, 72, 66, "ink"],
+      ["box", 160, 40, 210, 18, "soft", 9],
+      ["box", 20, 115, 600, 98, "", 18],
+      ["icon", "receipt", 92, 164, 66, "ink"],
+      ["text", "100", 520, 187, 66, "ink"],
+      ["box", 160, 155, 210, 18, "soft", 9],
+      ["box", 20, 230, 600, 98, "", 18],
+      ["icon", "receipt", 92, 279, 66, "ink"],
+      ["text", "100", 520, 302, 66, "ink"],
+      ["box", 160, 270, 210, 18, "soft", 9],
+      ["outline", 23, 348, 594, 106],
+      ["icon", "receipt", 92, 401, 66, "warn"],
+      ["box", 160, 392, 210, 18, "warn", 9],
+      ["text", "NULL", 510, 425, 70, "warn"]
+    ]
   },
   "scenes": [
     {
@@ -27,7 +37,7 @@
       "title": "Every row should show 100",
       "beats": [
         {
-          "cap": "Put the ad total on sales, / then add the refunds",
+          "cap": "Put your ad total on sales, / then add the refunds",
           "lines": [
             {
               "code": "from s"
@@ -48,7 +58,7 @@
       "head": ["order", "sales", "ads", "refund"],
       "beats": [
         {
-          "cap": "Three rows / look right",
+          "cap": "Your first three rows / look right",
           "rows": [
             ["1", "100", "100", "NULL"],
             ["2", "50", "100", "20"],
@@ -60,7 +70,7 @@
           "rows": [["4", "NULL", "NULL", "30"]]
         },
         {
-          "cap": "No error, / no warning",
+          "cap": "The query runs, / so check your totals",
           "hold": 0.5
         }
       ]
@@ -70,7 +80,7 @@
       "title": "The fix",
       "beats": [
         {
-          "cap": "Build the full list first, / join the total last",
+          "cap": "So you build the full list / first, then add the total",
           "lines": [
             {
               "code": "from (s full join r using (order_id))"
@@ -89,7 +99,7 @@
       "head": ["order_id", "ad_spend"],
       "beats": [
         {
-          "cap": "All four rows / show 100",
+          "cap": "Now all four of your rows / show 100",
           "rows": [
             ["1", "100"],
             ["2", "100"],
@@ -102,6 +112,6 @@
       ]
     }
   ],
-  "end": ["Dates hide it even better", "See how, under the video."],
+  "end": ["Keep every total", "See how dates hide it, under the video."],
   "seconds": 27
 }

@@ -1,5 +1,5 @@
 {
-  "title": "See state:modified skip two changed models",
+  "title": "Catch the changes state:modified skips",
   "page": "/blog/dbt-state-modified-misses/",
   "made": "2026-12-30",
   "about": "A macro edit and a new var change three models. dbt-core 1.12.6 lists only one of them, so build everything when shared files change.",
@@ -12,12 +12,21 @@
   ],
   "note": "Run on a small dbt-duckdb project with dbt-core 1.12.6 and dbt 2.0.20. The CI script is shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Models changed", "3"],
-      ["dbt listed", "1", "low"]
-    ],
-    "sign": "!="
+    "hook": "Build what really changed",
+    "art": [
+      ["box", 0, 10, 640, 130, "", 18],
+      ["icon", "file-code", 65, 75, 70, "ink"],
+      ["mono", "direct", 130, 92, 52, "ink"],
+      ["icon", "circle-check", 565, 75, 80, "good"],
+      ["box", 0, 165, 640, 130, "bad", 18],
+      ["icon", "file-code", 65, 230, 70, "ink"],
+      ["mono", "passed", 130, 247, 52, "ink"],
+      ["icon", "eye-off", 565, 230, 80, "ink"],
+      ["box", 0, 320, 640, 130, "bad", 18],
+      ["icon", "file-code", 65, 385, 70, "ink"],
+      ["mono", "uses_var", 130, 402, 52, "ink"],
+      ["icon", "eye-off", 565, 385, 80, "ink"]
+    ]
   },
   "scenes": [
     {
@@ -25,7 +34,7 @@
       "title": "Two edits",
       "beats": [
         {
-          "cap": "Edit a macro and a var: / three models change",
+          "cap": "Say you edit a macro and / a var: three models change",
           "lines": [
             {
               "code": "macro clean:  trim  -> ltrim"
@@ -42,7 +51,7 @@
       "title": "dbt-core 1.12.6",
       "beats": [
         {
-          "cap": "Ask dbt what changed: / it names one",
+          "cap": "Ask dbt what changed, / and you get one name",
           "lines": [
             {
               "cmd": "dbt ls -s state:modified \\"
@@ -62,7 +71,7 @@
       "head": ["Model", "1.12", "2.0"],
       "beats": [
         {
-          "cap": "A macro passed along / is missed by 1.12",
+          "cap": "A macro you pass along / slips past dbt 1.12",
           "rows": [
             ["direct", "listed", "listed"],
             ["passed", "missed", "listed"]
@@ -70,7 +79,7 @@
           "bad": ["missed"]
         },
         {
-          "cap": "A new var is missed / by both",
+          "cap": "Your new var slips past / both versions",
           "rows": [["uses_var", "missed", "missed"]],
           "bad": ["missed"]
         }
@@ -81,7 +90,7 @@
       "title": "CI, shortened",
       "beats": [
         {
-          "cap": "So if shared files changed, / build everything",
+          "cap": "So build everything when / your shared files change",
           "lines": [
             {
               "code": "if git diff --quiet $BUILT_SHA \\"
@@ -109,8 +118,8 @@
     }
   ],
   "end": [
-    "What else does it miss?",
-    "The whole list of cases is under the video."
+    "Keep your models current",
+    "See which other changes to watch, in the post."
   ],
   "seconds": 27
 }

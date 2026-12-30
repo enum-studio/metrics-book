@@ -1,5 +1,5 @@
 {
-  "title": "Watch a Postgres query get faster with JIT off",
+  "title": "Check whether JIT slows your Postgres query",
   "page": "/blog/postgres-jit-slow-query/",
   "made": "2026-12-30",
   "about": "On a table with 100 partitions, Postgres JIT compiled 1,224 functions and made the query slower: 3.9 seconds with it on, 3.2 with it off.",
@@ -11,11 +11,16 @@
   ],
   "note": "8 million made-up rows, postgres:18.6 image, one CPU, 2 GB, 29 December 2026. The middle of five runs. Plan and query shortened.",
   "still": {
-    "kind": "bars",
-    "title": "One query, Postgres 18.6",
-    "bars": [
-      ["JIT on", 3.9, "3.9 s", "low"],
-      ["JIT off", 3.2, "3.2 s"]
+    "hook": "Test it without JIT",
+    "art": [
+      ["box", 120, 30, 400, 180, "soft", 90],
+      ["circle", 210, 120, 66, ""],
+      ["box", 144, 54, 132, 132, "ink", 66],
+      ["text", "JIT off", 392, 150, 72, "ink"],
+      ["text", "3.9 s", 130, 360, 80, "bad"],
+      ["arrow", 260, 332, 370, 332, "warn"],
+      ["text", "3.2 s", 505, 368, 108, "good"],
+      ["text", "100 partitions", 320, 450, 46, "soft"]
     ]
   },
   "scenes": [
@@ -24,7 +29,7 @@
       "title": "psql",
       "beats": [
         {
-          "cap": "A slow plan ends / in a JIT block",
+          "cap": "Your slow plan ends / in a JIT block",
           "lines": [
             {
               "cmd": "explain (analyze) select ...;"
@@ -41,7 +46,7 @@
           "mark": ["1224"]
         },
         {
-          "cap": "It made 1,224 functions, / for 100 partitions",
+          "cap": "It made 1,224 functions / for your 100 partitions",
           "hold": 0.3
         }
       ]
@@ -52,7 +57,7 @@
       "most": 5.2,
       "beats": [
         {
-          "cap": "On one table JIT made no / difference we could see",
+          "cap": "On one table we saw / about the same time",
           "bars": [
             ["JIT on", 5.1, "5.1 s", "soft"],
             ["JIT off", 5.2, "5.2 s", "soft"]
@@ -66,17 +71,17 @@
       "most": 5.2,
       "beats": [
         {
-          "cap": "On 100 partitions, JIT on: / 3.9 seconds",
+          "cap": "On 100 partitions with JIT: / 3.9 seconds",
           "bars": [["JIT on", 3.9, "3.9 s", "low"]]
         },
         {
-          "cap": "set jit = off: / 3.2 seconds",
+          "cap": "Turn it off and you get / 3.2 seconds",
           "bars": [["JIT off", 3.2, "3.2 s"]],
           "hold": 0.4
         }
       ]
     }
   ],
-  "end": ["Off, higher or on", "How to decide is under the video."],
+  "end": ["Decide where JIT pays", "Off, higher or on: how to choose."],
   "seconds": 22
 }

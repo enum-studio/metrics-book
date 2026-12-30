@@ -1,17 +1,29 @@
 ---
-title: "Your own street map from a Postgres table, no map service or API key"
+title: "How to host your own street map in Postgres"
 description: "Cut one city out of the Protomaps build of OpenStreetMap, keep its vector tiles in Postgres and draw them with MapLibre. About 11 MB for central Lisbon."
-headline: "Your own street map from a Postgres table"
+headline: "How to host your own street map in Postgres"
+lede: "Serve your own city's street map from Postgres, with your visitors talking only to you."
 topic: Postgres and Node.js
 featured: true
 published: 2026-12-29
-cover: { text: "280 tiles, 10.5 MB", note: "Lisbon's streets, zoom 11 to 15" }
 related: [blog/postgres-has-anything-changed, blog/postgres-connection-crashes-node, blog/docker-build-cache-fills-disk]
 ---
 
-If your map covers a few cities, you don't need a map service. A street map tile is a small file with an address made of three numbers, zoom, column and row. The streets of a city like Lisbon take a few hundred of them, and a Postgres table with that address as its key can serve them. No API key, and no visitor's browser telling another company which streets they looked at.
+import Flow from "../../components/article/drawings/Flow.astro";
 
-The data comes from [Protomaps](https://docs.protomaps.com/basemaps/downloads), which builds OpenStreetMap into one file of the whole planet every day, in a format called PMTiles. You don't download that file. You read the parts you need with HTTP range requests.
+If your map covers a few cities, you can serve it yourself. A street map tile is a small file with an address made of three numbers, zoom, column and row. The streets of a city like Lisbon take a few hundred of them, and a Postgres table with that address as its key can serve them. It works without an API key, and no other company sees which streets your visitors looked at.
+
+<Flow
+  caption="Your whole chain, from the planet file to the browser."
+  steps={[
+    { icon: "globe", name: "Planet file", note: "built by Protomaps" },
+    { icon: "scissors", name: "Cut", note: "your city's tiles" },
+    { icon: "database", name: "Postgres", note: "one row per tile" },
+    { icon: "map", name: "MapLibre", note: "draws the streets", look: "good" },
+  ]}
+/>
+
+The data comes from [Protomaps](https://docs.protomaps.com/basemaps/downloads), which builds OpenStreetMap into one file of the whole planet every day, in a format called PMTiles. You read only the parts you need, with HTTP range requests.
 
 ## See how big your city is
 
@@ -90,9 +102,9 @@ one tile: 136033 bytes, gzip: True
 
 Eight requests told us the size of a city inside a 140 GB file. The archive keeps tiles that sit near each other on the map near each other in the file, and identical ones only once, so a city is a handful of runs of bytes.
 
-A build stays online for about a week, so the script asks for the one from two days ago. It's also a free service that somebody pays for. Protomaps [discourages linking to these files](https://docs.protomaps.com/basemaps/downloads) from an application: cut your copy, and serve that.
+A build stays online for about a week, so your script asks for the one from two days ago. It's also a free service that somebody pays for. Protomaps [discourages linking to these files](https://docs.protomaps.com/basemaps/downloads) from an application: cut your copy, and serve that.
 
-## Cut the file
+## Cut your city's file
 
 The [`pmtiles` command](https://docs.protomaps.com/pmtiles/cli), a single binary, does the cutting. Put in the date of a recent build. The address follows their naming today, and they say it may change.
 
@@ -103,9 +115,9 @@ pmtiles extract https://build.protomaps.com/20261226.pmtiles lisbon.pmtiles \
 
 The cut also holds zoom 0 to 10, 13 more tiles for Lisbon. We haven't run this command ourselves for this post. Our own job reads the ranges itself, and to test the steps below we wrote a file of 15 tiles with the Python package.
 
-## Two tables
+## Store your tiles in two tables
 
-One table says which set of tiles you have, the other holds them.
+One table says which set of tiles you have, and the other holds them.
 
 ```sql
 create table map_tile_set (version text primary key, build text not null);
@@ -147,7 +159,7 @@ Run it as `python load.py lisbon.pmtiles v1 20261226`, with `psycopg[binary]` an
 
 ## Serve a tile by its key
 
-Tiles are gzip already, so send them as they are and say so in the header.
+Your tiles are gzip already, so send them as they are and say so in the header.
 
 ```python
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -239,15 +251,15 @@ And the page, with [MapLibre GL JS](https://maplibre.org) from `npm i maplibre-g
 
 Run `python serve.py` and open `http://127.0.0.1:8931/`. We got Lisbon's streets, buildings and riverfront, and every request the browser made went to our own server. We tried it on Postgres 18.6 with MapLibre 6.22.0 and 6.23.1.
 
-The page has no street names and no icons, which would need font and sprite files. Add them from your own server if you need them. The `roads` layer holds ferry lines too, so you'll see some streets on the water until you filter them out. This server also opens a database connection for each tile and asks nobody who they are, so put a pool and your own sign-in in front before real use.
+The page has no street names and no icons, which would need font and sprite files. Add them from your own server if you need them. The `roads` layer holds ferry lines too, so you'll see some streets on the water until you filter them out. This server also opens a database connection for each tile and answers whoever asks, so put a pool and your own sign-in in front before real use.
 
-## Credit the two projects
+## Give credit to both projects
 
-OpenStreetMap's data is under the Open Database License, and [you have to credit it and make the licence clear](https://www.openstreetmap.org/copyright); a link to that page does the second. Protomaps' [own example](https://docs.protomaps.com/basemaps/maplibre) credits both projects, as the page above does. On a screenshot or an export nobody can click a link, so print the address, openstreetmap.org/copyright.
+OpenStreetMap's data is under the Open Database License, and [you have to credit it and make the licence clear](https://www.openstreetmap.org/copyright); a link to that page does the second. Protomaps' [own example](https://docs.protomaps.com/basemaps/maplibre) credits both projects, as the page above does. On a screenshot or an export a link can't be clicked, so print the address, openstreetmap.org/copyright.
 
-## What we store
+## Plan your storage from ours
 
-In Metrics Book, a report can show points on a street map, and a job fetches the tiles for the places its pages name. It takes more than the city's box: the whole world to zoom 5, and the country around at zoom 6 to 10, so that zooming out doesn't end in blank space. Measured on 15 December 2026:
+In Metrics Book, a report can show points on a street map, and a job fetches the tiles for the places its pages name. It takes more than the city's box: the whole world to zoom 5, and the country around at zoom 6 to 10, so that zooming out still shows a map. Measured on 15 December 2026:
 
 | Places | Tiles | Stored | Requests to fetch |
 |---|---|---|---|
@@ -258,12 +270,12 @@ The world is about 15 MB of that. Expect 8 to 45 MB for each further city, by it
 
 The job also [trusts nothing it reads](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/map_tiles/archive.py): a tile file comes from somewhere else, so every length is checked before it's asked for or unpacked, in a separate process that can be killed.
 
-## When something else is better
+## Know when another way fits better
 
-- **A country or a continent.** Several gigabytes don't belong in your application's database. Put the PMTiles file in object storage and let the browser read ranges from it, which the format was made for.
+- **A country or a continent.** Keep several gigabytes out of your application's database. Put the PMTiles file in object storage and let the browser read ranges from it, which the format was made for.
 - **Your own shapes as tiles,** drawn from data that changes. A tile server such as [Martin](https://maplibre.org/martin/) builds them from PostGIS.
-- **Address search, routes or satellite pictures.** Tiles give you a drawing of streets and nothing more.
-- **A small public page with light traffic** and no wish to run anything. A hosted map service is less work. Read its terms: OpenStreetMap's own tile server, for one, [forbids downloading ahead of use](https://operations.osmfoundation.org/policies/tiles/) and promises no availability.
+- **Address search, routes or satellite pictures.** Tiles give you a drawing of streets, and only that.
+- **A small public page with light traffic** when you'd rather skip running a server. A hosted map service is less work. Read its terms: OpenStreetMap's own tile server, for one, [forbids downloading ahead of use](https://operations.osmfoundation.org/policies/tiles/) and promises no availability.
 
 For the case in between, a few places inside an application that already has Postgres, the whole chain is short:
 

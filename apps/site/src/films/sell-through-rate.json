@@ -1,5 +1,5 @@
 {
-  "title": "See one shop get three rates",
+  "title": "See your sell-through with its period",
   "page": "/glossary/sell-through-rate/",
   "made": "2026-12-30",
   "about": "Sell-through rate is the share of available stock that sold. The same demo shop had 14.0% in a month and 65.7% in a year, so name the period.",
@@ -11,11 +11,18 @@
   ],
   "note": "The same demo shop each time, read on 27 December 2026. The 95% is the page's example.",
   "still": {
-    "kind": "bars",
-    "title": "One shop, sell-through",
-    "bars": [
-      ["A month", 14.0, "14.0%", "soft"],
-      ["A year", 65.7, "65.7%"]
+    "hook": "Name the period you measure",
+    "art": [
+      ["icon", "shirt", 60, 50, 100],
+      ["text", "1 month", 135, 70, 54, "", "start"],
+      ["box", 0, 120, 640, 90, "soft", 18],
+      ["box", 0, 120, 90, 90, "warn", 18],
+      ["text", "14.0%", 620, 86, 76, "warn", "end"],
+      ["icon", "shirt", 60, 300, 100],
+      ["text", "1 year", 135, 320, 54, "", "start"],
+      ["box", 0, 370, 640, 90, "soft", 18],
+      ["box", 0, 370, 420, 90, "good", 18],
+      ["text", "65.7%", 620, 336, 76, "good", "end"]
     ]
   },
   "scenes": [
@@ -25,18 +32,18 @@
       "title": "One demo shop",
       "beats": [
         {
-          "cap": "Of the stock you had, / a month sold 14.0%",
+          "cap": "Say a month sold 14.0% / of the stock you had",
           "bars": [["October 2026", 14.0, "14.0%"]]
         },
         {
-          "cap": "The same shop over / longer periods",
+          "cap": "Your shop over longer / periods shows more",
           "bars": [
             ["Jul to Sep 2026", 28.5, "28.5%"],
             ["All of 2025", 65.7, "65.7%"]
           ]
         },
         {
-          "cap": "More days, higher rate. / Always name the period.",
+          "cap": "More days, higher rate, / so you name the period",
           "mark": ["October 2026", "All of 2025"]
         }
       ]
@@ -46,7 +53,7 @@
       "title": "Sell-through rate",
       "beats": [
         {
-          "cap": "It's what sold and stayed, / over what you had",
+          "cap": "Count what sold and stayed / against what you had",
           "lines": [
             {
               "code": "sold - returned"
@@ -65,7 +72,7 @@
       "kind": "cards",
       "beats": [
         {
-          "cap": "And high isn't always good: / it's nearly sold out",
+          "cap": "A high rate can mean / you're nearly sold out",
           "cards": [["After three weeks", "95%", "low"]]
         },
         {
@@ -75,6 +82,6 @@
       ]
     }
   ],
-  "end": ["Comparing two seasons?", "How to do it fairly is below."],
+  "end": ["Compare your seasons fairly", "How to do it is below."],
   "seconds": 23
 }

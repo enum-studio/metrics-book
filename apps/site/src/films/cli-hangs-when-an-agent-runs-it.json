@@ -1,5 +1,5 @@
 {
-  "title": "See a hidden question hang a command",
+  "title": "Stop commands from hanging when an agent runs them",
   "page": "/blog/cli-hangs-when-an-agent-runs-it/",
   "made": "2026-12-30",
   "about": "An agent's command returns nothing because a program below it asked a question nobody sees. Close stdin for child processes and it fails at once.",
@@ -11,15 +11,17 @@
   ],
   "note": "The astro run happened while the post was written. The other output is from its sample, Python 3.13.12 and 3.15.2 on macOS. Shortened. git and ssh need more than this.",
   "still": {
-    "kind": "code",
-    "title": "Nobody sees this",
-    "lines": [
-      {
-        "code": "Continue? [y/N]"
-      },
-      {
-        "bad": "still waiting"
-      }
+    "hook": "Give your agent an answer",
+    "art": [
+      ["box", 0, 20, 640, 190, "ink"],
+      ["mono", "Continue? [y/N]", 36, 100, 58],
+      ["box", 38, 136, 30, 50, "good", 4],
+      ["tile", "bot", 110, 340, 170],
+      ["icon", "hourglass", 268, 340, 84, "warn"],
+      ["box", 400, 250, 190, 180],
+      ["text", "Y", 495, 376, 112, "ink"],
+      ["ring", 495, 340, 128, 116],
+      ["pointer", 556, 384, 92]
     ]
   },
   "scenes": [
@@ -28,7 +30,7 @@
       "title": "Agent's shell",
       "beats": [
         {
-          "cap": "An agent runs a check. / Nothing comes back.",
+          "cap": "Your agent runs a check / and gets no answer",
           "lines": [
             {
               "cmd": "npx astro check | tail"
@@ -39,7 +41,7 @@
           ]
         },
         {
-          "cap": "Astro was asking something / nobody could see",
+          "cap": "A tool below it is asking / a question you can't see",
           "lines": [
             "gap",
             {
@@ -57,7 +59,7 @@
       "title": "Python sample",
       "beats": [
         {
-          "cap": "A child that inherits / an open pipe just waits",
+          "cap": "Any command can wait / like this for an answer",
           "lines": [
             {
               "code": "input('Continue? [y/N] ')"
@@ -70,7 +72,7 @@
           "bad": ["still waiting"]
         },
         {
-          "cap": "Give it DEVNULL as stdin / and it fails at once",
+          "cap": "Close its input, / and it stops at once",
           "lines": [
             "gap",
             {
@@ -83,13 +85,16 @@
           "mark": ["exit 1"]
         },
         {
-          "cap": "Now the agent has / an error it can act on",
+          "cap": "Now your agent gets / an error it can act on",
           "mark": ["EOFError"],
           "hold": 0.6
         }
       ]
     }
   ],
-  "end": ["git and ssh need more", "They ask the terminal. See below."],
+  "end": [
+    "Keep your agent moving",
+    "git and ssh need one more setting. Find it in the post."
+  ],
   "seconds": 26
 }

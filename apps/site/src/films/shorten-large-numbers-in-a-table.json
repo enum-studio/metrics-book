@@ -1,5 +1,5 @@
 {
-  "title": "See 9,026,418 turn into 9M",
+  "title": "Make your number column easy to compare",
   "page": "/blog/shorten-large-numbers-in-a-table/",
   "made": "2026-12-30",
   "about": "Compact number formatting turns 9,026,418 into 9M by default. Use three digits for the whole column, and keep the full number one step away.",
@@ -11,10 +11,17 @@
   ],
   "note": "Example numbers. The code is shortened; the post ran it with Node 24.20.0 and 26.15.1.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["9,026,418", "9M", "low"],
-      ["3 digits", "9.03M"]
+    "hook": "Make columns easy to compare",
+    "art": [
+      ["box", 20, 14, 270, 432, "", 20],
+      ["text", "9.03M", 262, 108, 76, "ink", "end"],
+      ["text", "678K", 262, 210, 76, "ink", "end"],
+      ["text", "9.87K", 262, 312, 76, "ink", "end"],
+      ["text", "412", 262, 414, 76, "ink", "end"],
+      ["arrow", 374, 84, 304, 84, "warn"],
+      ["box", 380, 40, 248, 90, "warn", 20],
+      ["text", "9,026,418", 504, 100, 48, "ink", "middle"],
+      ["text", "full figure", 504, 192, 46, "warn", "middle"]
     ]
   },
   "scenes": [
@@ -23,7 +30,7 @@
       "title": "JavaScript",
       "beats": [
         {
-          "cap": "Ask for a short number / and you get 9M",
+          "cap": "You ask for a short number / and get 9M",
           "lines": [
             {
               "code": "new Intl.NumberFormat('en-US',"
@@ -47,7 +54,7 @@
       "head": ["Each on its own", "Whole column"],
       "beats": [
         {
-          "cap": "Left to each number, / 9,870 looks the bigger",
+          "cap": "If each picks its form, / 9,870 looks the bigger",
           "rows": [
             ["9,870", "9.87K"],
             ["12.3K", "12.3K"]
@@ -61,7 +68,7 @@
       "title": "One column, three digits",
       "beats": [
         {
-          "cap": "So shorten the column / as one, at three digits",
+          "cap": "So shorten your column / as one, at three digits",
           "lines": [
             {
               "out": "9.03M  678K  9.87K  412"
@@ -70,7 +77,7 @@
           "mark": ["9.03M  678K  9.87K"]
         },
         {
-          "cap": "Keep the full number / one step away",
+          "cap": "Keep your full number / one step away",
           "lines": [
             "gap",
             {
@@ -83,6 +90,6 @@
       ]
     }
   ],
-  "end": ["Seven rules, with code", "Before and after for each, below."],
+  "end": ["Columns you can compare", "Seven rules, with code, below."],
   "seconds": 21
 }

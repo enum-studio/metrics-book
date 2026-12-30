@@ -11,9 +11,10 @@ text and resvg draws the rest, as it draws every icon (site_icons.py). A person
 uploads og-github.png in the repository's settings; nothing here does.
 
 Each blog post, glossary term and comparison has a picture of its own too, in
-public/og/ under the page's path: its kind and headline, and a post's cover. A
-page without one shows og.png, so a new page breaks nothing; run this after you
-add or rename one.
+public/og/ under the page's path: the still of the film it opens with, or its
+kind and headline when its film is no story (apps/site/scripts/films/stories.py).
+A page without one shows og.png, so a new page breaks nothing; run this after
+you add or rename one, or draw a still again.
 
 With --check it changes nothing, lists what differs, and exits 1 if anything
 does.
@@ -23,6 +24,7 @@ does.
 
 import argparse
 import io
+import json
 import re
 import sys
 from collections.abc import Sequence
@@ -45,6 +47,7 @@ FONT = (
 SHOT = ROOT / "apps/site/public/shots/overview-2560.webp"
 PUBLIC = ROOT / "apps/site/public"
 CONTENT = ROOT / "apps/site/src/content"
+FILMS = ROOT / "apps/site/src/films"
 SIZES = {"og.png": (1200, 630), "og-github.png": (1280, 640)}
 
 NAME = "Metrics Book"
@@ -191,16 +194,13 @@ def fitted(
     raise SystemExit(f"{text!r} does not fit a picture")
 
 
-def draw_page(kind: str, headline: str, cover: dict[str, str] | None) -> bytes:
-    """One page's picture: the name, the page's kind and headline, and beside
-    them a post's cover, its one figure and what it is, as /blog/ shows it."""
+def draw_page(kind: str, headline: str) -> bytes:
+    """One page's picture: the name, the page's kind and headline."""
     w, h = SIZES["og.png"]
     c = colours()
     margin = round(h * 0.115)
     tile = 48
-    panel_x = 780 if cover else w
-    room = (panel_x - margin - 56) if cover else (w - 2 * margin)
-    size, face, lines = fitted(headline, range(64, 35, -2), room, 4)
+    size, face, lines = fitted(headline, range(64, 35, -2), w - 2 * margin, 4)
     leading = round(size * 1.14)
     kind_face = font(28, 600)
     first = (h - leading * (len(lines) - 1)) / 2 + 0.727 * size / 2 + 14
@@ -213,34 +213,39 @@ def draw_page(kind: str, headline: str, cover: dict[str, str] | None) -> bytes:
     ]
     accent = [(margin, first - 0.727 * size - 30, kind, kind_face, 0)]
     quiet: list[Run] = [(margin, h - margin, ADDRESS, font(28, 500), 0)]
-    body = image("tile.svg", TILE.read_bytes(), margin, margin, tile, tile)
-    if cover:
-        card_x, card_w, pad = panel_x + 36, w - panel_x - 72, 28
-        inner = card_w - 2 * pad
-        big_size, big, big_lines = fitted(cover["text"], range(48, 21, -2), inner, 3)
-        small = font(24, 400)
-        notes = wrap(cover["note"], small, 0, inner)
-        card_h = 2 * pad + round(big_size * 1.2) * len(big_lines) + 16 + 34 * len(notes)
-        card_y = (h - card_h) / 2
-        body += (
-            f'<rect x="{panel_x}" y="0" width="{w - panel_x}" height="{h}" '
-            f'fill="{c["accent-soft"]}"/>'
-            f'<rect x="{card_x}" y="{card_y:g}" width="{card_w}" height="{card_h}" '
-            f'rx="14" fill="{c["surface"]}" stroke="{c["line-strong"]}"/>'
-        )
-        baseline = card_y + pad + big_size * 0.9
-        for line in big_lines:
-            ink.append((card_x + pad, baseline, line, big, -0.02 * big_size))
-            baseline += round(big_size * 1.2)
-        for i, line in enumerate(notes):
-            quiet.append((card_x + pad, baseline + 4 + i * 34, line, small, 0))
-    body += (
-        layer((w, h), c["ink"], ink)
+    body = (
+        image("tile.svg", TILE.read_bytes(), margin, margin, tile, tile)
+        + layer((w, h), c["ink"], ink)
         + layer((w, h), c["accent"], accent)
         + layer((w, h), c["ink-3"], quiet)
     )
     drawn = Image.open(io.BytesIO(rasterise(picture(w, h, body, c["bg"]), w, h)))
     return png(drawn.convert("RGB").quantize(128, dither=Image.Dither.NONE))
+
+
+def draw_still(film: str) -> bytes:
+    """A story's wide still on its own ground, with the name in the corner that
+    the page's play button takes. The title stands under the picture wherever a
+    link is shared, so the picture leaves it out."""
+    w, h = SIZES["og.png"]
+    still = Image.open(PUBLIC / f"films/{film}-wide.webp").convert("RGB")
+    still = still.resize(
+        (round(h * still.width / still.height), h), Image.Resampling.LANCZOS
+    )
+    ground = still.getpixel((2, 2))
+    drawn = Image.new("RGB", (w, h), ground)
+    x = (w - still.width) // 2
+    drawn.paste(still, (x, 0))
+    ImageDraw.Draw(drawn).text(
+        (x + round(still.width * 0.05), h - 48), NAME, "#ffffff", font(32, 600), "ls"
+    )
+    return png(drawn.quantize(128, dither=Image.Dither.NONE))
+
+
+def stories() -> dict[str, str]:
+    """The story each page opens with, by the page's path."""
+    films = {path.stem: json.loads(path.read_text()) for path in FILMS.glob("*.json")}
+    return {film["page"]: name for name, film in films.items() if "scenes" in film}
 
 
 def front(path: Path, *keys: str) -> dict[str, Any]:
@@ -258,17 +263,21 @@ def front(path: Path, *keys: str) -> dict[str, Any]:
 def wanted_pages() -> dict[Path, bytes]:
     """The pictures of the written pages, by path."""
     files = {}
+    opening = stories()
     for path in sorted(CONTENT.glob("*/*.mdx")):
         folder = path.parent.name
-        keys = ("title", "topic", "headline", "cover", "shelf", "eyebrow")
+        keys = ("title", "topic", "headline", "shelf", "eyebrow")
         page = front(path, *keys)
-        if folder == "blog":
-            drawn = draw_page(page["topic"], page["headline"], page["cover"])
+        story = opening.get(f"/{folder}/{path.stem}/")
+        if story:
+            drawn = draw_still(story)
+        elif folder == "blog":
+            drawn = draw_page(page["topic"], page["headline"])
         elif folder == "glossary":
             kind = f"Glossary: {page['shelf']}"
-            drawn = draw_page(kind, page["title"], None)
+            drawn = draw_page(kind, page["title"])
         else:
-            drawn = draw_page(page["eyebrow"], page["headline"], None)
+            drawn = draw_page(page["eyebrow"], page["headline"])
         files[PUBLIC / "og" / folder / f"{path.stem}.png"] = drawn
     return files
 

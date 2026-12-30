@@ -1,5 +1,5 @@
 {
-  "title": "See what a copy into DuckDB tables buys",
+  "title": "Make your DuckDB dashboards answer faster",
   "page": "/blog/duckdb-tables-or-parquet-views/",
   "made": "2026-12-30",
   "about": "13 dashboard queries over 70 million rows took 195 ms on plain Parquet and 71 ms on DuckDB tables. The copy costs disk, and time before new numbers show.",
@@ -12,11 +12,16 @@
   ],
   "note": "Made-up rows. Query times: DuckDB 1.5.6, 4 threads, on a Mac, 28 December 2026. The 170 seconds are from another test in the post, with 5.8 GB of Parquet.",
   "still": {
-    "kind": "bars",
-    "title": "13 queries, 70 million rows",
-    "bars": [
-      ["Parquet", 195, "195 ms", "low"],
-      ["Tables", 71, "71 ms", ""]
+    "hook": "Speed up your dashboards",
+    "art": [
+      ["icon", "file-text", 54, 60, 96],
+      ["text", "Parquet", 120, 82, 56, "", "start"],
+      ["box", 0, 126, 470, 84, "bad", 14],
+      ["text", "195 ms", 564, 186, 44, "bad"],
+      ["icon", "table-2", 54, 296, 96, "good"],
+      ["text", "Tables", 120, 318, 56, "good", "start"],
+      ["box", 0, 362, 182, 84, "good", 14],
+      ["text", "71 ms", 290, 428, 76, "good"]
     ]
   },
   "scenes": [
@@ -26,7 +31,7 @@
       "head": ["Query", "Parquet", "Table"],
       "beats": [
         {
-          "cap": "The same queries, / on files and on a copy",
+          "cap": "You run the same queries / on files and on tables",
           "rows": [
             ["By month", "41 ms", "9 ms"],
             ["All lines", "38 ms", "7 ms"],
@@ -41,7 +46,7 @@
       "title": "All 13, one after another",
       "beats": [
         {
-          "cap": "About three times faster / as DuckDB tables",
+          "cap": "Your tables answer / about three times faster",
           "bars": [
             ["Parquet files", 195, "195 ms", "low"],
             ["DuckDB tables", 71, "71 ms", ""]
@@ -56,14 +61,14 @@
       "head": ["What", "Cost"],
       "beats": [
         {
-          "cap": "But you keep both / on disk",
+          "cap": "You pay with disk: / you keep both copies",
           "rows": [
             ["Parquet files", "4.0 GB"],
             ["Tables, on top", "2.2 GB"]
           ]
         },
         {
-          "cap": "And new numbers wait / while tables are written",
+          "cap": "Your new numbers wait / while tables are written",
           "rows": [["Wait, in another test", "170 s"]],
           "bad": ["170 s"]
         }
@@ -73,7 +78,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "So serve the files first, / then the tables",
+          "cap": "So serve the files first, / then your tables",
           "steps": [
             ["New build", "live from its Parquet files"],
             ["Behind it", "tables are written", "soft"],
@@ -83,6 +88,6 @@
       ]
     }
   ],
-  "end": ["Which one fits yours?", "The post says when to stay on Parquet."],
+  "end": ["Pick what fits your team", "The post says when to stay on Parquet."],
   "seconds": 25
 }

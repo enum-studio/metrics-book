@@ -1,5 +1,5 @@
 {
-  "title": "See who can delete your shared DuckDB data",
+  "title": "Choose who can delete your shared DuckDB data",
   "page": "/blog/share-duckdb-with-a-team/",
   "made": "2026-12-30",
   "about": "Five ways to share one DuckDB database, the same small job through each. Who saw the new order, and whether a colleague could delete the data.",
@@ -12,12 +12,16 @@
   ],
   "note": "Run on a Mac on 29 December 2026 with DuckDB 1.5.6 and 2.0.1. Quack's plain delete failed on 1.5.6 but worked through quack_query. A Postgres role can stop DuckLake deletes. MotherDuck wasn't tested.",
   "still": {
-    "kind": "table",
-    "title": "Can a colleague delete?",
-    "head": ["Shared as", "Delete"],
-    "rows": [
-      ["Read-only file", "No"],
-      ["Quack server", "Yes"]
+    "hook": "Pick who can delete",
+    "art": [
+      ["text", "someone deletes", 320, 62, 54, "warn"],
+      ["tile", "lock", 170, 210, 190, "good"],
+      ["text", "read-only", 170, 356, 46],
+      ["text", "kept", 170, 436, 68, "good"],
+      ["tile", "lock-open", 470, 210, 190, "bad"],
+      ["text", "Quack default", 470, 356, 46],
+      ["text", "gone", 470, 436, 68, "bad"],
+      ["ring", 470, 416, 100, 44]
     ]
   },
   "scenes": [
@@ -26,7 +30,7 @@
       "title": "One shared database",
       "beats": [
         {
-          "cap": "A colleague reads / the total: 60",
+          "cap": "Your colleague reads / the total: 60",
           "lines": [
             {
               "code": "select sum(amount) from orders"
@@ -35,7 +39,7 @@
           ]
         },
         {
-          "cap": "An analyst adds 40. / Then: read, and try delete.",
+          "cap": "An analyst adds 40. / A colleague tries deleting.",
           "lines": [
             "gap",
             {
@@ -54,14 +58,14 @@
       "head": ["Shared as", "Sees new", "Delete"],
       "beats": [
         {
-          "cap": "A shared file isn't live, / and blocks the delete",
+          "cap": "A shared file updates / later and blocks deletes",
           "rows": [
             ["Read-only file", "can't add", "No"],
             ["File over HTTP", "reconnect", "No"]
           ]
         },
         {
-          "cap": "Quack and DuckLake are live / and let them delete",
+          "cap": "Quack and DuckLake are live / and let a colleague delete",
           "rows": [
             ["Quack server", "Yes", "Yes"],
             ["DuckLake", "Yes", "Yes "]
@@ -69,7 +73,7 @@
           "hold": 0.6
         },
         {
-          "cap": "An API offers only / what you build",
+          "cap": "With your own API you offer / only what you build",
           "rows": [["Your own API", "Yes", "Not built"]],
           "mark": ["Not built"]
         }
@@ -79,7 +83,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Most teams can start / with a plain file",
+          "cap": "You can start small, / with a plain file",
           "steps": [
             ["Read-only file", "rebuilt on a schedule", "good"],
             ["Need it sooner?", "then move on"]
@@ -88,6 +92,6 @@
       ]
     }
   ],
-  "end": ["Which one should you pick?", "All six ways are under the video."],
+  "end": ["Decide who may do what", "Compare all six ways for your team."],
   "seconds": 28
 }

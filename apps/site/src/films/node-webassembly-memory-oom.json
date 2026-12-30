@@ -1,5 +1,5 @@
 {
-  "title": "Watch 300 short queries take 627 MB in Node",
+  "title": "Cut the memory a WebAssembly parser takes in Node",
   "page": "/blog/node-webassembly-memory-oom/",
   "made": "2026-12-30",
   "about": "A small WebAssembly SQL parser pushes a Node process from 19 to 627 MB after it is done parsing. Two V8 flags keep the peak at 31 MB.",
@@ -11,8 +11,18 @@
   ],
   "note": "libpg-query 18.2.5 on Node 24.20.0 on a Mac, 28 December 2026. Peak memory of the process.",
   "still": {
-    "kind": "cards",
-    "cards": [["Peak, up from 19 MB", "627 MB", "low"]]
+    "hook": "Cut your Node memory peak",
+    "art": [
+      ["box", 40, 30, 170, 390, "bad"],
+      ["text", "627", 125, 110, 72, "ink"],
+      ["text", "MB", 125, 170, 44, "ink"],
+      ["text", "defaults", 125, 458, 44],
+      ["box", 430, 400, 170, 20, "good", 8],
+      ["text", "31 MB", 515, 372, 72, "good"],
+      ["text", "two flags", 515, 458, 44],
+      ["arrow", 240, 160, 430, 310, "warn", -60],
+      ["tile", "flag", 400, 130, 110, "warn"]
+    ]
   },
   "scenes": [
     {
@@ -20,7 +30,7 @@
       "title": "probe.mjs",
       "beats": [
         {
-          "cap": "Parse one short query / 300 times",
+          "cap": "You parse one short query / 300 times",
           "lines": [
             {
               "code": "for (let i = 0; i < 300; i++)"
@@ -31,7 +41,7 @@
           ]
         },
         {
-          "cap": "The parsing is over. / The script just waits.",
+          "cap": "The parsing is over, / and your script just waits",
           "lines": [
             "gap",
             {
@@ -47,7 +57,7 @@
       "most": 627,
       "beats": [
         {
-          "cap": "Then memory jumps, / in an idle process",
+          "cap": "Then your memory jumps, / in an idle process",
           "bars": [
             ["Before", 19, "19 MB", "soft"],
             ["Peak", 627, "627 MB", "low"]
@@ -60,7 +70,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Not a leak: V8 compiles / the parser a second time",
+          "cap": "V8 is compiling / your parser a second time",
           "steps": [
             ["First compiler", "quick and simple"],
             ["Second compiler", "one big function took 0.6 to 1 GB", "low"]
@@ -97,7 +107,7 @@
       "most": 627,
       "beats": [
         {
-          "cap": "The same 300 parses: / 31 MB at most",
+          "cap": "Your same 300 parses: / 31 MB at most",
           "bars": [
             ["Node's defaults", 627, "627 MB", "low"],
             ["Two flags", 31, "31 MB"]
@@ -107,6 +117,6 @@
       ]
     }
   ],
-  "end": ["Is this killing yours?", "Four signs to check, under the video."],
+  "end": ["Keep your server small", "Check four signs in your own process."],
   "seconds": 28
 }

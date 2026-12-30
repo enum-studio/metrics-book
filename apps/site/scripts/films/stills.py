@@ -3,8 +3,9 @@
     uv run python apps/site/scripts/films/stills.py [film ...]
 
 A still is drawn for its size instead of taken from the film: a frame is full of
-small text, and the play button covers it. It has one idea, no headline (the
-page's own stands above it) and only figures and words that the film shows.
+small text, and the play button covers it. It has one idea and only figures and
+words that the film shows. A story's still has its hook on it; the page's own
+headline stands above.
 """
 
 import io
@@ -226,7 +227,16 @@ def main() -> None:
                     if wrong := tab.evaluate("fit()"):
                         raise SystemExit(f"{film} {cut} still: {'; '.join(wrong)}")
                     tab.evaluate("render(800)")
-                shot = Image.open(io.BytesIO(tab.screenshot())).convert("RGB")
+                # A story's still is square on a phone, so that it and its button
+                # stand on the first screen.
+                square = film not in FILMS and cut == "tall"
+                clip = {
+                    "x": 0,
+                    "y": 0,
+                    "width": width,
+                    "height": width if square else height,
+                }
+                shot = Image.open(io.BytesIO(tab.screenshot(clip=clip))).convert("RGB")
                 shot.save(OUT / f"{film}-{cut}.webp", "WEBP", quality=86, method=6)
         browser.close()
 

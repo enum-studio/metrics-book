@@ -1,5 +1,5 @@
 {
-  "title": "See what one new customer costs",
+  "title": "See what a new customer costs you",
   "page": "/glossary/customer-acquisition-cost/",
   "made": "2026-12-30",
   "about": "A demo shop spent €59,078 on marketing and won 634 new customers: €93.18 each. Divide by all orders and it looks like €28.",
@@ -11,11 +11,15 @@
   ],
   "note": "October 2026 in our demo shop, read on 27 December 2026. The €202 is from customers who first bought in 2025 and whose first year is over.",
   "still": {
-    "kind": "bars",
-    "title": "One customer costs",
-    "bars": [
-      ["Per order", 28, "€28", "low"],
-      ["Per new one", 93.18, "€93.18"]
+    "hook": "Price each new customer",
+    "art": [
+      ["tile", "megaphone", 110, 115, 200, "good"],
+      ["text", "€59,078", 110, 280, 54, "", "middle"],
+      ["arrow", 232, 115, 398, 115],
+      ["tile", "user-check", 520, 115, 200],
+      ["text", "634 new", 520, 280, 54, "", "middle"],
+      ["box", 110, 318, 420, 132, "warn", 30],
+      ["text", "€93.18", 320, 416, 100, "ink", "middle"]
     ]
   },
   "scenes": [
@@ -24,14 +28,14 @@
       "head": ["One month", ""],
       "beats": [
         {
-          "cap": "A month of marketing / and who it won",
+          "cap": "You spend on marketing, / and new people buy",
           "rows": [
             ["All marketing", "€59,078"],
             ["New customers", "634"]
           ]
         },
         {
-          "cap": "Divide, and each new / customer cost €93.18",
+          "cap": "Divide, and you see each / one cost you €93.18",
           "rows": [["= Cost per new customer", "€93.18"]],
           "mark": ["€93.18"]
         }
@@ -42,11 +46,11 @@
       "title": "€59,078 divided by",
       "beats": [
         {
-          "cap": "The mix-up: divide / by every order",
+          "cap": "Now try it by order: / you'd get only €28",
           "bars": [["All 2,111 orders", 28, "€28", "low"]]
         },
         {
-          "cap": "It looks cheap, since old / customers order too",
+          "cap": "Use new customers only, / since old ones order too",
           "bars": [["634 new customers", 93.18, "€93.18"]]
         }
       ]
@@ -55,16 +59,16 @@
       "kind": "cards",
       "beats": [
         {
-          "cap": "Then ask what a new / customer earns you",
+          "cap": "Then put it next to what / each one earns you",
           "cards": [["Gross profit in the first year, each", "€202"]]
         },
         {
-          "cap": "In 2025 that was about / twice what they cost",
+          "cap": "Those won in 2025 earned / about twice their cost",
           "hold": 0.5
         }
       ]
     }
   ],
-  "end": ["Is your number a lot?", "How to tell is under the video."],
+  "end": ["Judge your own number", "Which costs to count is below."],
   "seconds": 22
 }

@@ -1,5 +1,5 @@
 {
-  "title": "Watch a table run off the slide",
+  "title": "Fit your table on its slide",
   "page": "/blog/powerpoint-table-runs-off-slide/",
   "made": "2026-12-30",
   "about": "A generated PowerPoint file says the table is 418 pt tall. Wrapped text needs 1606 pt. Count the lines before you save, and pick a size that fits.",
@@ -11,10 +11,25 @@
   ],
   "note": "Made-up products, built with python-pptx 1.0.2 and drawn with LibreOffice 26.8, not opened in PowerPoint. The commands and output are shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["File, in pt", "418"],
-      ["Text, in pt", "1606", "low"]
+    "hook": "Keep tables on the slide",
+    "art": [
+      ["box", 16, 40, 288, 230, "", 14],
+      ["box", 40, 66, 240, 26, "ink", 8],
+      ["box", 40, 112, 240, 26, "ink", 8],
+      ["box", 40, 158, 240, 26, "ink", 8],
+      ["box", 40, 204, 240, 26, "ink", 8],
+      ["box", 40, 282, 240, 30, "bad", 8],
+      ["box", 40, 328, 240, 30, "bad", 8],
+      ["box", 40, 374, 240, 30, "bad", 8],
+      ["box", 40, 420, 240, 30, "bad", 8],
+      ["box", 344, 40, 288, 230, "", 14],
+      ["box", 368, 62, 240, 18, "ink", 7],
+      ["box", 368, 96, 240, 18, "ink", 7],
+      ["box", 368, 130, 240, 18, "ink", 7],
+      ["box", 368, 164, 240, 18, "ink", 7],
+      ["box", 368, 198, 240, 18, "ink", 7],
+      ["box", 368, 232, 240, 18, "ink", 7],
+      ["tile", "check", 488, 370, 150, "good"]
     ]
   },
   "scenes": [
@@ -23,7 +38,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "18 products in a table. / The file says it fits.",
+          "cap": "Your table has 18 products / and the file says it fits",
           "lines": [
             {
               "cmd": "python check.py naive.pptx"
@@ -35,7 +50,7 @@
           "mark": ["418"]
         },
         {
-          "cap": "Wrap the words, and the / text needs far more",
+          "cap": "Wrap the words, and your / text needs far more",
           "lines": [
             {
               "out": "text needs 1606 pt,"
@@ -53,7 +68,7 @@
       "title": "Height of the same 19 rows",
       "beats": [
         {
-          "cap": "Drawn in LibreOffice, it / ends at the sixth product",
+          "cap": "In LibreOffice, it ends / at the sixth product",
           "bars": [
             ["Slide", 540, "540 pt", "soft"],
             ["Needs", 1606, "1606 pt", "low"]
@@ -66,7 +81,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "So count the lines first, / and pick the size",
+          "cap": "So count your lines first, / and pick the size",
           "lines": [
             {
               "cmd": "python fit.py"
@@ -78,7 +93,7 @@
           "mark": ["12.42 pt"]
         },
         {
-          "cap": "Now all 18 products / end on the slide",
+          "cap": "Now all 18 products / end on your slide",
           "lines": [
             "gap",
             {
@@ -98,6 +113,6 @@
       ]
     }
   ],
-  "end": ["Run the example yourself", "The three scripts are in the post."],
+  "end": ["Your table, on the slide", "Three scripts are in the post."],
   "seconds": 28
 }

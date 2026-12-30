@@ -159,7 +159,7 @@ uploads as GitHub's repository social preview, `og-github.png` (1280 x 640),
 come from `apps/cli/scripts/site_social.py`: the tile, the name, the front
 page's headline and a crop of the overview screenshot, in Inter. A test refuses
 either when it differs from the script's output. The same script draws a
-picture for each blog post, glossary term and comparison into
+picture for each blog post, glossary term and comparison, from its film's still or its headline, into
 `apps/site/public/og/`; a page without one shows `og.png`.
 
 The connector uses them too. The MCP server's `serverInfo` carries the brand's

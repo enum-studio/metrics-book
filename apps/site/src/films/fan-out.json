@@ -1,5 +1,5 @@
 {
-  "title": "Watch a join turn €100 into €200",
+  "title": "Keep your €100 order at €100",
   "page": "/glossary/fan-out/",
   "made": "2026-12-30",
   "about": "An order of €100 is joined to its two items. The total stands on both rows, and the sum says €200.",
@@ -11,12 +11,24 @@
   ],
   "note": "The order is made up, to show the sum.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["The order", "€100"],
-      ["The report", "€200", "low"]
-    ],
-    "sign": "!="
+    "hook": "Sum each order once",
+    "art": [
+      ["box", 0, 70, 230, 190],
+      ["text", "1001", 115, 135, 46, "ink", "middle"],
+      ["text", "€100", 115, 225, 80, "ink", "middle"],
+      ["arrow", 245, 140, 340, 80],
+      ["arrow", 245, 190, 340, 230],
+      ["box", 356, 20, 284, 120],
+      ["icon", "shirt", 420, 80, 80, "ink"],
+      ["text", "€100", 545, 104, 68, "ink", "middle"],
+      ["box", 356, 170, 284, 120],
+      ["icon", "package", 420, 230, 80, "ink"],
+      ["text", "€100", 545, 254, 68, "ink", "middle"],
+      ["text", "Sum", 100, 420, 64, "", "middle"],
+      ["arrow", 200, 398, 310, 398],
+      ["text", "€200", 470, 430, 120, "bad", "middle"],
+      ["ring", 470, 388, 160, 68]
+    ]
   },
   "scenes": [
     {
@@ -25,7 +37,7 @@
       "head": ["Order", "Total"],
       "beats": [
         {
-          "cap": "One order, / €100",
+          "cap": "You have one order / for €100",
           "rows": [["1001", "€100"]]
         }
       ]
@@ -36,19 +48,19 @@
       "head": ["Order", "Item", "Total"],
       "beats": [
         {
-          "cap": "It has two items. / Join them in.",
+          "cap": "You join in its two items, / and €100 shows twice",
           "rows": [
             ["1001", "Shirt", "€100"],
             ["1001", "Socks", "€100 "]
           ]
         },
         {
-          "cap": "Now sum the totals",
+          "cap": "Now sum the totals, / and you get €200",
           "rows": [["= Sum", "", "€200"]],
           "bad": ["€200"]
         },
         {
-          "cap": "Twice the money, / and no error",
+          "cap": "Your query still runs, / with twice the money",
           "hold": 0.5
         }
       ]
@@ -57,7 +69,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Sum first, / then join",
+          "cap": "So you sum first, / then you join",
           "steps": [
             ["Sum the orders", "€100"],
             ["Then join", "to what you group by"],
@@ -67,6 +79,6 @@
       ]
     }
   ],
-  "end": ["Three ways to stop it", "They're under the video."],
+  "end": ["Trust your sales totals", "Three ways to do it are below."],
   "seconds": 17
 }

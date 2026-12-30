@@ -1,5 +1,5 @@
 {
-  "title": "See why Claude asks you to sign in again",
+  "title": "Keep Claude signed in to your MCP server",
   "page": "/blog/mcp-server-asks-to-sign-in-again/",
   "made": "2026-12-30",
   "about": "An MCP connection ends after an hour when no refresh token was handed out. The missing scope is offline_access, which nobody asked for.",
@@ -11,15 +11,16 @@
   ],
   "note": "The exchange is shortened from the post's drawing. Metrics Book had this until version 0.3.0. Many sign-in servers, not all, need offline_access.",
   "still": {
-    "kind": "code",
-    "title": "An hour later",
-    "lines": [
-      {
-        "bad": "401. Please sign in."
-      },
-      {
-        "code": "no offline_access"
-      }
+    "hook": "Keep Claude signed in",
+    "art": [
+      ["box", 0, 20, 290, 300],
+      ["icon", "key", 145, 130, 140, "ink"],
+      ["text", "1 hour", 145, 278, 68, "ink"],
+      ["outline", 347, 23, 290, 294],
+      ["icon", "refresh-cw", 492, 110, 92, "warn"],
+      ["text", "refresh", 492, 218, 62, "warn"],
+      ["text", "token", 492, 284, 62, "warn"],
+      ["mono", "offline_access", 320, 430, 64, "warn", "middle"]
     ]
   },
   "scenes": [
@@ -28,7 +29,7 @@
       "title": "Claude and your server",
       "beats": [
         {
-          "cap": "Claude asks for / what the server lists",
+          "cap": "Claude asks your server / for what it lists",
           "lines": [
             {
               "dim": "Claude: What may I ask for?"
@@ -64,7 +65,7 @@
       "title": "Look for these",
       "beats": [
         {
-          "cap": "The missing word is / offline_access",
+          "cap": "List offline_access in your / sign-in server's metadata",
           "lines": [
             {
               "dim": "sign-in server's metadata"
@@ -95,6 +96,6 @@
       ]
     }
   ],
-  "end": ["How long should it last?", "Choose that too. It's below."],
+  "end": ["Decide how long", "Choose how long a connection lasts, below."],
   "seconds": 27
 }

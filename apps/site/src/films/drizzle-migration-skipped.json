@@ -1,5 +1,5 @@
 {
-  "title": "Watch Drizzle skip a migration without a word",
+  "title": "Get every Drizzle migration to run",
   "page": "/blog/drizzle-migration-skipped/",
   "made": "2026-12-30",
   "about": "Drizzle ORM 0.45 runs only migrations dated after the newest one your database has. A branch merged late never runs, and nothing says so.",
@@ -12,12 +12,20 @@
   ],
   "note": "Made-up branches, with 1000 and 2000 as their times. Drizzle ORM 0.45.4; 1.0 goes by name instead. Output shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Live tables", "1", "low"],
-      ["Test tables", "2"]
-    ],
-    "sign": "!="
+    "hook": "Get every migration run",
+    "art": [
+      ["box", 0, 30, 300, 150, "good", 20],
+      ["text", "Tuesday", 150, 95, 52, "ink"],
+      ["text", "coupons", 150, 152, 44, "ink"],
+      ["arrow", 316, 105, 440, 105, "good"],
+      ["box", 0, 270, 300, 150, "bad", 20],
+      ["text", "Monday", 150, 335, 52, "ink"],
+      ["text", "refunds", 150, 392, 44, "ink"],
+      ["arrow", 316, 345, 412, 345, "bad"],
+      ["tile", "database", 545, 105, 180],
+      ["icon", "circle-x", 500, 345, 130, "bad"],
+      ["ring", 500, 345, 100, 95]
+    ]
   },
   "scenes": [
     {
@@ -26,11 +34,11 @@
       "head": ["Branch", "when", "Deploy"],
       "beats": [
         {
-          "cap": "B was made later, / but deployed first",
+          "cap": "Say your teammate's branch / deploys before yours",
           "rows": [["B: coupons", "2000", "Runs"]]
         },
         {
-          "cap": "A is merged after it, / with an older date",
+          "cap": "Yours is older, so your / database skips it",
           "rows": [["A: refunds", "1000", "Skipped"]],
           "bad": ["1000", "Skipped"],
           "hold": 0.4
@@ -42,7 +50,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "No error. The table / just isn't there.",
+          "cap": "You see no error, / but the table isn't there",
           "lines": [
             {
               "cmd": "node skip.mjs"
@@ -54,7 +62,7 @@
           "hold": 0.5
         },
         {
-          "cap": "Tests start empty, / so they never see it",
+          "cap": "Your tests start empty, / so they pass",
           "mark": ["'refunds'"]
         }
       ]
@@ -64,7 +72,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "Compare with main / on every pull request",
+          "cap": "Check your dates against / main on every pull request",
           "lines": [
             {
               "cmd": "node check-journal.mjs"
@@ -72,7 +80,7 @@
           ]
         },
         {
-          "cap": "Now the build stops it",
+          "cap": "Now your build stops / and names the file",
           "lines": [
             {
               "bad": "0002_add_refunds:"
@@ -89,6 +97,9 @@
       ]
     }
   ],
-  "end": ["Did it already happen?", "One command tells you, under the video."],
+  "end": [
+    "Run every migration",
+    "One command checks your database, in the post."
+  ],
   "seconds": 26
 }

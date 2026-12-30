@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
 // What each film in public/films/ shows, in words: for a screen reader, a search
 // engine and an agent that reads the page. It is not on screen. The films themselves
 // are drawn by scripts/films/films.py; its shots and these steps say the same.
@@ -269,6 +272,16 @@ const files: Partial<Record<string, Story>> = import.meta.glob<Story>(
   "../films/*.json",
   { eager: true, import: "default" },
 );
+
+/**
+ * The address of a file in public/films/. A browser keeps it for a week, so a
+ * file made again gets a new address.
+ */
+export const film = (name: string): string => {
+  const bytes = readFileSync(`public/films/${name}`);
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return `/films/${name}?v=${version}`;
+};
 
 /** The film that a post or a glossary word opens with, if it has one. */
 export const storyOf = (path: string): string | undefined =>
