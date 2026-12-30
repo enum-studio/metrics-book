@@ -1,0 +1,131 @@
+---
+title: "DuckLake, Iceberg, Delta Lake or plain Parquet folders?"
+description: "For a small team on one server or bucket: the same job run in all four. What each leaves on disk, which needs a catalog service, who it isn't for, and when to choose it."
+headline: "DuckLake, Iceberg, Delta Lake or Parquet folders: which fits a small team"
+topic: DuckDB and dbt
+published: 2026-12-30
+cover: { text: "4 ways, 1 job", note: "Create, change, read back, count the files" }
+related: [blog/duckdb-tables-or-parquet-views, blog/duckdb-one-parquet-file-one-thread, compare/data-stack]
+---
+
+Choose DuckLake if DuckDB does your writing and you want one catalog with no new service. Choose Iceberg if several engines must share the tables. Choose Delta Lake if you already live in Spark or Databricks, or want a Python library with no catalog. Plain Parquet folders are fine if you only replace whole tables.
+
+All four keep your data in Parquet files. They differ in who remembers which files are the table right now. We chose DuckLake for the builds in Metrics Book, so weigh what we say about it with that in mind. It cost us something too, and that's further down.
+
+| Option | Who keeps track | Best for | Watch out for | Licence |
+|---|---|---|---|---|
+| DuckLake | A SQL database: a DuckDB file, SQLite or Postgres | DuckDB shops that update and delete | Check that your other engines can read it | MIT |
+| Iceberg | Metadata files plus a catalog | Sharing tables between engines | Changing a table from DuckDB needs a REST catalog service | Apache 2.0 |
+| Delta Lake | A log of JSON files beside the data | Spark and Databricks, or Python without a catalog | DuckDB can append but not update or delete | Apache 2.0 |
+| Parquet folders | You | Data you replace whole | Every rule is your own code | Apache 2.0 |
+
+All are free to run. You pay for the disk and, for some setups, a catalog server.
+
+## The same small job in all four
+
+We made a table of 100,000 made-up orders, appended 1,000, marked 5 as paid, deleted 3, added a column and then read the table as it was at the start. Everything ran on a Mac on 28 December 2026 with DuckDB 1.5.6 and 2.0.1. DuckLake ran as DuckDB's extension. For Delta we wrote with the `deltalake` package 1.7.0, and for Iceberg with `pyiceberg` 0.12.0 and a SQLite catalog, then read both from DuckDB.
+
+| After the whole job | DuckLake | Delta Lake | Iceberg | Parquet folders |
+|---|---|---|---|---|
+| Right answer now, 100,997 rows and 5 paid | Yes | Yes | Yes | Yes |
+| Old version | Yes | Yes | Yes | Only the folders we kept |
+| Parquet files on disk | 2 | 4 | 5 | 5 |
+| All files, catalog and logs included | 4 | 9 | 24 | 5 |
+| To change 5 rows, it wrote | Nothing in Parquet | A new 100,000-row file | A 99,995-row file and a 5-row file | A full copy, 101,000 rows |
+
+All three table formats keep old files until you expire them or clean up. Both DuckDB versions gave the same counts. The file counts depend on the tool that writes, not only on the format, so take them as what these libraries do by default.
+
+DuckLake's row looks odd. It keeps changes of up to 10 rows [in its catalog](https://ducklake.select/docs/stable/duckdb/advanced_features/data_inlining), which is why nothing new showed up on disk. After `ducklake_flush_inlined_data` there were 5 Parquet files: the two from before, 5 new rows, and two small files listing deleted rows.
+
+### The Parquet files alone aren't the table
+
+This is the mistake to avoid with all three table formats. Point `read_parquet` at their folders and you get a wrong answer with no error:
+
+| Every `.parquet` file in the folder | Rows | Paid |
+|---|---|---|
+| The real table | 100,997 | 5 |
+| DuckLake's folder, before the flush | 101,000 | 0 |
+| Delta Lake's folder | 201,997 | 5 |
+| Iceberg's folder | 201,997 | 5 |
+
+Old files stay for the old versions, and new facts may live outside Parquet. You can see it in a minute. Save this as `table.py` and run `uv run --no-project --with duckdb==1.5.6 python table.py` in an empty folder:
+
+```python
+import duckdb
+
+db = duckdb.connect()
+db.execute("install ducklake; load ducklake")
+db.execute("attach 'ducklake:shop.ducklake' as lake (data_path 'shop_files')")
+db.execute("create table lake.orders as select range as id, 'new' as status from range(100000)")
+db.execute("update lake.orders set status = 'paid' where id < 5")
+
+paid = "select count(*) from {} where status = 'paid'"
+print("the table:", db.execute(paid.format("lake.orders")).fetchone()[0])
+print("its files:", db.execute(paid.format("'shop_files/**/*.parquet'")).fetchone()[0])
+```
+
+It prints 5 for the table and 0 for the files, on 2.0.1 too.
+
+## DuckLake: the catalog is a database
+
+**What it is.** A [format](https://ducklake.select/) that keeps the list of tables, files and versions in SQL tables, with the data in Parquet. You use it from DuckDB with `attach`.
+
+**What sets it apart.** One commit is one version of the whole lake. We created two tables in one transaction and both appeared in the same snapshot. There's no catalog service to run.
+
+**Who it's for.** A small team that builds with DuckDB or dbt-duckdb and changes parts of large tables.
+
+**Who it isn't for.** Anyone who needs other engines to read the tables as a matter of course. DuckLake's docs [list clients](https://ducklake.select/docs/stable/) for Spark, Trino and DataFusion "at various levels of maturity", far fewer than read Iceberg. We haven't tried them. Also think twice with several writers: with a DuckDB file as catalog, [only one process can open it](https://ducklake.select/docs/stable/duckdb/usage/choosing_a_catalog_database) unless all of them only read. Our second process got a lock error. For more, use SQLite on one machine, or Postgres.
+
+## Iceberg: built to be shared
+
+**What it is.** A table format with metadata files for every version, and a catalog that points at the current one.
+
+**What sets it apart.** Reach. Spark, Flink, Trino, Snowflake, BigQuery and many others appear [among its integrations](https://iceberg.apache.org/multi-engine-support/).
+
+**Who it's for.** A team whose data one tool writes and others read, now or soon.
+
+**Who it isn't for.** A team of one or two with only DuckDB. DuckDB reads a single table with `iceberg_scan`, but to append to one or change it, it [needs a REST catalog](https://duckdb.org/docs/2.0/core_extensions/iceberg/overview.html), a service you have to run or rent. On 2.0 its updates and deletes are [merge-on-read only](https://duckdb.org/docs/2.0/core_extensions/iceberg/writing_to_iceberg.html). We only read about that; we didn't run a REST catalog. `pyiceberg` with SQLite worked for our job. Its [maintenance section](https://py.iceberg.apache.org/api/) covers expiring old versions and no merging of small files, so many small writes leave many small files unless another engine merges them.
+
+## Delta Lake: a log next to the data
+
+**What it is.** Parquet files and a `_delta_log` folder that records each change. A table is just that folder. Its [own site](https://delta.io/) names many engines around it, among them Spark, Trino, Flink, Snowflake and BigQuery.
+
+**What sets it apart.** With the `deltalake` package you can create, update, delete and go back in time with a path and nothing else.
+
+**Who it's for.** Teams on Spark or Databricks, and Python jobs that each own a table.
+
+**Who it isn't for.** A team that wants to do the changes in DuckDB. Its [Delta extension](https://duckdb.org/docs/2.0/core_extensions/delta.html) can read, create and append, and says `UPDATE`, `DELETE` and `ALTER TABLE` aren't supported. On [1.5](https://duckdb.org/docs/1.5/core_extensions/delta.html) the only write listed is `INSERT`. Each table also commits on its own, so two tables can't change in one step this way.
+
+## Parquet folders: you are the format
+
+**What it is.** A folder per table, or per version, written with `copy ... to`.
+
+**What sets it apart.** Nothing to install, and every tool reads Parquet.
+
+**Who it's for.** Daily jobs that rebuild a table and put it in place of the old one.
+
+**Who it isn't for.** Anyone who updates rows. To change 5 rows we wrote all 101,000 again, and to add an empty column too. Old versions exist only if you keep the folder, and readers need a safe way to [move to the new one](/blog/duckdb-tables-or-parquet-views/). In our run the first folder held the append as well, so "as of the start" meant what we had chosen to keep, not what had happened.
+
+## What DuckLake cost us
+
+We had Parquet folders first and built each table again on every run. We moved the marts to DuckLake so that a large table could be refreshed a few days at a time, and so that one snapshot would cover all of them. Iceberg lost because changing a table from DuckDB needs a catalog service.
+
+The price:
+
+- **Our readers use plain Parquet.** So each publish has to flush the catalog's rows, rewrite every file with deletes and merge small files before anyone sees it. The code is in [`lake_step.py`](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/warehouses/lake_step.py), and we turned inlining off there.
+- **We depend on DuckLake's catalog tables.** We read them to list the files, so a DuckDB upgrade that changes them changes our code.
+- **First writes can be slower.** On a generated table of 73 million rows, the first sorted write into DuckLake took 13.3 s against 6.9 s for one Parquet file, on a shared laptop on 9 December 2026.
+- **It's one more thing to look after.** Old snapshots must be expired and their files removed, or the disk fills.
+
+If you rebuild every table well inside the time you have, stay with folders. We say the same to people with small projects.
+
+## Which one to choose
+
+- **Choose Parquet folders** if you replace whole tables and one job writes them.
+- **Choose DuckLake** if DuckDB writes, you update or delete rows, and you want several tables to change together.
+- **Choose Iceberg** if a second engine must read or write the tables, and someone will run the catalog.
+- **Choose Delta Lake** if Spark or Databricks is already there, or a Python job needs updates with no catalog.
+
+They mix. DuckDB reads Delta and Iceberg tables, so you can build in DuckLake and still join a table a partner publishes in one of the others. What you shouldn't mix is two writers that don't know about each other in one folder.
+
+We didn't test object storage, two writers at once, large tables or Iceberg's REST catalogs. Test the one you pick with your own job: run it, count the files, then read the table the way your slowest reader will.
