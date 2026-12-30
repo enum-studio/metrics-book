@@ -183,6 +183,15 @@ const FILE_IMPORTS = new Set(
     ["@metrics-book/charts/table-breakdown", "services/page-asks.ts", "tableBreakdownQueries"],
     // What a block offers its reader, against what a picture names. Text in, text out.
     ["@metrics-book/charts/block-view", "services/block-choices.ts", "blockViewOf"],
+    ["@metrics-book/charts/block-view", "services/page-filter-refusals.ts", "blockViewOf"],
+    ["@metrics-book/charts/block-view", "services/page-filter-refusals.ts", "MAP_PLACE"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "dimensionDefault"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "filterChoices"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "isBlockChoiceKey"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "PERIODS"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "pageFilters"],
+    ["@metrics-book/charts/page-filters", "services/page-filter-refusals.ts", "readsFilter"],
+    ["@metrics-book/charts/table-breakdown", "services/page-filter-refusals.ts", "openRowsPlace"],
     ["@metrics-book/charts/block-view", "services/page-exports.ts", "drawnAlone"],
     // Which guide figures read the guide's 90 days, and those days: names and dates.
     ["@metrics-book/charts/block-view", "services/page-export-figures.ts", "EXPLAINED"],

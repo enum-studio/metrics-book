@@ -76,6 +76,7 @@ PAGES = [
     "/blog/duckdb-one-parquet-file-one-thread/",
     "/blog/duckdb-tables-or-parquet-views/",
     "/blog/duckdb-two-databases-temp-directory/",
+    "/blog/ducklake-iceberg-or-parquet/",
     "/blog/echarts-chartjs-recharts-vega-lite/",
     "/blog/full-join-loses-total/",
     "/blog/hover-a-word-see-what-it-means/",

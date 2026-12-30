@@ -387,6 +387,17 @@ A dimension filter can open on one value: `{name: country, dimension: customers.
 
 One block that cannot be shown never hides the rest of its Page. On screen the block says so in its own place: a column the policy tag check has locked reads "Locked until your data team confirms who may see this data.", with the column and the fix under Details for an admin. Details keeps the screen plain and is no access control: a query on the metric names both to anyone who may run it. In the Markdown export and `get_page`, a line such as `_Not shown: trend._` with the reason stands where the block would be. A limit or an outage still ends the whole read, so retry it.
 
+### Filters in a call
+
+An agent passes the filters of a Page to `get_page`, `mb page export` or the API. One the Page cannot read is refused, never left out, and the refusal says what the Page takes and gives a call that works:
+
+- **A name the Page does not list:** `pages.filter_not_offered`, with the names it has. So are filters sent for the list of Pages or for a page of the Metrics Book. A `parameter` for a Page that is not about one entity is `pages.parameter_unused`.
+- **A period or comparison it has no name for:** `pages.filter_value_unknown`. A period is a name such as `last_month` or `year_to_date`, never dates. For `last month`, or for `2026-11-01 to 2026-11-30` in December, the refusal answers `last_month`. For any other days, query the metric.
+- **A value nobody has, in `get_page` and the Markdown export:** `pages.filter_value_unknown`, with values that exist. A reader with row rules gets the same answer for a value they may not see.
+- **Another currency, in the same two:** the filter names the currency the numbers are in and converts nothing.
+
+The web app is different on purpose. An old link with a period or filter the Page no longer has still opens, on the Page's own default.
+
 ### A filter that takes one value
 
 A reader can tick several values of a dimension filter. Where the numbers only make sense for one at a time, say so on the filter in `shell.yml`:

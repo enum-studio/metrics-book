@@ -15,6 +15,7 @@ const input = z.strictObject({
     .default(searchInput.shape.limit.def.defaultValue),
 });
 import { registerTool } from "../register.js";
+import { ServiceError } from "../../services/service-error.js";
 
 export function search(server: McpServer, context: ToolContext) {
   registerTool(
@@ -27,11 +28,46 @@ export function search(server: McpServer, context: ToolContext) {
       inputSchema: input,
       annotations: ANNOTATIONS,
     },
-    (input) =>
-      context.services.search.search(
+    async (input) => {
+      // First the search, so a call with a wrong label counts in its limit.
+      const answer = await context.services.search.search(
         context.principal,
         input,
         context.responseSignal,
-      ),
+      );
+      await refuseUnknownLabels(context, input.labels);
+      return answer;
+    },
+  );
+}
+
+/**
+ * A label the project does not have finds nothing, which reads as "there is no
+ * such metric". An agent gets the labels there are; the REST search keeps
+ * answering an empty list, so a saved address of the catalog still opens.
+ */
+async function refuseUnknownLabels(
+  { services, principal }: ToolContext,
+  labels: readonly string[] | undefined,
+) {
+  if (labels === undefined) return;
+  const answer = await services.catalog.listLabels(principal);
+  const known = answer.labels.map(({ name }) => name);
+  const unknown = labels.filter((label) => !known.includes(label));
+  if (unknown.length === 0) return;
+  throw new ServiceError(
+    400,
+    "invalid_labels",
+    `The project has no label ${unknown.join(", ").slice(0, 80)}.`,
+    undefined,
+    {
+      field: "labels",
+      value: unknown.join(", ").slice(0, 80),
+      rule: "A search takes the names of the project's labels.",
+      suggestion:
+        known.length === 0
+          ? "Leave labels out: the project has none."
+          : `Use ${known.slice(0, 10).join(", ")}${known.length > 10 ? ", or another one list_labels names" : ""}.`,
+    },
   );
 }

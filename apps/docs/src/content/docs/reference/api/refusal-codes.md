@@ -131,7 +131,7 @@ An ambiguous name lists only visible candidates.
 | `invalid_expiry` | 400 | Use a positive whole number of days within the stated limit. |
 | `invalid_from` | 400 | Supply one valid audit start time with its time zone. |
 | `invalid_key` | 400 | Send a valid public JWK of the accepted type. |
-| `invalid_labels` | 400 | Send 1 to 20 label names as `labels.yml` declares them; list them with `GET /api/v1/labels`. |
+| `invalid_labels` | 400 | Send 1 to 20 label names as `labels.yml` declares them; list them with `GET /api/v1/labels`. The MCP tool also refuses a label the project does not have. |
 | `invalid_level` | 400 | Use `table` or `column`. |
 | `invalid_limit` | 400 | Use a whole number within this operation's documented limit. |
 | `invalid_principal` | 400 | Supply the audit `principal` filter only once. |
@@ -192,10 +192,13 @@ An ambiguous name lists only visible candidates.
 | `pages.export_width_needed` | 400 | Send `width` with `format: png`: the block's width on your screen in pixels, from 160 to 2000. |
 | `pages.export_width_unused` | 400 | Only `format: png` takes `width` and `window_width`. Leave it out for a PDF, PowerPoint or Markdown. |
 | `pages.filter_needed` | 400 | Choose a value for the filter in `field` and send it in `filters`; `suggestion` says how to list the values. |
+| `pages.filter_not_offered` | 400 | Send only filters the page has, by the names `rule` lists. The list of pages and the pages of the Metrics Book take none. |
 | `pages.filter_takes_one` | 400 | Send one value of the filter in `field`, or an empty list for all where the page does not need it. |
+| `pages.filter_value_unknown` | 400 | Send a value the filter in `field` takes, as `suggestion` writes it: a period or comparison by its name, such as `last_month`, never dates, and a dimension's value as it is stored. |
 | `pages.filters_too_long` | 400 | Choose fewer filter values or open fewer rows, as `suggestion` says, or export Markdown, which has no such limit. |
 | `pages.grain_not_offered` | 400 | Send one of the steps `suggestion` lists for the trend in `field`, or leave the key out to read the step the page opens on. |
 | `pages.open_not_offered` | 400 | Use one of the keys `suggestion` lists, which name the tables of the page whose rows open, or leave the key out to read every row closed. |
+| `pages.parameter_unused` | 400 | Leave `parameter` out: only a page about one entity, such as `products/[product]`, takes it. |
 | `pages.split_not_offered` | 400 | Send one of the dimensions `suggestion` lists for the table in `field`, or leave the key out to read the split the page opens on. |
 | `passthrough_not_allowed` | 403 | A `sql_*` or `agg_*` passthrough names a native function that may read more than its arguments, such as `query_to_xml` or `read_csv`, or no plain quoted name; every `ai_*` call is refused. `field` names where the call sits and `value` the function. Use AQL's typed functions, or a passthrough to a function that reads only its arguments, such as `sql_text('lower', field)`. |
 | `pins.limit` | 409 | Remove a pin with `DELETE /api/v1/me/pins` before adding another; you keep at most 50. |

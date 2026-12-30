@@ -60,7 +60,10 @@ export const goalsInput = z.strictObject({
     .optional(),
   period: z
     .string()
-    .regex(/^\d{4}(?:-Q[1-4]|-(?:0[1-9]|1[0-2]))?$/u)
+    .regex(
+      /^\d{4}(?:-Q[1-4]|-(?:0[1-9]|1[0-2]))?$/u,
+      "Use a year, a quarter or a month, such as 2026, 2026-Q4 or 2026-12.",
+    )
     .optional(),
   split: z.array(splitEntry).max(30).optional(),
   /** Order each level's rows by a column; without it the plan's own order, or its `split_sort` for splits. */

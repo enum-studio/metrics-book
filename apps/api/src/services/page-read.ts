@@ -25,6 +25,10 @@ import type { PageMetricDescriptor } from "./catalog-shapes.js";
 import type { CatalogTreeWithDates } from "./catalog-tree.js";
 import { sqlKept } from "./compiled-sql.js";
 import { refuseOpenFilters } from "./needed-filters.js";
+import {
+  refuseUnreadFilters,
+  refuseUnusedParameter,
+} from "./page-filter-refusals.js";
 import { refuseBlockChoices } from "./block-choices.js";
 import {
   descriptorMetricNames,
@@ -565,6 +569,8 @@ export function createPageRead(deps: Deps) {
     // one. An export reads its page as of the day it was asked for
     // (docs/specs/2026-12-02-page-query-planner.md, D5).
     const { days } = page;
+    refuseUnreadFilters(page, input.filters ?? {}, deps.queries.weekStarts);
+    refuseUnusedParameter(page, input.parameter);
     const filters = pageFilters(
       page.filter_definitions ?? [],
       input.filters ?? {},
