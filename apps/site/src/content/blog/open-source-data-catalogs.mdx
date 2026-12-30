@@ -42,7 +42,7 @@ Move to DataHub or OpenMetadata when the answer crosses tools dbt never sees, su
 | DataHub | Column lineage across many tools | Several services, Kafka among them | [2 CPUs, 8 GB, 13 GB of disk](https://docs.datahub.com/docs/quickstart) to try it | [1.10.0](https://github.com/datahub-project/datahub/releases/tag/v1.10.0), Dec 2026 | Free, Apache 2.0 |
 | Marquez | Lineage that your jobs report | Little recent activity | [PostgreSQL](https://marquezproject.ai/docs/quickstart/) and the server | [0.50.0](https://github.com/MarquezProject/marquez/releases/tag/0.50.0), Oct 2024 | Free, Apache 2.0 |
 | Amundsen | Nothing new | Archived | | [databuilder 7.5.1](https://github.com/amundsen-io/amundsen/releases/tag/databuilder-7.5.1), Aug 2024 | Free, Apache 2.0 |
-| Metrics Book | Its own stack | Catalogs nothing outside it | One Linux server with 2 CPUs and 8 GiB, for the whole stack | New this month | Free, Apache 2.0, with [a closed engine part](https://metricsbook.io/docs/project/open-source/) |
+| Metrics Book | Its own stack | Catalogs nothing outside it | One Linux server with 2 CPUs and 8 GiB, for the whole stack | New this month | Free, Apache 2.0 |
 
 DataHub and others also sell hosted editions. We didn't price them. Metrics Book, the last entry, has its catalog inside.
 
@@ -78,7 +78,7 @@ Amundsen was the search-first catalog that came out of Lyft. The notice on top o
 
 This catalog is ours, and it sits inside a stack. The stack loads data, builds it with dbt and serves metrics, and its catalog is one graph over that project: tables, columns, metrics, terms and reports. People search it in the app, and an agent reads it over MCP. It's for a team that wants those in one repository on one server.
 
-It covers its own stack only. It has no connectors to other BI tools or warehouses you run beside it, so if your question crosses tools, use one of the others. It's also brand new, and part of the metrics engine is closed source. The [choices behind the catalog](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/catalog.md) are public.
+It covers its own stack only. It has no connectors to other BI tools or warehouses you run beside it, so if your question crosses tools, use one of the others. It's also brand new. The [choices behind the catalog](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/catalog.md) are public.
 
 ## Try dbt docs on two models
 

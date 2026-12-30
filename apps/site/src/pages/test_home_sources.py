@@ -100,7 +100,7 @@ def test_no_note_markers_or_list_at_the_foot() -> None:
 
 def test_each_citing_section_folds_its_own_sources() -> None:
     assert len(folds(HTML)) == 2
-    oss = ["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "closed", "stars", "cost"]
+    oss = ["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "stars", "cost"]
     for anchor, keys in (("trust", ["dbt"]), ("oss", oss)):
         [(cited, fold)] = folds(section(anchor))
         assert cited == keys
@@ -173,11 +173,6 @@ def test_every_fold_lists_real_sources_word_for_word() -> None:
             "oss",
             "cerbos",
         ),
-        (
-            r"anfra's compiler and query runner are closed binaries from Holistics\.",
-            "oss",
-            "closed",
-        ),
         (r"Stars as GitHub showed them on \d{1,2} [A-Z][a-z]+ \d{4}\.", "oss", "stars"),
         (r"costs the same as one that asks ten\.", "oss", "cost"),
     ],
@@ -232,12 +227,6 @@ def test_star_counts_match_their_record() -> None:
         ),
         (
             "oss",
-            "closed",
-            "https://github.com/holistics/anfra/blob/main/DEVELOPMENT.md",
-            "holistics/holistics-core and holistics/canal, whose releases are private.",
-        ),
-        (
-            "oss",
             "stars",
             "https://docs.github.com/en/rest/repos/repos#get-a-repository",
             "A star is a bookmark on GitHub, not a measure of use.",
@@ -272,9 +261,8 @@ def test_nothing_says_the_install_is_missing() -> None:
         assert not re.search(phrase, words, re.I), phrase
 
 
-def test_open_source_names_the_closed_part() -> None:
+def test_open_source_claims_only_what_we_wrote() -> None:
     oss = text(section("oss"))
-    assert (
-        "All of it is open source, apart from anfra's compiler and query runner." in oss
-    )
+    assert "Everything we wrote is open source under Apache 2.0." in oss
+    assert "All of it is open source" not in oss
     assert "Each part is an open tool" not in oss

@@ -118,7 +118,7 @@ Every process is a container, and only the API faces the internet. [How it works
 - **[dlt](https://github.com/dlt-hub/dlt)** by dltHub (Apache-2.0) loads your sources, in plain Python. [Every source it can load](https://metricsbook.io/integrations/).
 - **[dbt Core](https://github.com/dbt-labs/dbt)** by dbt Labs (Apache-2.0) turns raw data into tested tables.
 - **[DuckDB](https://github.com/duckdb/duckdb)** by the DuckDB Foundation and DuckDB Labs (MIT) stores the data and answers every question.
-- **[anfra](https://github.com/holistics/anfra)** by Holistics (Apache-2.0) holds the metrics as code. Its compiler and query runner ship as binaries from Holistics' private repositories.[^closed]
+- **[anfra](https://github.com/holistics/anfra)** by Holistics (Apache-2.0) holds the metrics as code.
 - **[PostgreSQL](https://www.postgresql.org)** with **[pgvector](https://github.com/pgvector/pgvector)** (PostgreSQL licence) is the app database and search.
 - **[Hono](https://hono.dev)** (MIT), **[Better Auth](https://better-auth.com)** (MIT) and **[Cerbos](https://www.cerbos.dev)** (Apache-2.0) are the API, sign-in and access rules.
 - **[sqlglot](https://sqlglot.com)** by Toby Mao (MIT) traces each column to its source. **[Astro](https://astro.build)** and **[Starlight](https://starlight.astro.build)** (MIT) build the website and the docs.
@@ -158,4 +158,3 @@ Enum Studio ApS builds Metrics Book and holds the copyright. See [LICENSE](LICEN
 
 [^cost]: Metrics Book. [What it costs](apps/docs/src/content/docs/cost.mdx). Prices read 27 October 2026. Our own calculation from list prices for Hetzner, Google Cloud and Snowflake, in EU regions before VAT, with the server sized from our TPC-H measurement. Every input and the method are on the cost page. Rerun it with `pnpm --filter @metrics-book/docs costs`.
 
-[^closed]: Holistics. [anfra DEVELOPMENT.md](https://github.com/holistics/anfra/blob/main/DEVELOPMENT.md). Read 29 October 2026. anfra's own development guide: its compiler and query runner come from holistics/holistics-core and holistics/canal, whose releases are private.

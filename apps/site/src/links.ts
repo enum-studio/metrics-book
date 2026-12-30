@@ -107,8 +107,6 @@ export const LINKS = {
   retoolPricing: "https://retool.com/pricing",
   snowflakeWarehouses:
     "https://docs.snowflake.com/en/user-guide/warehouses-overview",
-  anfraDevelopment:
-    "https://github.com/holistics/anfra/blob/main/DEVELOPMENT.md",
   dltLicence: "https://github.com/dlt-hub/dlt/blob/devel/LICENSE.txt",
   duckdbLicence: "https://github.com/duckdb/duckdb/blob/main/LICENSE",
   dbtLicence: "https://github.com/dbt-labs/dbt/blob/main/LICENSE",
