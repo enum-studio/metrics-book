@@ -1,0 +1,93 @@
+{
+  "title": "Trace a table with the dbt docs you have",
+  "page": "/blog/open-source-data-catalogs/",
+  "made": "2026-12-30",
+  "about": "For one dbt project, the files from dbt docs already say what a table is built from. A catalog server is for questions that cross other tools.",
+  "steps": [
+    "Run dbt docs generate, then ask its files about the table sales_by_country.",
+    "They answer: sales per country, in DKK, built from stg_orders.",
+    "OpenMetadata needs a database and a search cluster, and DataHub several services, Kafka among them.",
+    "Start with dbt docs for one dbt project. Use a catalog server when the question crosses tools dbt never sees."
+  ],
+  "note": "Made-up models, run with dbt-core 1.12.8 and dbt-duckdb 1.12.0. The commands are shortened. We ran only dbt; the rest is from each project's pages, read on 29 December 2026.",
+  "still": {
+    "hook": "Trace a table back",
+    "art": [
+      ["tile", "database", 100, 200, 160, "warn"],
+      ["ring", 100, 200, 98, 110],
+      ["arrow", 262, 200, 206, 200],
+      ["tile", "table", 346, 200, 140, ""],
+      ["arrow", 480, 200, 428, 200],
+      ["tile", "table", 558, 200, 140, "good"],
+      ["text", "source", 100, 388, 52, "warn", "middle"],
+      ["text", "model", 346, 388, 52, "", "middle"],
+      ["text", "table", 558, 388, 52, "good", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Where does your table / come from?",
+          "lines": [
+            {
+              "cmd": "dbt docs generate"
+            },
+            {
+              "cmd": "python lineage.py sales_by_country"
+            }
+          ]
+        },
+        {
+          "cap": "With one dbt project, / its own files answer",
+          "lines": [
+            {
+              "out": "sales_by_country: Sales per country, in DKK."
+            },
+            {
+              "out": "built from: ['stg_orders']"
+            },
+            {
+              "out": "  column sales: Sum of order amounts."
+            }
+          ],
+          "mark": ["['stg_orders']"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "What has to run",
+      "head": ["Tool", "Needs"],
+      "beats": [
+        {
+          "cap": "Bigger catalogs give you / more to run",
+          "rows": [
+            ["dbt docs", "static files"],
+            ["OpenMetadata", "DB, search"],
+            ["DataHub", "several parts"]
+          ],
+          "mark": ["static files"]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Does your question cross / tools dbt never sees?",
+          "steps": [["One dbt project", "start with dbt docs", "good"]]
+        },
+        {
+          "cap": "Then you want DataHub / or OpenMetadata",
+          "steps": [["BI tool, queue, other team", "DataHub or OpenMetadata"]]
+        }
+      ]
+    }
+  ],
+  "end": ["Start with what you have", "The script and our picks are below."],
+  "seconds": 25
+}

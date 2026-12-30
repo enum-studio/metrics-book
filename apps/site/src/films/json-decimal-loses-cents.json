@@ -1,0 +1,97 @@
+{
+  "title": "Keep your decimals exact through JSON",
+  "page": "/blog/json-decimal-loses-cents/",
+  "made": "2026-12-30",
+  "about": "node-postgres returns a numeric column as a string, but the same value inside JSON becomes a float and changes. Cast it to text to keep every digit.",
+  "steps": [
+    "One query selects the amount 90071992547409.93 as a column and again inside json_build_object.",
+    "The column arrives as the string 90071992547409.93.",
+    "Inside JSON it arrives as the number 90071992547409.94, and nothing errors.",
+    "Cast to text inside the JSON, and it arrives as 90071992547409.93."
+  ],
+  "note": "Postgres 18.6, pg 8.23.1 and Node 24.20. A made-up amount, chosen to be large. The query and output are shortened.",
+  "still": {
+    "hook": "Keep every cent",
+    "art": [
+      ["box", 70, 0, 500, 120, "good", 20],
+      ["text", "...547409.93", 320, 90, 66, "ink"],
+      ["arrow", 320, 128, 320, 166],
+      ["tile", "braces", 320, 236, 130],
+      ["arrow", 320, 306, 320, 336],
+      ["box", 70, 340, 500, 120, "bad", 20],
+      ["text", "...547409.94", 320, 430, 66, "ink"],
+      ["ring", 448, 400, 62, 62]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "query.sql",
+      "beats": [
+        {
+          "cap": "You ask Postgres for one / amount, twice",
+          "lines": [
+            {
+              "code": "select 90071992547409.93::numeric"
+            },
+            {
+              "code": "    as amount,"
+            },
+            {
+              "code": "  json_build_object('amount',"
+            },
+            {
+              "code": "    90071992547409.93::numeric)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "console.log in Node",
+      "beats": [
+        {
+          "cap": "As a column you get text, / exact to the cent",
+          "lines": ["amount: '90071992547409.93'"],
+          "mark": ["'90071992547409.93'"]
+        },
+        {
+          "cap": "Inside JSON you get / a float, a cent off",
+          "lines": ["as_json: { amount:", "  90071992547409.94 }"],
+          "bad": ["90071992547409.94"],
+          "hold": 0.8
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "query.sql",
+      "beats": [
+        {
+          "cap": "So cast it to text / inside your JSON",
+          "lines": [
+            {
+              "code": "json_build_object('amount',"
+            },
+            {
+              "code": "  90071992547409.93"
+            },
+            {
+              "code": "    ::numeric::text)"
+            }
+          ],
+          "mark": ["::text"]
+        },
+        {
+          "cap": "Now you get every digit",
+          "lines": ["gap", "safe: { amount:", "  '90071992547409.93' }"],
+          "mark": ["'90071992547409.93'"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Keep your digits", "See how Node, Python and DuckDB treat them."],
+  "seconds": 25
+}

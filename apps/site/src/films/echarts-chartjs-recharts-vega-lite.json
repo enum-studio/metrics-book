@@ -1,0 +1,115 @@
+{
+  "title": "Keep April on your chart",
+  "page": "/blog/echarts-chartjs-recharts-vega-lite/",
+  "made": "2026-12-30",
+  "about": "A query with no April sales returns no April row, and ECharts, Chart.js, Recharts, Vega-Lite, Plot and D3 all go from March to May.",
+  "steps": [
+    "A query with no sales in April returns no April row.",
+    "With month names as labels, all six libraries go from March straight to May, with no warning.",
+    "Build the list of months yourself and fill April with null. Five of the libraries then leave a gap.",
+    "D3 drops the line to 0 unless you add .defined(), which lifts the pen over April."
+  ],
+  "note": "Example values, with month names as labels, drawn with the newest versions on 29 December 2026. The code is shortened, and the D3 paths are from d3-shape 3.2.1.",
+  "still": {
+    "hook": "Keep April on the chart",
+    "art": [
+      ["outline", 262, 40, 116, 324],
+      ["strike", 62, 310, 188, 246, ""],
+      ["strike", 452, 176, 578, 112, ""],
+      ["circle", 62, 310, 22, "good"],
+      ["circle", 188, 246, 22, "good"],
+      ["circle", 452, 176, 22, "good"],
+      ["circle", 578, 112, 22, "good"],
+      ["text", "null", 320, 214, 56, "warn", "middle"],
+      ["text", "Feb", 62, 430, 46, "", "middle"],
+      ["text", "Mar", 188, 430, 46, "", "middle"],
+      ["text", "May", 452, 430, 46, "", "middle"],
+      ["text", "Jun", 578, 430, 46, "", "middle"],
+      ["text", "Apr", 320, 430, 52, "warn", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Query result",
+      "head": ["Month", "Sales"],
+      "beats": [
+        {
+          "cap": "Your query finds no April / sales, so no row",
+          "rows": [
+            ["Feb", "97"],
+            ["Mar", "108"],
+            ["May", "117"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "All six charts go from / March straight to May",
+          "steps": [
+            ["Mar", "108"],
+            ["May", "117", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Fill the months yourself",
+      "beats": [
+        {
+          "cap": "List every month you want, / and put null in gaps",
+          "lines": [
+            {
+              "code": "const rows = months.map((month) =>"
+            },
+            {
+              "code": "  result.find((r) => r.month === month)"
+            },
+            {
+              "code": "  ?? { month, sales: null });"
+            }
+          ],
+          "mark": ["sales: null"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "D3 line path",
+      "beats": [
+        {
+          "cap": "Now five leave a gap. / D3 drops to zero.",
+          "lines": [
+            {
+              "code": "path(sales)"
+            },
+            {
+              "out": "M0,90L10,97L20,108L30,0L40,117"
+            }
+          ],
+          "bad": ["L30,0"]
+        },
+        {
+          "cap": "Add .defined() and you / get D3's gap too",
+          "lines": [
+            "gap",
+            {
+              "code": "path.defined((v) => v != null)(sales)"
+            },
+            {
+              "out": "M0,90L10,97L20,108M40,117Z"
+            }
+          ],
+          "mark": [".defined", "M40,117Z"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Pick your chart library", "One pick for each need, below."],
+  "seconds": 26
+}

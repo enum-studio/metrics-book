@@ -1,0 +1,108 @@
+{
+  "title": "Ask two coding agents for your sales",
+  "page": "/blog/ask-company-numbers-from-claude-code/",
+  "made": "2026-12-30",
+  "about": "Claude Code and Codex were asked the same sales question through one MCP server and returned the same table: net sales of €442,643 for November 2026.",
+  "steps": [
+    "Both agents were asked for net sales last month by channel, against the year before.",
+    "Claude Code and Codex returned the same eight rows, with a total of €442,643 against €429,226, up 3.1%.",
+    "Neither wrote SQL. Each named the metric and what to split it by, and the server wrote the SQL.",
+    "The metric's definition says what counts, so they didn't have to decide about VAT or refunds."
+  ],
+  "note": "A made-up shop on the public demo, asked once in each on 29 December 2026: Claude Code with Sonnet, Codex 0.160.0 with GPT-6.1-Sol. Three of eight channels shown, definition shortened.",
+  "still": {
+    "hook": "Ask your agent for sales",
+    "art": [
+      ["box", 40, 20, 560, 130, "", 30],
+      ["text", "Sales last month?", 320, 104, 54, "ink"],
+      ["arrow", 220, 165, 170, 222],
+      ["arrow", 420, 165, 470, 222],
+      ["tile", "bot", 150, 292, 130],
+      ["tile", "bot", 490, 292, 130, "good"],
+      ["text", "€442,643", 150, 430, 60],
+      ["text", "€442,643", 490, 430, 60, "good"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Claude Code",
+      "beats": [
+        {
+          "cap": "Ask your coding agent / for last month's sales",
+          "lines": [
+            {
+              "ask": "What were our net sales last month by channel, and how is that against the year before?"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Net sales, against Nov 2025",
+      "head": ["Channel", "Nov 2026", "Change"],
+      "beats": [
+        {
+          "cap": "You get your answer / channel by channel",
+          "rows": [
+            ["No tracked visit", "€106,249", "-9.8%"],
+            ["Direct", "€89,526", "+6.3%"],
+            ["Paid search", "€57,877", "+6.0%"],
+            ["= Total, all 8", "€442,643", "+3.1%"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Net sales, November 2026",
+      "head": ["Asked in", "Total"],
+      "beats": [
+        {
+          "cap": "We asked Codex too, / and got the same table",
+          "rows": [
+            ["Claude Code", "€442,643"],
+            ["Codex", "€442,643"]
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Your agent names a metric, / and the server writes SQL",
+          "steps": [
+            ["Agent", "names the metric and the split"],
+            ["Server", "turns that into SQL"],
+            ["Answer", "the same definition for both", "good"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The metric's definition",
+      "beats": [
+        {
+          "cap": "So VAT and refunds are / settled before you ask",
+          "lines": [
+            "Net sales: paid for items, after",
+            "sale prices, discounts and refunds.",
+            {
+              "dim": "Left out: shipping, VAT, gift cards,"
+            },
+            {
+              "dim": "cancelled orders, test orders."
+            }
+          ],
+          "mark": ["refunds", "VAT"]
+        }
+      ]
+    }
+  ],
+  "end": ["Try it on the demo", "Connect the demo with one command."],
+  "seconds": 31
+}

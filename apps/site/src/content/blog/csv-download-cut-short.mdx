@@ -1,0 +1,202 @@
+---
+title: "Why a CSV export can stop halfway without an error"
+description: "Break a failing CSV stream the right way, so most clients report an error. Tested in Node.js over HTTP/1.0, 1.1 and 2, with the case that stays silent."
+headline: "Why a CSV export can stop halfway without an error"
+lede: "Make a failed export show up as a failed download, so your team keeps whole files."
+topic: Postgres and Node.js
+featured: true
+published: 2027-01-01
+related: [blog/retry-timeout-duplicate-orders, blog/postgres-connection-crashes-node, blog/powerpoint-table-runs-off-slide]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You stream a CSV export, and your server sends `200` before it has read the last row. If the database stops at row 40,000, the status is already sent. How the response ends is the signal you have left: break it off and most clients report an error. End it normally and they save 40,000 rows as if that were all of them.
+
+So on the server, destroy the response with an error, and skip the normal end. When you download, keep the file only if the download succeeded. Check the exact call, because two obvious versions of "destroy" also look like success.
+
+<Flow
+  caption="The way to a download that reports its failure, over HTTP/1.1."
+  steps={[
+    { icon: "database", name: "The database", note: "fails at row 40,000", look: "bad" },
+    { icon: "server", name: "Your server", note: "destroys the response with an error" },
+    { icon: "terminal", name: "curl", note: "exits 18" },
+    { icon: "circle-check", name: "Your script", note: "keeps only whole files", look: "good" },
+  ]}
+/>
+
+## Test five endings on your machine
+
+This is one Node.js file with no packages. It serves 100,000 rows, stops after 40,000, reacts in different ways, and asks `curl` and `fetch` what they saw. Save it as `cut.mjs` and run `node cut.mjs`.
+
+```js
+import http from "node:http";
+import http2 from "node:http2";
+import { execFile } from "node:child_process";
+import { Readable, pipeline } from "node:stream";
+
+const ROWS = 100_000;
+const FAIL_AT = 40_000;
+
+async function* rows() {
+  yield "id,amount\n";
+  for (let id = 1; id <= ROWS; id += 1000) {
+    if (id > FAIL_AT) throw new Error("the database went away");
+    yield Array.from({ length: 1000 }, (_, i) => `${id + i},19.95\n`).join("");
+  }
+}
+
+// Five ways to react to the same error.
+async function send(out, how) {
+  if (how === "pipeline") return pipeline(Readable.from(rows()), out, () => {});
+  try {
+    for await (const part of rows()) {
+      await new Promise((done) => out.write(part, done));
+    }
+    out.end();
+  } catch (error) {
+    if (how === "end()") out.end();
+    if (how === "destroy()") out.destroy();
+    if (how === "destroy(error)") out.destroy(error);
+    if (how === "close(INTERNAL_ERROR)")
+      out.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
+  }
+}
+
+const h1 = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/csv" });
+  send(res, decodeURIComponent(req.url.slice(1)));
+});
+const h2 = http2.createServer();
+h2.on("stream", (stream, headers) => {
+  stream.on("error", () => {});
+  stream.respond({ ":status": 200, "content-type": "text/csv" });
+  send(stream, decodeURIComponent(headers[":path"].slice(1)));
+});
+
+const curl = (args) =>
+  new Promise((done) =>
+    execFile("curl", ["-s", ...args], { maxBuffer: 1e8 }, (error, stdout) =>
+      done(`exit ${error?.code ?? 0}, ${stdout.split("\n").length - 2} rows`),
+    ),
+  );
+
+await new Promise((done) => h1.listen(0, "127.0.0.1", done));
+await new Promise((done) => h2.listen(0, "127.0.0.1", done));
+console.log("node", process.versions.node);
+const url = (server, how) =>
+  `http://127.0.0.1:${server.address().port}/${encodeURIComponent(how)}`;
+
+for (const how of ["end()", "destroy()", "destroy(error)", "pipeline"]) {
+  const fetched = await fetch(url(h1, how))
+    .then((r) => r.text())
+    .then(() => "resolves", () => "throws");
+  console.log(
+    `HTTP/1.1 ${how.padEnd(22)} curl: ${await curl([url(h1, how)])}; fetch ${fetched}`,
+  );
+  console.log(
+    `HTTP/1.0 ${how.padEnd(22)} curl: ${await curl(["--http1.0", url(h1, how)])}`,
+  );
+}
+for (const how of ["end()", "destroy()", "destroy(error)", "close(INTERNAL_ERROR)", "pipeline"]) {
+  const got = await curl(["--http2-prior-knowledge", url(h2, how)]);
+  console.log(`HTTP/2   ${how.padEnd(22)} curl: ${got}`);
+}
+h1.close();
+h2.close();
+h1.closeAllConnections();
+process.exit(0);
+```
+
+On Node.js 24.20.0 with curl 8.7.1 it prints:
+
+```text
+node 24.20.0
+HTTP/1.1 end()                  curl: exit 0, 40000 rows; fetch resolves
+HTTP/1.0 end()                  curl: exit 0, 40000 rows
+HTTP/1.1 destroy()              curl: exit 18, 40000 rows; fetch throws
+HTTP/1.0 destroy()              curl: exit 0, 40000 rows
+HTTP/1.1 destroy(error)         curl: exit 18, 40000 rows; fetch throws
+HTTP/1.0 destroy(error)         curl: exit 0, 40000 rows
+HTTP/1.1 pipeline               curl: exit 18, 40000 rows; fetch throws
+HTTP/1.0 pipeline               curl: exit 0, 40000 rows
+HTTP/2   end()                  curl: exit 0, 40000 rows
+HTTP/2   destroy()              curl: exit 0, 40000 rows
+HTTP/2   destroy(error)         curl: exit 92, 40000 rows
+HTTP/2   close(INTERNAL_ERROR)  curl: exit 0, 40000 rows
+HTTP/2   pipeline               curl: exit 92, 38000 rows
+```
+
+Node.js 26.15.1 prints the same rows except for one line: `close(INTERNAL_ERROR)` on HTTP/2 gives exit 92 there. On 24, leave that call out.
+
+Every `exit 0` in that list is a short file that would pass as a whole one.
+
+## Make your server report the failure
+
+**Keep `end()` out of your `catch` and `finally`.** A tidy `res.end()` after an error is the most direct way to ship half a file.
+
+**Pass the error along.** [`stream.pipeline`](https://nodejs.org/docs/latest-v24.x/api/stream.html#streampipelinesource-transforms-destination-callback) calls `destroy(err)` on the streams that are still open, and that worked over both HTTP/1.1 and HTTP/2 above. Over HTTP/2, `destroy()` without an argument ends the stream normally.
+
+**Watch for HTTP/1.0 between you and the reader.** HTTP/1.1 sends a stream in chunks and ends it with an empty chunk, so your reader can tell when it's missing. The standard says a client [must record such a response as incomplete](https://www.rfc-editor.org/rfc/rfc9112.html#section-8). HTTP/1.0 works without chunks. Unless there is a `Content-Length`, the body ends when the connection closes, whatever the reason.
+
+This matters behind a reverse proxy: nginx talked HTTP/1.0 to the app behind it [by default until 1.29.7](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_http_version). On an older one, set `proxy_http_version 1.1;`. We didn't run a proxy for this post, so put your own failing export through yours and see what arrives.
+
+If you're stuck with an HTTP/1.0 client, `res.socket.resetAndDestroy()` resets the TCP connection, and in our test `curl` then reported error 56 over 1.0 and 1.1. It works only on a plain TCP socket: on a TLS server Node throws `ERR_INVALID_HANDLE_TYPE`. Keep it away from HTTP/2 too, where other requests share the connection.
+
+Your framework wraps these calls, so go by what it does, whatever the method's name. Make the source stop halfway in a test, and look at what `curl` says over each protocol you serve.
+
+In our open-source data stack, Metrics Book, CSV downloads [stream checked batches and abort](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/query_results.md) when a later batch is rejected by its check, because building the whole file first costs too much memory on one server. The server side is [an error on the response's stream](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/rest/query-results.ts#L194-L198), in place of a normal close.
+
+One test reads the raw socket to make sure [the final chunk stayed unsent](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/rest/query-results_security_test.ts#L679), since a client library that's forgiving would hide the difference.
+
+## See what your reader gets
+
+In Chromium 161, driven by Playwright over HTTP/1.1, the normal end gave your reader a saved file with 40,000 rows, and the destroyed response gave a failed download. We didn't test a browser over HTTP/2.
+
+With pandas 3.1.2, `pd.read_csv(url)` raised `IncompleteRead` for the destroyed response and returned 40,000 rows for the normal end. The danger starts once a partial file is on your disk, since a CSV ends without a marker. This runs in a few seconds:
+
+```python
+import io, pandas as pd
+
+whole = "id,store,amount\n1,a,19.95\n2,b,19.95\n3,c,19.95\n"
+cuts = {"at a line end": whole[:-10], "inside a number": whole[:-3],
+        "after a field": whole[:-7], "inside quotes": 'id,note\n1,"ok"\n2,"hal'}
+
+for name, text in cuts.items():
+    try:
+        print(f"{name}:", pd.read_csv(io.StringIO(text)).to_dict("records")[-1])
+    except Exception as error:
+        print(f"{name}:", type(error).__name__)
+```
+
+```text
+at a line end: {'id': 2, 'store': 'b', 'amount': 19.95}
+inside a number: {'id': 3, 'store': 'c', 'amount': 19.0}
+after a field: {'id': 3, 'store': 'c', 'amount': nan}
+inside quotes: ParserError
+```
+
+Only the last one complains. `19.95` became `19.0`, and a check on types will let it through. We left Excel untested; the file it would open carries nothing that says it's short.
+
+In your script, download to a second name and rename only on success:
+
+```bash
+code=$(curl --fail -sS -o sales.csv.part -w '%{http_code}' "$URL") &&
+  [ "$code" = 200 ] && mv sales.csv.part sales.csv
+```
+
+`--fail` covers error statuses. The check for 200 is there for redirects, which `--fail` lets through: without it, a 302 replaced our good file with an empty one. If your link redirects, add `-L`, and check that you got your file rather than a login page.
+
+A cut that `curl` can see (exit 18, 56 or 92) stops the `mv`. The `exit 0` rows above get through, so fix those on the server. If you pipe `curl` straight into a loader, set `set -o pipefail`, and still expect the loader to have read the partial rows before the pipeline failed. Load into a staging table, or download first.
+
+## Protect a file that travels on
+
+A failed transfer only tells the program that did the downloading. If you mail the file on or drop it in a shared folder, that mark is gone. Two things help, each at a price.
+
+**Send the row count first,** in a header, and have your importer count records with a CSV parser (a quoted field can hold line breaks, so count records rather than lines). This needs the count before the first row, and it protects the readers you write yourself.
+
+**Build the whole file, then send it** with a `Content-Length`. A database error then happens before any status is sent, so you can answer `500`. You pay with disk or memory for the size of the export, and your reader waits longer for the first byte.
+
+A last row such as `#END` is tempting, but every spreadsheet and loader will read it as data.
+
+If your exports are small, build them first. If they're large, stream them, destroy with an error, and write one test that stops the source halfway and checks that your client's read throws.

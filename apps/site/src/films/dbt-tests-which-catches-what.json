@@ -1,0 +1,80 @@
+{
+  "title": "See which dbt check catches which break",
+  "page": "/blog/dbt-tests-which-catches-what/",
+  "made": "2026-12-30",
+  "about": "A small dbt model is broken eight ways. Some breaks are seen by only one kind of check, and a late order is seen by none.",
+  "steps": [
+    "A small orders model is broken eight ways, and each check is run on its own.",
+    "Only the sum comparison saw a left join turned into an inner join. Only the unit test saw plus instead of minus.",
+    "Only the contract saw a decimal cast to an integer. Only source freshness saw an empty source.",
+    "A late order for October passed every check.",
+    "Use unit tests, contracts and data tests together, and compare with what you had before for late rows."
+  ],
+  "note": "Run on DuckDB with dbt-core 1.12.6 and 1.12.8, with the same results. Five of the eight breaks are shown.",
+  "still": {
+    "hook": "Pick the right dbt checks",
+    "art": [
+      ["tile", "file-code", 100, 90, 160, "soft"],
+      ["text", "Unit", 100, 224, 48],
+      ["tile", "file-check", 320, 90, 160, "soft"],
+      ["text", "Contract", 320, 224, 48],
+      ["tile", "table", 540, 90, 160, "soft"],
+      ["text", "Data", 540, 224, 48],
+      ["tile", "package", 100, 370, 140, "warn"],
+      ["arrow", 196, 370, 590, 370, "warn"],
+      ["text", "late order", 390, 338, 48, "warn"],
+      ["text", "gets past all", 390, 436, 48, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "One dbt model, broken on purpose",
+      "head": ["What broke", "Seen by"],
+      "beats": [
+        {
+          "cap": "You change your model, / then see which check acts",
+          "rows": [
+            ["Inner join", "Sum only"],
+            ["Plus, not minus", "Unit only"]
+          ]
+        },
+        {
+          "cap": "Some slips show up in / only one of your checks",
+          "rows": [
+            ["Decimal to int", "Contract only"],
+            ["Empty source", "Freshness only"]
+          ]
+        },
+        {
+          "cap": "A late order gets past / all five of these checks",
+          "rows": [["Late order", "No check"]],
+          "bad": ["No check"],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "So use tests and contracts, / each at its own moment",
+          "steps": [
+            ["Before", "unit test and contract"],
+            ["After", "data tests on the rows"]
+          ]
+        },
+        {
+          "cap": "For late rows, compare / with your last build",
+          "steps": [["Between", "this build and the last", "good"]],
+          "hold": 0.4
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Stop bad numbers early",
+    "See which check to add first, and its cost."
+  ],
+  "seconds": 24
+}

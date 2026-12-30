@@ -1,0 +1,133 @@
+{
+  "title": "Install the version you just published",
+  "page": "/blog/pypi-version-not-found-after-release/",
+  "made": "2026-12-30",
+  "about": "Since pip 26.2 your machine may reuse a cached version list for 10 minutes, as uv does. Ask for a fresh one with --refresh-package.",
+  "steps": [
+    "Version 1.0.0 is installed, then 1.0.1 is published and asked for at once.",
+    "pip says not found, and it never asked the index.",
+    "PyPI lets a client reuse the list for 600 seconds.",
+    "With --refresh-package, pip asks the index and installs 1.0.1.",
+    "In a deploy script, retry the install itself, up to 30 times, and fail if it never works."
+  ],
+  "note": "Run against a small index on the author's machine that sends PyPI's cache header, with pip 26.3.1 and uv 0.14.0. The package is made up. PyPI's own network can also lag for a few minutes. Commands are shortened.",
+  "still": {
+    "hook": "Get a fresh version list",
+    "art": [
+      ["tile", "package", 100, 120, 180, "good"],
+      ["text", "1.0.1", 100, 270, 64, "good"],
+      ["arrow", 210, 120, 340, 120],
+      ["outline", 370, 20, 270, 330, "soft"],
+      ["text", "your list", 505, 85, 48, "soft"],
+      ["text", "1.0.0", 505, 190, 80],
+      ["icon", "clock", 505, 285, 90, "warn"],
+      ["icon", "circle-x", 275, 190, 90, "bad"],
+      ["text", "10 minutes", 505, 430, 54, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "You publish 1.0.1 and / install it at once",
+          "lines": [
+            {
+              "cmd": "pip install \"hello-demo==1.0.1\""
+            },
+            {
+              "bad": "not found"
+            }
+          ]
+        },
+        {
+          "cap": "Your pip reads its saved / list and finds nothing",
+          "lines": [
+            {
+              "dim": "asked the index: no"
+            }
+          ],
+          "bad": ["asked the index: no"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "What PyPI sent",
+      "beats": [
+        {
+          "cap": "PyPI lets your machine / keep it for 10 minutes",
+          "lines": [
+            {
+              "code": "cache-control: max-age=600, public"
+            }
+          ],
+          "mark": ["max-age=600"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Ask for a fresh list, / and you get 1.0.1",
+          "lines": [
+            {
+              "cmd": "pip install \\"
+            },
+            {
+              "code": "  --refresh-package hello-demo \\"
+            },
+            {
+              "code": "  \"hello-demo==1.0.1\""
+            },
+            {
+              "good": "installed"
+            },
+            {
+              "dim": "asked the index: yes"
+            }
+          ],
+          "mark": ["--refresh-package"],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "wait.sh, in a deploy",
+      "beats": [
+        {
+          "cap": "In your deploy, retry / the install itself",
+          "lines": [
+            {
+              "code": "for try in $(seq 30); do"
+            },
+            {
+              "code": "  python -m pip install \\"
+            },
+            {
+              "code": "    --refresh-package \"$package\" \\"
+            },
+            {
+              "code": "    \"$package==$version\" && exit 0"
+            },
+            {
+              "code": "  sleep 20"
+            },
+            {
+              "code": "done"
+            },
+            {
+              "code": "exit 1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["Ship your release", "See what else can hold it up, in the post."],
+  "seconds": 30
+}
