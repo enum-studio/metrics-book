@@ -75,9 +75,9 @@ export interface Schedule {
 }
 
 const field = (head: string, name: string): string | undefined =>
-  new RegExp(`^${name}:[ \\t]*(.*?)[ \\t]*$`, "m")
-    .exec(head)?.[1]
-    ?.replace(/^(["'])(.*)\1$/, "$2");
+  new RegExp(`^${name}:[ \\t]*(.*?)[ \\t]*$`, "m").exec(head)?.[1];
+
+const unquoted = (text: string): string => text.replace(/^(["'])(.*)\1$/, "$2");
 
 /** The days to come and what goes live on each, from the files in src/content. */
 export function readSchedule(content: string, day = siteDay()): Schedule {
@@ -110,13 +110,13 @@ export function readSchedule(content: string, day = siteDay()): Schedule {
         refuse(
           "published_missing",
           "Every post and glossary word names the day it goes live.",
-          `Add the line published: ${day}`,
+          "Add the line published: YYYY-MM-DD",
         );
       else if (!isDay(published))
         refuse(
           "published_invalid",
           "The day is written year-month-day, without quotes or a time.",
-          `Write published: ${day}`,
+          "Write published: YYYY-MM-DD",
         );
       else if (published > lastDay)
         refuse(
@@ -134,7 +134,7 @@ export function readSchedule(content: string, day = siteDay()): Schedule {
         days.set(published, entry);
         entry[kind].push({
           path: `/${folder}/${mdx.replace(".mdx", "")}/`,
-          title: field(head, name) ?? mdx,
+          title: unquoted(field(head, name) ?? mdx),
           file,
         });
         entry.crowded = entry.posts.length > MANY_POSTS;
@@ -149,7 +149,13 @@ export function readSchedule(content: string, day = siteDay()): Schedule {
     last_day: lastDay,
     next_free_day: free,
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
-    refusals,
+    // Never today: an agent that follows the advice would publish at once.
+    refusals: refusals.map((refusal) => ({
+      ...refusal,
+      suggestion: refusal.suggestion.endsWith("YYYY-MM-DD")
+        ? `${refusal.suggestion}, such as ${free}, the next free day.`
+        : refusal.suggestion,
+    })),
   };
 }
 

@@ -103,6 +103,42 @@ def test_nginx_compresses_the_text_it_serves() -> None:
     assert not re.search(r'default_type\s+"[^"]*charset', NGINX)
 
 
+def place(name: str) -> str:
+    """What nginx.conf writes between the braces of one location."""
+    [body] = re.findall(
+        rf"^    location {re.escape(name)} {{\n(.*?)^    }}", NGINX, re.M | re.S
+    )
+    return body
+
+
+def test_a_page_goes_live_from_the_edition_and_every_other_from_today() -> None:
+    """The image is not built here, so this holds the lines that the routing of
+    scheduled pages stands on: without one of them a page answers 404 on its day."""
+    for name in ("/", "@new_folder", "~ ^/(docs/)?_astro/"):
+        assert "root $edition;" in place(name), name
+    assert "try_files $uri ${uri}index.html @today;" in place("/")
+    assert "try_files $uri $uri/ @new_folder;" in place("@today")
+    assert "try_files $uri @today_astro;" in place("~ ^/(docs/)?_astro/")
+    image = (SITE / "Dockerfile").read_text()
+    script = (SITE / "scripts/editions.mjs").read_text()
+    for made, name in (("dist", "TODAY"), ("editions", "EDITIONS")):
+        [folder] = re.findall(rf'^const {name} = "(.+)";$', script, re.M)
+        assert f"COPY --from=build /repo/apps/site/{made} {folder}\n" in image
+    assert "editions/editions.conf /etc/nginx/conf.d/editions.conf\n" in image
+    assert "\nENV TZ=UTC\n" in image
+
+
+def test_a_browser_asks_again_for_a_page_and_a_list() -> None:
+    """Without this a browser may show last week's blog list for hours."""
+    [rule] = re.findall(r'"~(\S+)" no-cache;', NGINX)
+    for kind in ("text/html", "text/xml", "text/plain", "text/markdown"):
+        assert re.search(rule, kind), kind
+    for kind in ("image/webp", "text/css", "video/mp4"):
+        assert not re.search(rule, kind), kind
+    headers = (SITE / "nginx-headers.inc").read_text()
+    assert "\nadd_header Cache-Control $ask_again;\n" in headers
+
+
 def test_an_index_file_is_sent_to_its_folder_and_never_off_the_site() -> None:
     [written] = re.findall(r'if \(\$request_uri ~ "(.+)"\)', NGINX)
     rule = re.compile(written.replace("\\\\", "\\"), re.ASCII)

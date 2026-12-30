@@ -116,11 +116,11 @@ Stops being right when the release builds and deploys the site itself.
 
 **One image of metricsbook.io holds the site of every scheduled day, and nginx picks one by the clock.** A post or a glossary word names its day in `published`. The build makes today's site, then the site of each later day on which a page goes live, and keeps only the files that differ: an edition. nginx serves an edition's files from 06:00 UTC on its day, and today's files for the rest. `apps/site/AGENTS.md` says how to schedule a page.
 
-We left out a rebuild on a timer. It needs a secret that can start a deploy, and a machine or a workflow that is up at that hour, so a missed run is a page that never comes. The image build would also reuse its cached layer, because no file has changed, and publish nothing. With editions, all that can fail does so in the pull request: a dead link, a missing `related` page or a day too far ahead fails the build.
+We left out a rebuild on a timer. It needs a secret that can start a deploy, and a machine or a workflow that is up at that hour, so a missed run is a page that never comes. The image build would also reuse its cached layer, because no file has changed, and publish nothing. With editions, all that can fail does so when the site is built, before anything is deployed: a dead link, a missing `related` page or a day too far ahead. GitHub's checks do not build the site, so whoever schedules a page builds it before the merge.
 
 What it costs: each scheduled day builds the site once more, which takes one to two seconds, three at a time. Each edition holds every page that came before it, so the image grows with the square of the days. 32 days with one post each added 17 seconds and 45 MB, so a page may be scheduled at most 90 days ahead (`MAX_DAYS_AHEAD`). The pages that are due are in the image and in the public repository before their day. The server answers 404 for them, which keeps them out of search results and does not make them secret.
 
-A file of an edition has the edition's own hour as its modified time. nginx makes `ETag` and `Last-Modified` from the time and the size, so a browser that holds yesterday's list gets the new one, also when both are equally long.
+A file of an edition has the edition's own hour as its modified time. nginx makes `ETag` and `Last-Modified` from the time and the size, and pages and lists carry `Cache-Control: no-cache`, so a browser that holds yesterday's list asks and gets the new one, also when both are equally long.
 
 Stops being right when the site is no longer static files behind our own nginx, when a page must stay secret until its day, or when one build of the site takes minutes.
 

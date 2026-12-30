@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // What goes live on which day to come. It reads src/content and changes nothing.
 import { fileURLToPath } from "node:url";
-import { MANY_POSTS, readSchedule, refusalText } from "../src/lib/schedule.ts";
+import {
+  MANY_POSTS,
+  readSchedule,
+  refusalText,
+  siteDay,
+} from "../src/lib/schedule.ts";
 
 const HELP = `What goes live on which day: the posts and glossary words of each day to come.
 
@@ -15,23 +20,43 @@ day without a page, and marks a day with more than ${MANY_POSTS} posts.
   --help   This text.
 
 It changes nothing. Exit code 0: listed. 1: a file has a day the build refuses.
-2: an argument it does not know.
+2: an argument it does not know, or an MB_SITE_DAY that is no day.
 `;
 
 const words = process.argv.slice(2);
 const json = words.includes("--json");
 const unknown = words.find((word) => !["--json", "--help"].includes(word));
 
-if (unknown !== undefined) {
-  const refusal = {
-    code: "unknown_argument",
-    field: "arguments",
-    value: unknown,
-    rule: "The command takes --json and --help.",
-    suggestion: "pnpm --filter @metrics-book/site schedule --json",
-  };
+/** Why the command can't run as it was called, or nothing. */
+function misuse() {
+  if (unknown !== undefined)
+    return {
+      code: "unknown_argument",
+      field: "arguments",
+      value: unknown,
+      rule: "The command takes --json and --help.",
+      suggestion: "pnpm --filter @metrics-book/site schedule --json",
+    };
+  try {
+    siteDay();
+  } catch {
+    return {
+      code: "site_day_invalid",
+      field: "MB_SITE_DAY",
+      value: process.env.MB_SITE_DAY,
+      rule: "The site's day is written year-month-day.",
+      suggestion: "unset MB_SITE_DAY to use today",
+    };
+  }
+}
+const refusal = misuse();
+
+if (refusal) {
   if (json) console.log(JSON.stringify({ ok: false, refusals: [refusal] }));
-  else console.error(`${unknown}: ${refusal.rule} Try: ${refusal.suggestion}`);
+  else
+    console.error(
+      `${refusal.value}: ${refusal.rule} Try: ${refusal.suggestion}`,
+    );
   process.exitCode = 2;
 } else if (words.includes("--help")) {
   console.log(HELP);

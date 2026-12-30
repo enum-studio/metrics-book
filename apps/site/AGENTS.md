@@ -149,8 +149,7 @@ answers 404 and no list, feed, sitemap or card names the page.
 1. Run `pnpm --filter @metrics-book/site schedule`. It lists each day to come with
    its pages, names the next free day and marks a day with more than five posts.
    With `pnpm --silent` and `--json` an agent can read it.
-2. Write the day in `published`, as in `published: 2027-03-01`, and merge the
-   file. A day further ahead than `MAX_DAYS_AHEAD` in `src/lib/schedule.ts` fails
+2. Write the day in `published`, as in `published: 2027-03-01`. A day further ahead than `MAX_DAYS_AHEAD` in `src/lib/schedule.ts` fails
    the build.
 3. Only `related` may name a page of a later day: its card waits until that page
    is live. A link in the text, in `mixed` or in a component must lead to a page
@@ -159,7 +158,11 @@ answers 404 and no list, feed, sitemap or card names the page.
 4. Look at it before its day with
    `MB_SITE_DAY=2027-03-01 pnpm --filter @metrics-book/site dev`. The variable
    sets the site's day for the build and the schedule too.
-5. To move a page, change its day and merge again. The day it is merged on
+5. Merge main in, build with `pnpm --filter @metrics-book/site build` and run the
+   site's tests before you merge. GitHub's checks do not build the site, so a dead
+   link would stop the deploy instead, and the page would not come. After the
+   merge, check that the deploy went through.
+6. To move a page, change its day and merge again. The day it is merged on
    doesn't matter: a page whose day has come goes live with that deploy, also
    before 06:00.
 

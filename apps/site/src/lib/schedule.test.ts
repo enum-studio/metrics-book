@@ -166,15 +166,26 @@ describe("the schedule", () => {
       "blog/b": 'published: "2027-13-01"',
       "blog/c": "published: 2028-01-05",
       "blog/d": `published: ${lastDay}`,
+      // The build reads a quoted day as text, not as a day.
+      "blog/e": 'published: "2027-01-08"',
+      "blog/f": "published: 2027-01-06 # hold",
     });
     const { days, last_day, refusals } = readSchedule(folder, "2027-01-05");
     expect(last_day).toBe(lastDay);
     expect(days.map(({ day }) => day)).toEqual([lastDay]);
     expect(refusals.map(({ code, value }) => [code, value])).toEqual([
       ["published_missing", null],
-      ["published_invalid", "2027-13-01"],
+      ["published_invalid", '"2027-13-01"'],
       ["published_too_far", "2028-01-05"],
+      ["published_invalid", '"2027-01-08"'],
+      ["published_invalid", "2027-01-06 # hold"],
     ]);
+    // Today would publish at the next deploy.
+    for (const { suggestion } of refusals)
+      expect(suggestion).not.toContain("2027-01-05");
+    expect(refusals[0]?.suggestion).toBe(
+      "Add the line published: YYYY-MM-DD, such as 2027-01-06, the next free day.",
+    );
     expect(refusalText(refusals)).toContain(
       `src/content/blog/c.mdx: published is 2028-01-05.`,
     );
