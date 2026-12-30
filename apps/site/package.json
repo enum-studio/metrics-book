@@ -10,6 +10,7 @@
     "dev": "astro dev",
     "build": "node scripts/build.mjs",
     "preview": "astro preview",
+    "schedule": "node scripts/schedule.mjs",
     "test": "vitest run"
   },
   "dependencies": {

@@ -2,24 +2,18 @@
 // The next pages to read, as cards. `related` names them in the page's file.
 // Under them a post links the posts beside it by date, and a term the terms
 // beside it by name, round in a ring: no page hangs on what others name.
-import { getCollection } from "astro:content";
-import { nextPages } from "../../lib/articles";
+import { cards, livePosts, liveWords } from "../../lib/live";
 import Thumb from "./Thumb.astro";
 
 interface Props {
   related: string[];
 }
-const entries = {
-  compare: await getCollection("compare"),
-  blog: await getCollection("blog"),
-  glossary: await getCollection("glossary"),
-};
-const pages = nextPages(Astro.props.related, entries);
+const pages = await cards(Astro.props.related);
 
-const posts = entries.blog
+const posts = (await livePosts())
   .toSorted((a, b) => a.data.published.getTime() - b.data.published.getTime() || a.id.localeCompare(b.id))
   .map((post) => ({ href: `/blog/${post.id}/`, title: post.data.headline }));
-const words = entries.glossary
+const words = (await liveWords())
   .toSorted((a, b) => a.data.term.localeCompare(b.data.term))
   .map((word) => ({ href: `/glossary/${word.id}/`, title: word.data.term }));
 const beside = [

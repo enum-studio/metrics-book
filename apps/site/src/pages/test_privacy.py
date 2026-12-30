@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from editions_support import last_pages
 from playwright.sync_api import Browser, Page, Route
 
 SITE = Path(__file__).parents[2]
@@ -24,25 +25,26 @@ window.__counter = localStorage.getItem("umami.disabled")
 """
 
 
-def pages() -> list[Path]:
-    """Every page of this build. A released docs archive stays as it was."""
+def pages() -> dict[Path, Path]:
+    """Every page of this build, those of a later day too, and the file each is
+    read from. A released docs archive stays as it was."""
     archives = [
         DIST / "docs" / release["version"]
         for release in json.loads((SITE / "docs-versions.json").read_text())
     ]
-    current = [
-        page
-        for page in DIST.rglob("*.html")
-        if not any(page.is_relative_to(archive) for archive in archives)
-    ]
+    current = {
+        place: page
+        for place, page in last_pages().items()
+        if not any(place.is_relative_to(archive) for archive in archives)
+    }
     assert len(current) > 100
     return current
 
 
 def test_every_page_carries_the_counter_once() -> None:
     wrong = [
-        str(page.relative_to(DIST))
-        for page in pages()
+        str(place.relative_to(DIST))
+        for place, page in pages().items()
         if page.read_text().count(SCRIPT) != 1
     ]
     assert wrong == []

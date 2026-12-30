@@ -1,12 +1,12 @@
 ---
 // Three posts near the end of the front page: the newest featured one of each
 // topic, so that a reader who isn't ready to install finds something to use.
-import { getCollection } from "astro:content";
+import { livePosts } from "../lib/live";
 import PostCard from "./article/PostCard.astro";
 
-const newest = (await getCollection("blog", (post) => post.data.featured)).sort(
-  (a, b) => b.data.published.getTime() - a.data.published.getTime() || a.id.localeCompare(b.id),
-);
+const newest = (await livePosts())
+  .filter((post) => post.data.featured)
+  .sort((a, b) => b.data.published.getTime() - a.data.published.getTime() || a.id.localeCompare(b.id));
 const seen = new Set<string>();
 const posts = newest
   .filter((post) => !seen.has(post.data.topic) && seen.add(post.data.topic))

@@ -3,7 +3,7 @@
 // a soft band with what the post gives you, then its film and text between the
 // demo card and the contents. Below 1200px the card is left out, and the contents
 // are one line to open under the film: a phone's first screen is for the film.
-import { getCollection, render } from "astro:content";
+import { render } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import SourceFold from "../../components/SourceFold.astro";
@@ -13,12 +13,13 @@ import WarehouseBill from "../../components/article/WarehouseBill.astro";
 import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { dayText, isoDay, jsonLd } from "../../lib/articles";
 import { storyOf } from "../../lib/films";
+import { livePosts } from "../../lib/live";
 import { socialImage } from "../../lib/seo";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
 
 export const getStaticPaths = async () =>
-  (await getCollection("blog")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+  (await livePosts()).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 
 const { entry } = Astro.props;
 const post = entry.data;

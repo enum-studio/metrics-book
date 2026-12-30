@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from editions_support import last_pages
 
 SITE = Path(__file__).parents[2]
 ROOT = SITE.parents[1]
@@ -367,12 +368,12 @@ def test_our_own_product_is_never_called_a_dashboard() -> None:
         ],
         "manifesto/index.html": ["draws the dashboards, and everyone else clicks"],
     }
-    for path in DIST.rglob("*.html"):
-        name = path.relative_to(DIST).as_posix()
+    for place, page in last_pages().items():
+        name = place.relative_to(DIST).as_posix()
         if name.startswith(("docs/", "compare/", "blog/")):
             continue
         html = re.sub(
-            r'<section class="posts".*?</section>', "", path.read_text(), flags=re.S
+            r'<section class="posts".*?</section>', "", page.read_text(), flags=re.S
         )
         said = re.findall(r'(?:content|alt|aria-label)="([^"]*)"', html)
         words = " ".join([text(html), *map(unescape, said)])
