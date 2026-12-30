@@ -5,6 +5,7 @@ import type { CollectionEntry } from "astro:content";
 
 /** The blog's groups, in the order /blog/ shows them. */
 export const TOPICS = [
+  "Choosing tools",
   "DuckDB and dbt",
   "Metrics",
   "AI agents",

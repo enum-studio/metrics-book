@@ -1,0 +1,134 @@
+---
+title: "Row-level security in BI tools: who has it and what it costs"
+description: "Power BI, Tableau, Looker, Metabase, Superset and Lightdash all filter rows per person. The plan you need, and whose rows a scheduled email holds."
+headline: "Row-level security: the price, and whose rows the email holds"
+topic: Choosing tools
+featured: true
+published: 2026-12-30
+cover: { text: "whose rows are in the email?", note: "Often the sender's" }
+related: [glossary/row-level-security, compare/power-bi, blog/access-test-passes-on-a-typo]
+---
+
+All the BI tools below can show two people different rows of the same report. Check two things before you choose: which plan has it, and whose rows go into a scheduled email. In Looker, Metabase, Superset, Lightdash and Power BI, a scheduled send can carry the rows of the person who set it up, not those of the person who reads it.
+
+The last tool on the list, Metrics Book, is ours. We didn't run any of the seven for this guide. What's said about the other six comes from their own pages and source, read on December 29, 2026, and what's said about ours from its docs.
+
+## Plan, price and licence for each tool
+
+| Tool | Best for | Watch out for | Price for row rules | Licence |
+|---|---|---|---|---|
+| Power BI | Microsoft 365 companies | Editors of a workspace see all rows | [$14 a person a month](https://www.microsoft.com/en-us/microsoft-fabric/features/power-bi/pricing) (Pro, paid yearly) | Closed |
+| Tableau | Analysts who already build in it | Central policies need a top edition | [From $15 a person a month](https://www.salesforce.com/analytics/pricing/) for people who only view, plus at least one Creator, who costs more. More again for data policies | Closed |
+| Looker | Teams that keep a model in code | A filter per Explore | [No list price](https://cloud.google.com/looker/pricing), you ask sales | Closed |
+| Metabase | Self-service with little setup | Not in the free edition | [Pro: $575 a month with 10 users, then $12 each](https://www.metabase.com/pricing) | [AGPL](https://github.com/metabase/metabase/blob/v0.66.3/LICENSE.txt), Pro is commercial |
+| Superset | Teams that run their own servers | SQL Lab isn't filtered by default | Free, plus your servers | Apache 2.0 |
+| Lightdash | dbt projects | Raw SQL isn't filtered | [Self-hosted free; Cloud Pro from $3,000 a month](https://www.lightdash.com/pricing) | [MIT](https://github.com/lightdash/lightdash/blob/main/LICENSE), with an enterprise folder |
+| Metrics Book | Agents that build and ask | New, and narrow | Free, plus your server | Apache 2.0, with [a closed engine part](https://metricsbook.io/docs/project/open-source/) |
+
+Prices are list prices before tax. The $15 for Tableau is the starting price on Salesforce's page, which doesn't say what an edition with data policies costs.
+
+## Where the rule lives, and who it skips
+
+### Power BI
+
+You [write a filter in DAX inside a role](https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security), usually in Power BI Desktop, and add people to the role in the service. It's mature and works with imported and DirectQuery models. It's for companies already on Microsoft 365.
+
+It isn't for teams where everyone edits. The rule only holds for people with the Viewer role in the workspace. Admins, Members and Contributors see every row. Service principals can't be put in a role, so an app that embeds reports has to pass an [effective identity](https://learn.microsoft.com/en-us/power-bi/developer/embedded/cloud-rls).
+
+Exports and Analyze in Excel [follow the rule](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-export-data). The picture inside a subscription email doesn't: it [shows the data of the subscription's owner](https://learn.microsoft.com/en-us/power-bi/collaborate-share/end-user-subscribe). Test with "Test as role", and then with a real Viewer account, since the test button has gaps (single sign-on over DirectQuery, for one).
+
+### Tableau
+
+There are [several ways](https://help.tableau.com/current/server/en-us/rls_options_overview.htm). A user filter lives in a workbook or a published data source. A data policy lives in a virtual connection and is applied by the server to every query, which is the one Tableau recommends. It's for companies with analysts who already work in Tableau.
+
+It isn't for a small budget that wants the central kind. Data policies are part of Data Management, which [since September 2024 comes only with the Enterprise, Cloud+, Server+ and Tableau+ editions](https://help.tableau.com/current/server/en-us/dm_overview.htm) (or an earlier purchase). With user filters, use a data source filter on a data source you publish separately, and [don't let restricted people save or download it](https://help.tableau.com/current/server/en-us/rls_options_overview.htm). Tableau's [own advice](https://help.tableau.com/current/server/en-us/rls_bestpractices.htm) is that a filter embedded in a workbook is no protection against someone who may download it or edit it on the web.
+
+Subscriptions need permission to view and to download the image or PDF. We found no help page that says whose rows the [snapshot](https://help.tableau.com/current/server/en-us/subscribe_user.htm) holds when the report has a user filter, so test that one yourself. For data policies, the virtual connection editor has ["Preview as User"](https://help.tableau.com/current/server/en-us/dm_vconn_create_rlspolicy.htm).
+
+### Looker
+
+The rule is LookML. [`access_filter`](https://docs.cloud.google.com/looker/docs/reference/param-explore-access-filter) ties a field to a user attribute, in code you can review. It's for teams that already keep their model in git.
+
+It isn't for people who want to click a rule together. A filter belongs to one Explore, and Google's page warns that an Explore without it shows everything. API calls [return what the calling account may see](https://docs.cloud.google.com/looker/docs/api-auth), so a shared service account is as wide as you made it.
+
+A scheduled delivery [runs as the user who owns it](https://docs.cloud.google.com/looker/docs/reference/looker-api/latest/methods/ScheduledPlan/create_scheduled_plan) unless you turn on [Run schedule as recipient](https://docs.cloud.google.com/looker/docs/scheduling-and-sending-dashboards). That option is for email to Looker users and runs a query for each of them. To test, an admin can [sudo](https://docs.cloud.google.com/looker/docs/admin-panel-users-users) as a user. Changes made while sudoed are real.
+
+### Metabase
+
+[Row and column security](https://www.metabase.com/docs/latest/permissions/row-and-column-security) filters a table by a user attribute, per group, in the admin screens. It's Pro and Enterprise only, self-hosted or in their cloud. It's for teams that want rules without a modelling language.
+
+It isn't for people who need SQL. Someone with a row rule on a database can't run native queries on it, and saved SQL questions read the original tables, so keep restricted groups out of those collections. Metabase also gives people the widest access of all their groups, and [everyone is in All Users](https://www.metabase.com/docs/latest/permissions/introduction). Block that group's access to the data first, or the row rule does nothing. Public links don't carry the rule either. Turn public sharing off.
+
+Recipients of a subscription or alert [see what its creator can see](https://www.metabase.com/docs/latest/permissions/notifications). People with row security may only send email to themselves. An admin who adds someone to another person's subscription hands them that person's view. Test by signing in as a user in the restricted group who is in no group with wider access.
+
+### Superset
+
+Under Security you [add a filter](https://superset.apache.org/admin-docs/6.1.0/security/): a dataset, some roles and a WHERE clause. A "Base" filter applies to everyone except the roles you list, so a `1 = 0` base filter makes a dataset closed by default. List every role that has its own filter as an exception too, or they'll get nothing, because the two are combined with AND. It's for teams that can run Superset themselves.
+
+It isn't for teams that hand out SQL Lab freely. In 6.1.0 the flag that applies row rules to SQL Lab queries, [`RLS_IN_SQLLAB`](https://github.com/apache/superset/blob/6.1.0/superset/config.py), is off. Superset still marks it as testing, so don't rely on it: keep SQL Lab away from restricted users. Reports and alerts are off by default too, and when you turn them on they [run as an owner of the schedule](https://github.com/apache/superset/blob/6.1.0/superset/config.py) (`ALERT_REPORTS_EXECUTORS`). Test by signing in as a user with the role.
+
+### Lightdash
+
+The rule is a [`sql_filter`](https://docs.lightdash.com/workspace-admin/user-attributes) in your dbt model or Lightdash YAML, filled from user attributes. A user with no value and no default gets an error, not all rows. The pricing page says it offers row-level security, and we found no plan limit for it in the docs. It's for dbt teams.
+
+It isn't for people who lean on the SQL Runner. Raw SQL goes around the semantic layer, so `sql_filter` doesn't apply there. Give restricted people a role without the SQL Runner. Developers and Admins have it by default. Scheduled deliveries [run as their owner](https://docs.lightdash.com/explore/create-scheduled-deliveries), and every recipient gets the same cut. To send each person their own cut, the docs say to make one delivery per person and set its filter values by hand. It still runs as the owner, so the filter you set decides what they get, not their row rule. Test by signing in as a user with the attribute.
+
+### Metrics Book
+
+A rule is a few lines in the semantic model: a `permission` ties a field to a value an admin assigns to a person. The browser, the command line and the MCP server [go through one service](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/row_permissions.md) that adds it, and a person with no value is refused. It's for small teams that let coding agents build reports and ask questions, on one server.
+
+It isn't for anyone who needs a mature product: the first release was this month. A rule is a simple match (the row's value has to be one of the person's), and you add it to every dataset that shows that source. While a rule applies, ad hoc queries may only use a short list of functions, and a week-by-week comparison with last year isn't available. Part of the engine is closed source. It doesn't send scheduled report emails yet. Its alerts are [checked with each recipient's permissions](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/notifications.md). An admin can [impersonate](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/access-policies.md) a person, read only, to test.
+
+## Test the file, not the screen
+
+A screen that looks right says little about the CSV, the email or the API answer. Make two test people who may see different countries. For each, get the data every way your tool offers, including a scheduled send that somebody else set up. Then check the files. Open pictures and PDFs and read them. For CSV files this script does the check, here on made-up data:
+
+```python
+import csv, io
+
+# Made-up data: who may see which countries.
+allowed = {"anna@example.com": {"DK"}, "ben@example.com": {"SE", "NO"}}
+
+def check(user, export, column="country"):
+    rows = list(csv.DictReader(io.StringIO(export.lstrip("\ufeff"))))
+    if not rows:
+        return "FAIL: no rows, so nothing was tested"
+    if column not in rows[0]:
+        return f"FAIL: no '{column}' column, so the rows can't be checked"
+    extra = {row[column] for row in rows} - allowed[user]
+    return f"FAIL: sees {sorted(extra)}" if extra else f"ok, {len(rows)} rows"
+
+anna = "\ufeffcountry,sales\nDK,120\nDK,80\n"
+ben = "country,sales\nSE,70\nNO,40\nDK,120\n"
+total_only = "sales\n430\n"
+
+print("anna:", check("anna@example.com", anna))
+print("ben:", check("ben@example.com", ben))
+print("a total:", check("anna@example.com", total_only))
+print("empty:", check("anna@example.com", "country,sales\n"))
+```
+
+It prints this, the same on Python 3.12 and 3.14:
+
+```text
+anna: ok, 2 rows
+ben: FAIL: sees ['DK']
+a total: FAIL: no 'country' column, so the rows can't be checked
+empty: FAIL: no rows, so nothing was tested
+```
+
+The last two lines matter. A check that passes on an empty file, or on a total without the column, proves nothing. For your own files, read them with `open(path, encoding="utf-8-sig")`, pass the column's name as it stands in the header, and compare totals against a query you run yourself. Run it again when someone adds a report, a schedule or an integration.
+
+## Which to choose
+
+- **Choose Power BI** if you're on Microsoft 365 and your readers can be Viewers.
+- **Choose Tableau** if your analysts already use it, and you can pay for the edition with data policies or put your user filters on published data sources that restricted people can't download.
+- **Choose Looker** if you want rules in code and will talk to sales.
+- **Choose Metabase** if you want rules without code and your restricted users don't write SQL.
+- **Choose Superset** if you can run it yourself and will control who gets SQL Lab.
+- **Choose Lightdash** if your model is already in dbt.
+- **Choose Metrics Book** if agents do the building and you can live with something new.
+
+You can also put the rule [in the database](https://help.tableau.com/current/server/en-us/rls_options_overview.htm) and let the BI tool sign in as each person. Then other database clients get the same rule. A scheduled send still signs in as somebody, often its owner, so test that too. It needs live queries and a database login that knows who is asking.
+
+For the idea itself and where it tends to leak, see [row-level security](/glossary/row-level-security/).
