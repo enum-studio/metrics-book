@@ -27,7 +27,8 @@ const repository = repositoryLink();
       <a href={LINKS.glossary}>Glossary</a>
       <a href={LINKS.changelog}>Changelog</a>
       <a href={LINKS.securityModel}>Security</a>
-      {repository && <a href={repository}>GitHub</a>}
+      <a href={LINKS.privacy}>Privacy</a>
+      {repository && <a href={repository} data-umami-event="github">GitHub</a>}
       <a href={LINKS.openSource}>Apache-2.0</a>
     </nav>
     <p>
@@ -65,7 +66,7 @@ const repository = repositoryLink();
   nav {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-5);
+    gap: var(--space-2) var(--space-4);
   }
   nav a {
     color: var(--ink-2);

@@ -4,7 +4,7 @@
 import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import ThemeHead from "../components/ThemeHead.astro";
-import { LINKS } from "../links";
+import { COUNTER, LINKS } from "../links";
 import "../styles/site.css";
 ---
 
@@ -19,6 +19,7 @@ import "../styles/site.css";
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <ThemeHead />
+    <script is:inline set:html={COUNTER} />
   </head>
   <body>
     <SiteHeader />

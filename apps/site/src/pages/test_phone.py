@@ -41,6 +41,7 @@ PAGES = [
     "/plan/notes/",
     "/pricing/",
     "/manifesto/",
+    "/privacy/",
     "/integrations/",
     "/ask/mcp/",
     "/ask/cli/",

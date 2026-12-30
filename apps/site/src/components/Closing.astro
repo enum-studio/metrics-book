@@ -14,10 +14,10 @@ const repository = repositoryLink();
       <h2 id="final-h" class="h2">See it running on sample data</h2>
       <p>Open to anyone, with no sign-in and nothing to install.</p>
       <div class="go">
-        <a class="btn first" href={LINKS.demo}>Open the live demo</a>
+        <a class="btn first" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
         {
           repository ? (
-            <a class="btn second" href={repository}>
+            <a class="btn second" href={repository} data-umami-event="github">
               <Logo name="GitHub" size={18} />
               See the code on GitHub
             </a>

@@ -1,7 +1,7 @@
 // @ts-check
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
-import { GITHUB, repositoryLink } from "../site/src/links.ts";
+import { COUNTER, GITHUB, repositoryLink } from "../site/src/links.ts";
 import { themeComponents, themeIntegrations } from "./src/light-by-default.mjs";
 import { rewriteDocsLinks } from "./src/rewrite-base.mjs";
 import { configuredBase, docsBase } from "./src/base.mjs";
@@ -79,6 +79,11 @@ export default defineConfig({
           },
         },
         ...socialImage,
+        // The public copy counts its visitors, as metricsbook.io does. A
+        // deployment's copy calls nothing outside itself.
+        ...(PUBLIC_SITE
+          ? [{ tag: /** @type {const} */ ("script"), content: COUNTER }]
+          : []),
       ],
       customCss: ["./src/styles/theme.css", "./src/styles/docs.css"],
       ...(repository

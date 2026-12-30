@@ -8,6 +8,7 @@ robots.txt, sitemap.xml and llms.txt are written from the built pages
 (scripts/page-files.mjs), so search engines and assistants find each one.
 A comparison or a blog post is a file in src/content/, drawn by the [slug]
 page of its folder. The header links every comparison, and /blog/ every post.
+The footer links /privacy/, as readers expect.
 Without a post there is no /blog/, and nothing links it.
 A glossary term is one too. All terms share one page, so the browser checks name
 a few: one with a sum, one with a table in its text and one with a command.
@@ -93,8 +94,11 @@ def test_the_theme_checks_list_every_page() -> None:
     assert len(names & written_pages("glossary")) >= 3
 
 
-def test_the_header_links_every_page_but_posts_and_terms() -> None:
+def test_the_header_links_every_page_but_posts_terms_and_privacy() -> None:
+    [footer] = re.findall(r"<footer\b.*?</footer>", HOME, flags=re.S)
+    assert 'href="/privacy/"' in footer
     listed_elsewhere = written_pages("blog") | written_pages("glossary")
+    listed_elsewhere.add("/privacy/")
     assert site_pages() - {"/"} - listed_elsewhere - header_links() == set()
 
 

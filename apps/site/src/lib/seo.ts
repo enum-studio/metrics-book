@@ -50,6 +50,7 @@ const NAMES: Record<string, string> = {
   [LINKS.integrations]: "Integrations",
   [LINKS.pricing]: "Pricing",
   [LINKS.manifesto]: "Manifesto",
+  [LINKS.privacy]: "Privacy",
   [LINKS.compare]: "Compare",
   [LINKS.blog]: "Blog",
   [LINKS.glossary]: "Glossary",
