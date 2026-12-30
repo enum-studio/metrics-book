@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -11,3 +12,10 @@ def duckdb_warehouse(tmp_path: Path) -> DuckdbWarehouse:
     marts = tmp_path / "marts"
     marts.mkdir()
     return DuckdbWarehouse(build_path=tmp_path / "build" / "build.duckdb", marts=marts)
+
+
+@pytest.fixture(scope="session")
+def served_shops() -> list[Any]:
+    """The worker's one served shop, once the first test needs it (raw_copy_support.py).
+    Here, since a fixture that two modules import is made once for each of them."""
+    return []

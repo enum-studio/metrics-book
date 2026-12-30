@@ -1,8 +1,5 @@
 """Startup-manifest proof needs a publish, without unrelated preview rendering."""
 
-from pathlib import Path
+from e2e_selection import without_previews as prepare
 
-
-def prepare(root: Path) -> None:
-    config = root / "stack.yml"
-    config.write_text(config.read_text() + "\nreports:\n  previews: false\n")
+__all__ = ["prepare"]

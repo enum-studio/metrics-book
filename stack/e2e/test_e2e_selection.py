@@ -713,18 +713,50 @@ def test_long_groups_are_scheduled_before_short_groups(tmp_path: Path) -> None:
         }
 
 
-def test_bootstrap_prebuild_disables_unread_previews(tmp_path: Path) -> None:
+def test_only_groups_that_read_previews_draw_them(tmp_path: Path) -> None:
+    import reverse_etl_support
     import testkit
-    import yaml
+    from e2e_support import GROUPS, make_project
+
+    from metrics_book.project import load_project
+
+    # The oracles' and the grouped captures' stacks take main_semantic's and
+    # anfra_upgrade's copies; the operations tests turn previews off themselves.
+    drawn = {name for name, group in GROUPS.items() if group.previews}
+    assert drawn == {"main", "scale_1", "bootstrap_failure", "ops", "monitoring"}
+
+    for name in ("main", "main_semantic", "bootstrap_failure"):
+        root = make_project(
+            tmp_path / name, "duckdb", group=name, prepare=GROUPS[name].prepare_copy()
+        )
+        assert load_project(root).stack.report_previews is (name == "main"), name
+
+    for name in ("reverse_etl_sync", "reverse_etl_replay"):
+        root = testkit.example(tmp_path / name / "example")
+        reverse_etl_support.prepare(root, "duckdb", tracked_lock=True, group=name)
+        shown = load_project(root).stack.report_previews
+        assert shown is (name == "reverse_etl_replay"), name
+
+
+def test_modules_that_share_a_stack_are_named_for_the_release_split() -> None:
+    from e2e_selection import SHARED_STACKS
     from e2e_support import GROUPS
 
-    root = testkit.project(tmp_path / "bootstrap", "bootstrap_fixture")
-    prepare = GROUPS["bootstrap_failure"].prepare_copy()
-    assert prepare is not None
-    prepare(root)
-    assert (
-        yaml.safe_load((root / "stack.yml").read_text())["reports"]["previews"] is False
-    )
+    sharing = {group.modules for group in GROUPS.values() if len(group.modules) > 1}
+    assert sharing == set(SHARED_STACKS)
+
+
+def test_a_run_says_which_kinds_of_step_took_longest() -> None:
+    from e2e_support import time_by_kind
+
+    steps = [
+        dict(kind="dbt_model", wall_ms=1500),
+        dict(kind="preview", wall_ms=40000),
+        dict(kind="preview", wall_ms=12000),
+        # A step that never ended has no time.
+        dict(kind="publish", wall_ms=None),
+    ]
+    assert time_by_kind(steps, 2) == "preview 52 s, dbt_model 2 s"
 
 
 @pytest.mark.parametrize(
@@ -1007,7 +1039,10 @@ def test_main_parts_share_their_preparation() -> None:
 
     for name, modules in MAIN_GROUPS.items():
         # Each part of main builds the same project copy as the whole did.
-        assert GROUPS[name] == replace(GROUPS["main"], modules=modules)
+        # Only main's own tests read the stored previews.
+        assert GROUPS[name] == replace(
+            GROUPS["main"], modules=modules, previews=name == "main"
+        )
         assert GROUP_SECONDS[f"{name}_duckdb"] < 1800
         assert chain_scale(name) == "0.1"
         for module in modules:
@@ -1025,7 +1060,9 @@ def test_anfra_upgrade_keeps_main_sample_preparation_and_has_its_own_stack() -> 
     from e2e_support import GROUPS, stack_group
 
     upgrade = GROUPS["anfra_upgrade"]
-    assert upgrade == replace(GROUPS["main"], modules=("test_anfra_upgrade",))
+    assert upgrade == replace(
+        GROUPS["main"], modules=("test_anfra_upgrade",), previews=False
+    )
     # The grouped captures run on a second stack of the same project copy.
     assert GROUPS["anfra_upgrade_grouped"] == upgrade
     assert chain_scale("anfra_upgrade") == chain_scale("main") == "0.1"

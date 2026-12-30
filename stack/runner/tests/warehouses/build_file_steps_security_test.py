@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +26,8 @@ import pytest
 import yaml
 from jobs.jobs_support import FIXTURE, Runs, set_net_sales
 from runner_support import GIT_SHA, SECRET_NAME, SECRET_VALUE
-from testkit.postgres import Database, container_name
+from saved_rows import SavedRows, table_digests
+from testkit.postgres import Database, container_name, docker
 from testkit.runner import PYTHON, Console, Runner, runner
 
 from metrics_book.project import Project
@@ -36,6 +38,8 @@ from metrics_book_runner.warehouses.duckdb import DuckdbWarehouse
 PIPELINE = Path(__file__).parents[1] / "jobs/fixtures/pipelines/fixture_orders"
 # Probe FIFO opens directly while retaining the existing job deadline.
 DEADLINE = 90
+# What each run of the served project builds, oldest first.
+NET_SALES = ("0", "1", "2")
 PUBLISH_FIXTURE = """\
 from metrics_book_runner.jobs import publish, transform
 
@@ -55,6 +59,9 @@ warehouse = DuckdbWarehouse(build_path=build, marts=Path('/data/marts'),
                             anfra_config=config)
 print(json.dumps(warehouse.current_run()))
 """
+
+# One worker makes the served project once, for every test that takes a copy of it.
+pytestmark = pytest.mark.xdist_group("build_file_steps")
 
 
 def test_fifo_reader_probe_reports_reader_and_closes_writer(tmp_path: Path) -> None:
@@ -217,20 +224,83 @@ def host_chained(
     return ChainedProject(job_project, warehouse, tmp_path)
 
 
-def isolated_chained(
-    request: pytest.FixtureRequest,
-    project: Project,
-    database: Database,
-    runner_image: str,
-    testkit_postgres_network: str,
-    tmp_path: Path,
-) -> Iterator[ChainedProject]:
-    assert request.param == "duckdb"
+SERVING = "/tmp/build-file-serving"
+
+
+def as_host_root(worker: Runner, *argv: str) -> None:
+    """argv in the worker's container with every capability: the fixture's own copies
+    keep each file's owner and mode. No console starts this way."""
+    docker("exec", "--privileged", "--user=0:0", worker.container, *argv)
+
+
+@dataclass(frozen=True)
+class ServedBuilds:
+    """What three real runs of transform and publish left: the volumes of their
+    container, the build file's folder and their rows in Postgres."""
+
+    share: Path
+    shared: Path
+    rows: SavedRows
+    image: str
+
+    @property
+    def saved(self) -> Path:
+        return self.share / "saved"
+
+    @property
+    def folders(self) -> dict[str, str]:
+        """Each folder of the container, by the name of its saved copy."""
+        return {
+            "marts": "/data/marts",
+            "build": "/data/build",
+            "serving": SERVING,
+            "shared": str(self.shared),
+        }
+
+    def save(self, worker: Runner) -> None:
+        self.saved.mkdir()
+        for name, folder in self.folders.items():
+            as_host_root(worker, "cp", "-a", f"{folder}/.", str(self.saved / name))
+        # Every later container has it mounted: no lane may enter it.
+        as_host_root(worker, "chown", "0:0", str(self.saved))
+        as_host_root(worker, "chmod", "0700", str(self.saved))
+
+    def restore(self, worker: Runner, database: Database) -> None:
+        """Gives a new container its own copy. An earlier test could write in the
+        build file's folder, so it is removed first. The folder above the saved copy
+        is a lane's, which could put another in its place, but none that is root's."""
+        info = self.saved.lstat()
+        assert (info.st_uid, stat.S_IMODE(info.st_mode)) == (0, 0o700)
+        assert stat.S_ISDIR(info.st_mode)
+        as_host_root(worker, "rm", "-rf", str(self.shared))
+        for name, folder in self.folders.items():
+            as_host_root(worker, "cp", "-a", f"{self.saved / name}/.", folder)
+        self.rows.restore(database)
+
+    def remove(self) -> None:
+        """Removes the saved copy, which is root's and pytest cannot."""
+        docker(
+            "run",
+            "--rm",
+            "--network=none",
+            "--user=0:0",
+            f"--volume={self.share}:{self.share}",
+            "--entrypoint=rm",
+            self.image,
+            "-rf",
+            str(self.saved),
+        )
+
+
+@contextmanager
+def build_file_worker(
+    share: Path, database: Database, image: str, network: str
+) -> Iterator[Runner]:
     with runner(
-        runner_image,
-        tmp_path / "console",
+        image,
+        share,
         name=f"{container_name()}_build_file",
-        network=testkit_postgres_network,
+        network=network,
         environment={
             "DATABASE_URL": database.container_url("jobs_rw"),
             "GIT_SHA": GIT_SHA,
@@ -241,6 +311,29 @@ def isolated_chained(
             SECRET_NAME: SECRET_VALUE,
         },
     ) as worker:
+        yield worker
+
+
+def isolated_project(project: Project, worker: Runner, shared: Path) -> ChainedProject:
+    build_file = shared / "build/build.duckdb"
+    stack_file = project.root / "stack.yml"
+    stack = yaml.safe_load(stack_file.read_text())
+    stack["warehouse"]["settings"]["path"] = str(build_file)
+    stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
+    transform = project.root / "transform"
+    shutil.copytree(FIXTURE, transform)
+    (transform / "dbt_packages").mkdir()
+    warehouse = DuckdbWarehouse(
+        build_path=build_file, marts=Path("/data/marts"), anfra_config=Path(SERVING)
+    )
+    return ChainedProject(project, warehouse, shared, worker)
+
+
+def build_served(
+    share: Path, project: Project, database: Database, image: str, network: str
+) -> ServedBuilds:
+    before = table_digests(database)
+    with build_file_worker(share, database, image, network) as worker:
         # Linux's supported test image runs pytest as the build uid. This
         # shared path lets pytest observe the worker's files on the same kernel.
         shared = worker.folder()
@@ -250,31 +343,52 @@ def isolated_chained(
         build.chmod(0o2770)
         info = shared.stat()
         assert (info.st_uid, info.st_gid) == (1000, 1000)
-        build_file = build / "build.duckdb"
-        config = Path("/tmp/build-file-serving")
-        warehouse = DuckdbWarehouse(
-            build_path=build_file, marts=Path("/data/marts"), anfra_config=config
-        )
-        fixture = ChainedProject(project, warehouse, shared, worker)
-
-        stack_file = project.root / "stack.yml"
-        stack = yaml.safe_load(stack_file.read_text())
-        stack["warehouse"]["settings"]["path"] = str(build_file)
-        stack_file.write_text(yaml.safe_dump(stack, sort_keys=False))
-        transform = project.root / "transform"
-        shutil.copytree(FIXTURE, transform)
-        (transform / "dbt_packages").mkdir()
+        fixture = isolated_project(project, worker, shared)
         jobs = project.root / "jobs"
         jobs.mkdir()
         publish_fixture = jobs / "build_file_fixture_publish.py"
         publish_fixture.write_text(PUBLISH_FIXTURE)
-        for value in ("0", "1", "2"):
+        for value in NET_SALES:
             set_net_sales(project, value)
             worker.load(project.root)
             code, output = run_job(fixture, publish_fixture.stem)
             assert code == 0, output
-        publish_fixture.unlink()
-        jobs.rmdir()
+        served = ServedBuilds(share, shared, SavedRows.since(database, before), image)
+        served.save(worker)
+    shutil.rmtree(jobs)
+    shutil.rmtree(project.root / "transform")
+    return served
+
+
+@pytest.fixture(scope="session")
+def served_builds() -> Iterator[list[ServedBuilds]]:
+    builds: list[ServedBuilds] = []
+    yield builds
+    for served in builds:
+        served.remove()
+
+
+def isolated_chained(
+    request: pytest.FixtureRequest,
+    project: Project,
+    database: Database,
+    runner_image: str,
+    testkit_postgres_network: str,
+    served_builds: list[ServedBuilds],
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[ChainedProject]:
+    """A project that three real runs have served, in a container of the test's own.
+    The runs are made once for each worker; every test gets a copy of what they left."""
+    assert request.param == "duckdb"
+    engine = (database, runner_image, testkit_postgres_network)
+    if not served_builds:
+        share = tmp_path_factory.mktemp("build_file")
+        served_builds.append(build_served(share, project, *engine))
+    (served,) = served_builds
+    with build_file_worker(served.share, *engine) as worker:
+        served.restore(worker, database)
+        fixture = isolated_project(project, worker, served.shared)
+        set_net_sales(project, NET_SALES[-1])
         shutil.copytree(PIPELINE, project.root / "pipelines" / "fixture_orders")
         worker.load(project.root)
         yield fixture
