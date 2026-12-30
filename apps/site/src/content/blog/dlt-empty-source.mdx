@@ -1,20 +1,22 @@
 ---
-title: "dlt source returned no rows: is your table empty now?"
-description: "With replace, yes, and the run says it worked. With append and merge nothing changes. What every write disposition does with an empty result, and how to guard it."
-headline: "The API sent nothing, and dlt emptied the table"
+title: "How an empty API response can wipe your dlt table"
+description: "Add a row count check to your dlt resource, so an empty API answer fails the run and keeps your table. See what every write disposition does."
+headline: "How an empty API response can wipe your dlt table"
+lede: "Keep your dlt table's rows when an API sends back an empty list."
 topic: DuckDB and dbt
 published: 2026-12-31
-cover: { text: "0 rows, run ok", note: "What replace does with an empty answer" }
 related: [blog/dlt-duckdb-memory, blog/dlt-child-tables-or-json, blog/swap-duckdb-file-while-reading]
 ---
 
-If your resource uses `write_disposition="replace"` and the source returns no rows, dlt empties the table and reports a successful run. With `append` and `merge`, the table stays as it was. So an API that answers `200` with an empty list by mistake can wipe a replaced table. A check in the resource stops that, and it's below.
+import Flow from "../../components/article/drawings/Flow.astro";
 
-There's a second trap if you load DuckDB with `loader_file_format="jsonl"`: the run fails, the table is left empty, and it stays empty after the API is back, until you clear the failed load.
+You load with dlt and `write_disposition="replace"`, and one day your source returns an empty list. dlt empties your table and reports a successful run. Add a count check in the resource, below, and your table keeps its rows. With `append` and `merge`, it stays as it was anyway.
 
-## What each write disposition does
+Check your file format too. If you load DuckDB with `loader_file_format="jsonl"`, an empty result makes the run fail and leaves the table empty. It stays empty after the API is back, until you clear the failed load.
 
-We loaded two rows, then ran the same pipeline with a source that had none. The results were the same on dlt 1.31.0 with DuckDB 1.5.6 and on dlt 1.34.0 with DuckDB 2.0.1, the newest versions on 29 December 2026, in DuckDB's default file format.
+## Check what your write disposition does
+
+We loaded two rows, then ran the same pipeline with an empty source. The results were the same on dlt 1.31.0 with DuckDB 1.5.6 and on dlt 1.34.0 with DuckDB 2.0.1, the newest versions on 29 December 2026, in DuckDB's default file format.
 
 | Write disposition | Rows after | The run |
 |---|---|---|
@@ -24,14 +26,14 @@ We loaded two rows, then ran the same pipeline with a source that had none. The 
 | `merge`, `delete-insert`, `upsert` or `insert-only` | 2 | ok, nothing loaded |
 | `merge`, `scd2` | 2, both still current | ok, nothing loaded |
 
-It made no difference whether the resource yielded an empty list or yielded nothing at all. dlt [says so](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/full-loading.md) about replace: a table doesn't need to receive any data to get truncated. Child tables are emptied along with their parent. A resource you didn't select for the run keeps its rows.
+You get the same result whether the resource yields an empty list or yields nothing at all. dlt [says so](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/full-loading.md) about replace: a table gets truncated even when it receives zero data. Child tables are emptied along with their parent. A resource you left out of the run keeps its rows.
 
-Two cases look harmless and aren't:
+Plan for two cases that look harmless:
 
-- **The very first run returns nothing.** No table is created, so whatever reads it next fails with "table does not exist". You can [declare the columns and yield `dlt.mark.materialize_table_schema()`](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/resource.md) to get an empty table, in the default file format.
-- **The source really is empty now, and you use `scd2`.** A run with no rows retires nothing, so your history says the old records are still there. Yielding `materialize_table_schema()` retired both of ours. Only do that when you know the source is empty.
+- **Your very first run is empty.** The table is left uncreated, so whatever reads it next fails with "table does not exist". You can [declare the columns and yield `dlt.mark.materialize_table_schema()`](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/resource.md) to get an empty table, in the default file format.
+- **Your source really is empty now, and you use `scd2`.** A run with zero rows retires zero records, so your history says the old records are still there. Yielding `materialize_table_schema()` retired both of ours. Only do that when you know the source is empty.
 
-## A script that shows it and guards it
+## Run the script and see the guard
 
 Install with `pip install "dlt[duckdb]==1.34.0" duckdb==2.0.1` and run this. It works in a new temporary folder.
 
@@ -109,49 +111,58 @@ replace, loading jsonl
   ok      2 rows in the table
 ```
 
-## Fail the extract, before dlt touches the table
+## Stop the run before dlt touches the table
 
-The guard works because of the order of things. dlt extracts everything first and loads afterwards. An exception raised in the resource stops the run in extract, so the table is never truncated. The next good run loads as usual.
+The guard works because of the order of things. dlt extracts everything first and loads afterwards. An exception raised in your resource stops the run in extract, so your table is left alone. The next good run loads as usual.
 
-- **Use the dictionary form of replace.** The shorthand `write_disposition="replace"` resets the resource state on every run, so a count you saved there is gone each time. The dictionary form keeps it. It keeps an incremental cursor too, so don't switch a resource that has one: the table would then hold only the new records.
-- **Don't pass `write_disposition` to `run`.** `p.run(guarded(...), write_disposition="replace")` overrides the dictionary form, and the check against last time stops working.
+<Flow
+  caption="Where the guard stops an empty answer."
+  steps={[
+    { icon: "cloud", name: "API answers", note: "200, empty list" },
+    { icon: "shield-check", name: "Your check", note: "raises in extract", look: "good" },
+    { icon: "table-2", name: "Your table", note: "keeps its rows" },
+  ]}
+/>
+
+- **Use the dictionary form of replace.** The shorthand `write_disposition="replace"` resets the resource state on every run, so a count you saved there is gone each time. The dictionary form keeps it. It keeps an incremental cursor too, so keep the shorthand for a resource that has one: with the dictionary form, the table would hold only the new records.
+- **Leave `write_disposition` out of `run`.** `p.run(guarded(...), write_disposition="replace")` overrides the dictionary form, and the check against last time stops working.
 - **Pick the share for your data.** "Less than half of last time" also catches a page loop that stopped after page one, as long as that page holds less than half. A table that shrinks a lot for real will fail too, so give yourself a switch to accept it once.
-- **The whole run fails.** Other resources in the same `run` aren't loaded either. That's usually what you want, but put an unrelated source in its own run.
+- **The whole run fails.** Other resources in the same `run` are held back too. That's usually what you want, but put an unrelated source in its own run.
 
 Check your response parsing too. `response.json().get("results", [])` turns an error message sent with `200` into an empty result. `response.json()["results"]` raises instead.
 
 With `scd2`, the guard matters for another reason: a response that's only partly there counts as a full picture. When we sent `scd2` one of the two records, it retired the other.
 
-## With jsonl, the table is empty and the pipeline is stuck
+## Recover a pipeline that loads jsonl
 
 dlt's default file format for DuckDB is `insert_values`. We load `jsonl` in our open-source data stack, Metrics Book, because it takes much less memory. Loading our sample shop added 470 MiB with `jsonl` and 1,745 MiB with `insert_values`, even with one worker.
 
-With `jsonl`, a replaced table with no rows gets a file without a single line. DuckDB's `read_json` reads that as one column called `json`, and the insert fails:
+With `jsonl`, a replaced table with zero rows gets a file without a single line. DuckDB's `read_json` reads that as one column called `json`, and the insert fails:
 
 ```text
 Binder Error: Table "orders" does not have a column with name "json"
 ```
 
-By then the table has been truncated. dlt keeps the failed package and retries it on the next run before it looks at new data, so every later run fails the same way. A runner that starts each time with an empty working folder loses the package instead, and recovers once rows are back. It takes an abort to get out, from Python as in the script, or from the shell:
+By then the table has been truncated. dlt keeps the failed package and retries it on the next run before it looks at new data, so every later run fails the same way. A runner that starts each time with an empty working folder loses the package instead, and recovers once rows are back. To get out, abort the package, from Python as in the script, or from your shell:
 
 ```bash
 dlt -y pipeline <pipeline_name> abort-packages
 ```
 
-Before you abort, know that it drops everything pending, not only the empty table. Rows from the same run that had already loaded stay, and dlt rewinds its cursor, so an appended table gets them a second time. In our test, `events` came out as `1, 2, 3, 3, 4, 4`. Aborted rows carry a `_dlt_load_id` that isn't in `_dlt_loads`. Delete those, and load anything again that your source won't send twice.
+Before you abort, know that it drops everything pending, not only the empty table. Rows from the same run that had already loaded stay, and dlt rewinds its cursor, so an appended table gets them a second time. In our test, `events` came out as `1, 2, 3, 3, 4, 4`. Aborted rows carry a `_dlt_load_id` that's missing from `_dlt_loads`. Delete those, and load anything again that your source only sends once.
 
-Keep the `-y`. Run without a terminal, the command showed us its plan and then changed nothing. Before dlt 1.30 it was called `drop-pending-packages`.
+Keep the `-y`. Run without a terminal, the command showed us its plan and left everything as it was. Before dlt 1.30 it was called `drop-pending-packages`.
 
-We saw this on dlt 1.31.0 and on 1.34.0. Three ways to prevent it, each tried. If you're already stuck, abort first: the pending package is retried as it was.
+We saw this on dlt 1.31.0 and on 1.34.0. You can prevent it in three ways, each tried. If you're already stuck, abort first: the pending package is retried as it was.
 
 - Leave the file format alone. `insert_values` empties the table and succeeds.
 - Use `loader_file_format="parquet"`, with `pip install "dlt[parquet]"`. It succeeds too.
 - Keep `jsonl` and set `DESTINATION__REPLACE_STRATEGY=insert-from-staging`. The old rows stay, but an empty source still fails the run and every later one, with good data too, until you abort.
 
-We took a fourth: our DuckDB destination skips an empty jsonl file, which means patching a dlt class. For most people, the guard and the default format are enough.
+We took a fourth: our DuckDB destination skips an empty jsonl file, which means patching a dlt class. For most teams, the guard and the default format are enough.
 
-## What a guard can't see
+## Add checks for what a count misses
 
-A count catches an empty or badly cut answer. It doesn't catch an answer with the right number of wrong rows, last week's cached export, or a source that lost a tenth of its records. For those you need checks on the loaded data, such as how old the newest order is.
+A count catches an empty or badly cut answer. An answer with the right number of wrong rows, last week's cached export, or a source that lost a tenth of its records gets past it. For those, check the loaded data, such as how old your newest order is.
 
-And if an empty table is a normal state, say a list of open tickets, leave the guard off that resource. Then the empty result is true, and `replace` does what you asked for. Don't load that one with `jsonl`, where an empty result fails the run.
+And if an empty table is a normal state, say a list of open tickets, leave the guard off that resource. Then the empty result is true, and `replace` does what you asked for. Load that one in the default format, because with `jsonl` an empty result fails the run.

@@ -6,6 +6,7 @@
 import SiteFooter from "./SiteFooter.astro";
 import SiteHeader from "./SiteHeader.astro";
 import ThemeHead from "./ThemeHead.astro";
+import { COUNTER } from "../links";
 import { breadcrumbs, fitTitle, socialImage } from "../lib/seo";
 import "../styles/site.css";
 
@@ -63,6 +64,7 @@ const imageAlt =
     {trail && <script type="application/ld+json" is:inline set:html={trail} />}
     <slot name="head" />
     <ThemeHead />
+    <script is:inline set:html={COUNTER} />
   </head>
   <body>
     <a class="skip" href="#main">Skip to the content</a>

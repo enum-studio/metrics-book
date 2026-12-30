@@ -1,0 +1,96 @@
+{
+  "title": "See why 2 and 2 make a total of 3",
+  "page": "/blog/total-row-doesnt-add-up/",
+  "made": "2026-12-30",
+  "about": "Two stores each have 2 customers, and the total row says 3. A total is worked out from the data again. It's wrong when it covers rows you can't see.",
+  "steps": [
+    "North has 120 in sales from 2 customers, South has 210 from 2 customers.",
+    "The total says 330 in sales and 3 customers, because Ann bought in both stores.",
+    "Ask for a total without the rows' condition and it says 1,030 sales and 4 customers: a hidden store is in it.",
+    "Put the same condition on rows and total, and the total is 330 and 3."
+  ],
+  "note": "A made-up example of three stores and seven sales, run as SQL in the post. Columns are left out and the queries shortened.",
+  "still": {
+    "hook": "Count each customer once",
+    "art": [
+      ["circle", 215, 215, 185, ""],
+      ["circle", 425, 215, 185, "good"],
+      ["icon", "user", 120, 225, 130],
+      ["icon", "user", 320, 225, 130, "warn"],
+      ["icon", "user", 520, 225, 130, "good"],
+      ["text", "North", 135, 140, 44],
+      ["text", "South", 505, 140, 44, "good"],
+      ["text", "in both stores", 320, 452, 46, "warn"],
+      ["arrow", 320, 408, 320, 316, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Stores opened this year",
+      "head": ["store", "sales", "customers"],
+      "beats": [
+        {
+          "cap": "Your two stores show / 2 customers each",
+          "rows": [
+            ["North", "120", "2"],
+            ["South", "210", "2"]
+          ]
+        },
+        {
+          "cap": "And your total row / says 3",
+          "rows": [["= Total", "330", "3 "]],
+          "mark": ["3 "]
+        },
+        {
+          "cap": "That's right, since / Ann bought in both",
+          "hold": 0.3
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "But this total counts / a store outside your rows",
+          "cards": [
+            ["Rows shown", "330"],
+            ["Total of all", "1,030", "low"]
+          ],
+          "sign": "!=",
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix",
+      "beats": [
+        {
+          "cap": "Give your rows and total / the same condition",
+          "lines": [
+            {
+              "code": "where store in (... opened this year)"
+            },
+            {
+              "code": "group by rollup (store)"
+            }
+          ],
+          "mark": ["where"]
+        },
+        {
+          "cap": "Now your total covers / what you see",
+          "lines": [
+            "gap",
+            {
+              "good": "Total   sales 330   customers 3"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Totals you can explain", "Check yours with one query below."],
+  "seconds": 24
+}

@@ -15,6 +15,19 @@ export function repositoryLink(
   return isPublic ? GITHUB : undefined;
 }
 
+// The visitor counter: Umami on our own server, without cookies. Every page of
+// the site and of its docs carries this inline script, which loads the counter
+// on metricsbook.io only, so a local build, a preview and a test call nothing.
+// The docs of a deployment never carry it. The id names the site in Umami and is
+// no secret. /privacy/ says what is counted; data-umami-event names a click.
+export const COUNTER = `if (location.hostname === "metricsbook.io") {
+  const counter = document.createElement("script");
+  counter.src = "https://stats.metricsbook.io/script.js";
+  counter.dataset.websiteId = "99a23227-8504-401c-a5eb-737cf8afeaba";
+  counter.dataset.excludeHash = "true";
+  document.head.append(counter);
+}`;
+
 export const LINKS = {
   build: "/build/",
   buildFormat: "/build/project-format/",
@@ -44,6 +57,7 @@ export const LINKS = {
   integrations: "/integrations/",
   pricing: "/pricing/",
   manifesto: "/manifesto/",
+  privacy: "/privacy/",
   compare: "/compare/",
   comparePowerBi: "/compare/power-bi/",
   compareTableau: "/compare/tableau/",
@@ -67,6 +81,8 @@ export const LINKS = {
   auditDocs: "/docs/concepts/security/#audit",
   maskingDocs: "/docs/guides/templates/#the-samples-personal-column",
   deployVm: "/docs/deploy/vm/",
+  umami: "https://umami.is",
+  datatilsynet: "https://www.datatilsynet.dk/english",
   enumStudio: "https://enumstudio.com",
   enumStudioContact: "https://enumstudio.com/contact",
   dbtSemanticLayerBenchmark:

@@ -1,23 +1,35 @@
 ---
-title: "Your CLI hangs when an AI agent runs it"
+title: "How to stop commands from hanging when an AI agent runs them"
 description: "Usually something is waiting for an answer nobody will type. Close stdin for child processes, turn off terminal prompts, and give every command an answer an agent can act on."
-headline: "Your CLI hangs when an AI agent runs it"
+headline: "How to stop commands from hanging when an AI agent runs them"
+lede: "Find out what the command is waiting for, and give your agent an answer it can act on."
 topic: AI agents
 featured: true
 published: 2026-12-29
-cover: { text: "Continue? [y/N]", note: "A question nobody sees and nobody answers" }
 related: [blog/retry-timeout-duplicate-orders, blog/mcp-tool-response-too-large, blog/ai-agent-approval-what-was-approved]
 ---
 
-The agent runs your command and nothing comes back. No error, no output, until something times out. Often a program somewhere below your command has asked a question and is waiting for the answer. Start every child process with `stdin=DEVNULL`, and it fails at once instead.
+import Flow from "../../components/article/drawings/Flow.astro";
 
-It happened to us while writing this post. An agent ran `npx astro check` on this site, with the output sent through `tail`, and got nothing for two minutes. Astro 7.5.3 was asking whether it may install a package. The same command with `/dev/null` as stdin ended at once, printed the question, and exited with 0, although it had checked nothing.
+Your agent runs a command and gets no answer. Often a program somewhere below it has asked a question, and there's nobody to type a reply. Start every child process with `stdin=DEVNULL`: the question ends at once, and most programs give your agent an error it can act on.
 
-The reason is that an agent's shell may leave stdin open as a pipe that nobody writes to. A program that reads it waits for ever, because a pipe only ends when the writer closes it. Your child processes inherit that pipe.
+It happened to us while writing this post. An agent ran `npx astro check` on this site, with the output sent through `tail`, and got nothing for two minutes. Astro 7.5.3 was asking whether it may install a package. The same command with `/dev/null` as stdin ended at once and printed the question. It also exited with 0, although it had checked nothing, so read the output as well as the exit code.
 
-## A child that waits on a pipe nobody closes
+Your agent's shell may leave stdin open, as a pipe that stays silent. A program that reads it waits until the writer closes the pipe, and every child process you start inherits it.
 
-Here's the whole problem in one file:
+<Flow
+  caption="Where the wait starts. Your agent only sees that its command is still running."
+  steps={[
+    { icon: "bot", name: "Your agent", note: "runs a command" },
+    { icon: "terminal", name: "The command", note: "starts another tool" },
+    { icon: "message-square", name: "The tool", note: "asks: Continue? [y/N]" },
+    { icon: "hourglass", name: "An open pipe", note: "and nobody answers", look: "bad" },
+  ]}
+/>
+
+## Close the input of every command you start
+
+You can see the difference in one file:
 
 ```python
 import os, subprocess, sys
@@ -41,13 +53,13 @@ inherited still waiting after 5 seconds
 DEVNULL exit 1 EOFError: EOF when reading a line
 ```
 
-You never see "Continue?" in the first case, because the output is being captured. With `stdin=subprocess.DEVNULL` the child reads end of file at once and fails with a message you can act on.
+In the first case the question is hidden, because the output is being captured. With `stdin=subprocess.DEVNULL` the child reads end of file at once and stops with a message you can act on.
 
-So make it a rule: every child process gets `DEVNULL`, unless you write its input yourself. A rule like that is easy to forget in the next file, so test it. [Our test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_children_get_no_stdin.py) runs a child that waits on an open pipe, and also reads the source of our command line tool and fails on a `subprocess.run`, `Popen` or `check_output` that names no stdin.
+So make it a rule: every child process gets `DEVNULL`, unless you write its input yourself. A test keeps the rule alive in the next file you write. [Our test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_children_get_no_stdin.py) runs a child that waits on an open pipe, and also reads the source of our command line tool and flags every `subprocess.run`, `Popen` or `check_output` that leaves stdin out.
 
-## git and ssh ask the terminal, not stdin
+## Turn off the questions git and ssh ask
 
-`DEVNULL` isn't enough for every program. Some skip stdin and open the terminal itself, `/dev/tty`, to ask for a password. If the agent runs commands inside a terminal, the question goes there.
+Some programs skip stdin and open the terminal itself, `/dev/tty`, to ask for a password. If your agent runs commands inside a terminal, the question goes there, so these programs need a setting of their own.
 
 In a test, a clone from a small local server that wants a password ran in a pseudo-terminal, with stdin already set to `DEVNULL`. git 2.55.0 and 2.56.1 behaved the same:
 
@@ -59,27 +71,27 @@ In a test, a clone from a small local server that wants a password ran in a pseu
 
 [`GIT_TERMINAL_PROMPT=0`](https://github.com/git/git/blob/v2.56.1/Documentation/git.adoc) stops git's own question. A helper named in `GIT_ASKPASS`, `core.askPass` or `SSH_ASKPASS` is asked first, so a helper that's set can still pop up a window. For ssh, pass [`-o BatchMode=yes`](https://man.openbsd.org/ssh_config#BatchMode), which turns off password prompts and host key questions.
 
-`start_new_session=True` is the general answer on Linux and macOS: the child has no terminal to open. The price is that Ctrl-C no longer reaches it, so you have to stop it yourself when your command stops.
+`start_new_session=True` is the general answer on Linux and macOS: the child has no terminal to open. The price is Ctrl-C: it stops reaching the child, so end the child yourself when your command stops.
 
-Pagers and editors wait in a terminal too. In the same setup `git log` and `git commit` were still open after 5 seconds. Set `GIT_PAGER=cat`, `GH_PAGER=cat` and `GIT_EDITOR=false`, so a commit without a message fails.
+Pagers and editors wait in a terminal too. In the same setup `git log` and `git commit` were still open after 5 seconds. Set `GIT_PAGER=cat`, `GH_PAGER=cat` and `GIT_EDITOR=false`, so a commit that lacks a message stops at once.
 
-Keep a timeout as well, for the program you didn't think of. It kills only the child, and not what the child started: after our timed-out clone, two git processes were still running. With `start_new_session=True` you can end them all with `os.killpg`.
+Keep a timeout as well, for the program you meet next. It ends only the child itself: after our timed-out clone, two git processes were still running. With `start_new_session=True` you can end them all with `os.killpg`.
 
-## What git, gh and npm offer today
+## Set git, gh and npm to run on their own
 
 If you only call other people's tools, these settings help now. We read their docs and source on 28 December 2026.
 
-| Tool | When nobody's there | Watch out for |
+| Tool | When your agent runs it | Watch out for |
 |---|---|---|
 | git | `GIT_TERMINAL_PROMPT=0` | Askpass and credential helpers still run. For ssh remotes, set `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` |
 | gh 2.108.0 | Prompts only if stdin and stdout are both terminals. In a terminal, set [`GH_PROMPT_DISABLED=1`](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/root/help_topic.go) | Then every answer has to come as a flag |
 | npm 12.2.3, `npx` | Pass [`--yes` or `--no`](https://github.com/npm/cli/blob/v12.2.3/docs/lib/content/commands/npm-exec.md) | With neither, and no terminal on stdin or a CI environment, yes is assumed |
 
-The last row matters if an agent types package names. `CI=1` is often set to make tools stop asking, and for `npx` it means a missing package is installed with a warning and run. Pass `--no` when it should fail instead.
+The last row matters if an agent types package names. `CI=1` is often set to make tools stop asking, and for `npx` it means a missing package is installed with a warning and run. Pass `--no` when you want it to stop instead.
 
-## Five habits for your own commands
+## Build commands your agent can use
 
-An agent also has to know what to do next. The examples are from `mb`, the command line of Metrics Book.
+Your agent also has to know what to do next. The examples are from `mb`, the command line of Metrics Book.
 
 ### Take every answer as a flag
 
@@ -91,7 +103,7 @@ $ mb skills sync --update --dry-run --json
 "suggestion": "drop --dry-run"
 ```
 
-A command that takes a secret is a fair exception: ask at a terminal without echo, and read stdin when there's none. The caller then has to pipe the value in, or that read waits like any other.
+A command that takes a secret is a fair exception: ask at a terminal with echo off, and read stdin everywhere else. The caller then has to pipe the value in, or that read waits like any other.
 
 ### Let the exit code say who has to move
 
@@ -99,7 +111,7 @@ We use three. 0 is done. 1 is a refusal or a failed check: read it, and it says 
 
 ### Answer in one shape, also for a typo
 
-With `--json`, stdout holds one JSON document and logs go to stderr. The easy part to miss is the argument parser, which prints its own text before your code runs. We catch that too:
+With `--json`, stdout holds one JSON document and logs go to stderr. Remember the argument parser, which prints its own text before your code runs. We catch that too:
 
 ```json
 {
@@ -122,7 +134,7 @@ With `--json`, stdout holds one JSON document and logs go to stderr. The easy pa
 
 ### Give each refusal a code and a next step
 
-Here's the refusal for a brand colour that isn't a colour, from a file passed to `mb brand apply`:
+Here's what your agent gets when a file passed to `mb brand apply` has a typo in a brand colour:
 
 ```json
 {
@@ -134,16 +146,16 @@ Here's the refusal for a brand colour that isn't a colour, from a file passed to
 }
 ```
 
-The agent matches on `code`, edits `field` and tries what `suggestion` says. That makes the codes a public interface. Ours are listed on [one page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/docs/src/content/docs/reference/cli/refusal-codes.md), a code is never deleted from it, and a [test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_refusal_codes.py) fails when one is renamed without a note.
+The agent matches on `code`, edits `field` and tries what `suggestion` says. That makes the codes a public interface. Ours are listed on [one page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/docs/src/content/docs/reference/cli/refusal-codes.md), every code stays on it for good, and a [test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_refusal_codes.py) flags a rename that lacks a note.
 
 ### Make the dry run with the real code, on a copy
 
-A preview written as a second code path drifts from the real one. For commands that write project files, we [copy the project, run the real code on the copy and diff the two](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/output/dry_run.py). Leave `.git`, dependencies and anything secret out of the copy. This only works for code that writes files and nothing else, since a copy doesn't stop a request or a database write.
+A preview written as a second code path drifts from the real one. For commands that write project files, we [copy the project, run the real code on the copy and diff the two](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/output/dry_run.py). Leave `.git`, dependencies and anything secret out of the copy. This works for code that only writes files. A request or a database write would still go out for real.
 
-`mb init demo_project --name acme --dry-run --json` answers with 145 files and their diff, and `demo_project` doesn't exist afterwards.
+`mb init demo_project --name acme --dry-run --json` answers with 145 files and their diff, and leaves your folder as it was.
 
-## Where the dry run breaks
+## Know what a dry run can't copy
 
-Three things to plan for. A diff of 145 new files is over 700,000 characters, which is far more than an agent should read whole, so let it read the list of files first. An error raised inside the copy can name the copy's temporary path, and you have to map it back. A tool that installs things as it runs may not work on a copy at all. Our formatter runs one such tool on the real files in a mode that only lists what it would change.
+Three things to plan for. A diff of 145 new files is over 700,000 characters, so let your agent read the list of files first. An error raised inside the copy can name the copy's temporary path, and you have to map it back. A tool that installs things as it runs may need the real folder. Our formatter runs one such tool on the real files in a mode that only lists what it would change.
 
-All of this is work: a shared result shape in every command, and codes you can't rename. If your command is only ever typed by a person, you can keep your prompts. Still close stdin for the children that were never meant to talk to anyone.
+All of this is work: one result shape in every command, and codes that stay for good. If only people type your command, keep your prompts, and close stdin for the children that should never ask anything.

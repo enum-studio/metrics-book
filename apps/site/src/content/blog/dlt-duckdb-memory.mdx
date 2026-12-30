@@ -1,18 +1,18 @@
 ---
-title: "dlt uses gigabytes of memory loading into DuckDB: two settings"
-description: "The same dlt load into DuckDB took 2,092 MiB and 19 seconds with the defaults, and 306 MiB and 10 seconds with two settings changed. A script to try it, and one trap."
-headline: "Two settings cut a dlt load into DuckDB from 2 GB of memory to 300 MB"
+title: "How to load data into DuckDB with dlt using 85% less memory"
+description: "Change two dlt settings and our DuckDB load peaked at 306 MiB in 10 seconds, down from 2,092 MiB in 19. A script to try on yours, and one trap."
+headline: "How to load data into DuckDB with dlt using 85% less memory"
+lede: "Cut the memory of your dlt load into DuckDB with two settings."
 topic: DuckDB and dbt
 published: 2026-12-28
-cover: { text: "loader_file_format", note: "The setting that decides how dlt hands rows to DuckDB" }
 related: [blog/duckdb-memory-limit-oom-killed, blog/duckdb-one-parquet-file-one-thread, compare/data-stack]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-Our sample shop is small. Its rows take about 340 MiB in memory. Loading them into DuckDB with dlt took 2,583 MiB, and then the container ran out and the load was killed.
+You load data into DuckDB with dlt, and your process needs far more memory than the data does. Change how dlt hands over the rows: write `jsonl` files, and load them one at a time.
 
-Most of that came from how dlt hands its rows to DuckDB. You can see it without our shop. This is a load of a million made-up rows into four tables:
+Our sample shop's rows take about 340 MiB in memory. Loading them took 2,583 MiB, and then the container ran out. You can see the effect without our shop. This is a load of a million made-up rows into four tables:
 
 <Bars
   caption="Peak memory of the whole process. dlt 1.31.0 and DuckDB 1.5.6 on a Mac, 28 December 2026."
@@ -24,9 +24,11 @@ Most of that came from how dlt hands its rows to DuckDB. You can see it without 
   ]}
 />
 
-It doesn't cost you time, either. The load with the defaults took 19 seconds, and the last one 10.
+That's 85% less in this one test.
 
-## The two settings
+It ran faster too. The load with the defaults took 19 seconds, and the last one 10.
+
+## Change two settings in your script
 
 ```python
 import dlt
@@ -35,7 +37,7 @@ dlt.config["load.workers"] = 1
 pipeline.run(source, loader_file_format="jsonl")
 ```
 
-Here is every combination we ran, once each:
+Compare every combination we ran, once each:
 
 | File format | 20 workers, the default | One worker |
 |---|---|---|
@@ -43,7 +45,7 @@ Here is every combination we ran, once each:
 | `jsonl` | 660 MiB, 10 s | 306 MiB, 10 s |
 | `parquet` | 580 MiB, 6 s | 371 MiB, 7 s |
 
-## What the defaults do
+## See what the defaults do
 
 dlt works in three steps. It extracts rows, normalizes them into files, and loads the files. Up to the load, this test stays at about 120 MiB. All of the growth is in the last step.
 
@@ -53,11 +55,13 @@ A database server reads the text in a process of its own, with memory of its own
 
 DuckDB has no server. It runs inside your Python process, so your process has to take the SQL text apart, value by value. And dlt loads several files at once, up to 20 by default. In this test it was four, one for each table.
 
-With `jsonl`, each file is plain lines of JSON, and DuckDB reads it with its own reader, a piece at a time. With `parquet` it's the same, and the files are smaller. One load at a time then costs next to nothing, because DuckDB already uses several threads inside each file.
+With `jsonl`, each file is plain lines of JSON, and DuckDB reads it with its own reader, a piece at a time. With `parquet` it's the same, and your files are smaller.
 
-The data doesn't change. We compared all 15 tables of our shop, loaded both ways. They had the same column types and the same rows, apart from the ids dlt makes up for itself.
+With either of these formats, one load at a time costs next to nothing, because DuckDB already uses several threads inside each file.
 
-## The script behind the chart
+Your data stays the same. We compared all 15 tables of our shop, loaded both ways. They had the same column types and the same rows, apart from the ids dlt makes up for itself.
+
+## Run the script behind the chart
 
 Save it as `load.py`. It needs `pip install "dlt[duckdb]" pyarrow`.
 
@@ -96,7 +100,7 @@ python load.py insert_values 20
 python load.py jsonl 1
 ```
 
-## Let go of the rows, too
+## Yield your rows a page at a time
 
 A smaller part was our own doing. We built each table as a list and passed it on:
 
@@ -104,19 +108,21 @@ A smaller part was our own doing. We built each table as a list and passed it on
 yield dlt.resource(rows, name="orders")
 ```
 
-dlt keeps the resource until the run is over, so it keeps the list too. Every table stayed in memory while the others loaded. A generator that yields a page at a time, as in the script above, lets go of each page. After the extract step our process fell from 537 to 282 MiB.
+dlt keeps the resource until the run is over, so it keeps the list too. Every table stayed in memory while the others loaded.
+
+Write a generator that yields a page at a time, as in the script above, and each page is let go. After the extract step our process fell from 537 to 282 MiB.
 
 With the new format and the generators, our shop loaded in 885 MiB in the container where it had been killed at 2,583. Loading one file at a time came later and brought it down again.
 
-## The trap that comes with jsonl
+## Test empty tables before you switch
 
-Two months later we met the other side of it: a table that had rows yesterday and has none today.
+Two months later we met the other side of `jsonl`: a table that had rows yesterday and has none today.
 
-If such a table is replaced on each load, dlt 1.31.0 writes a JSON file without a single line in it. DuckDB opens the file, finds nothing to learn the columns from, and makes up one column called `json`. The insert then fails, and so does the whole load. It fails again on every run, until a row comes back.
+If such a table is replaced on each load, dlt 1.31.0 writes a JSON file without a single line in it. DuckDB opens the file, finds nothing to learn the columns from, and makes up one column called `json`. The insert then fails, and so does the whole load, on every run until a row comes back.
 
-If your tables can become empty, test exactly that before you switch. Parquet files know their columns even without rows, so they may suit you better. We stayed on `jsonl` and [skip a file that holds nothing](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/src/metrics_book_runner/warehouses/duckdb_pipeline.py).
+If your tables can become empty, test exactly that. Parquet files know their columns even without rows, so they may suit you better. We stayed on `jsonl` and [skip a file that holds nothing](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/src/metrics_book_runner/warehouses/duckdb_pipeline.py).
 
-## When to leave the defaults alone
+## Keep the defaults for these loads
 
-- **You load into Postgres or another server.** It reads the SQL in its own process, and we kept `insert_values` there. The memory doesn't vanish, though. It moves to the server, and ours once ran out during such a load. We load with four workers there.
-- **Your loads are small.** With a few thousand rows a day you won't notice.
+- **You load into Postgres or another server.** It reads the SQL in its own process, and we kept `insert_values` there. The memory still gets used, on the server, and ours once ran out during such a load. We load with four workers there.
+- **Your loads are small.** With a few thousand rows a day, you and your team will see little difference.

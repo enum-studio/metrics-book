@@ -3,8 +3,9 @@
     uv run python apps/site/scripts/films/stills.py [film ...]
 
 A still is drawn for its size instead of taken from the film: a frame is full of
-small text, and the play button covers it. It has one idea, no headline (the
-page's own stands above it) and only figures and words that the film shows.
+small text, and the play button covers it. It has one idea and only figures and
+words that the film shows. A story's still has its hook on it; the page's own
+headline stands above.
 """
 
 import io
@@ -12,10 +13,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from films import HERE, OUT, SIZES, style
+from films import HERE, OUT, SIZES, sheet, style
 from PIL import Image
 from playwright.sync_api import sync_playwright
 from shots import FILMS
+from stories import names, still
 
 EQUALS = (
     '<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="3.4"'
@@ -209,15 +211,32 @@ def main() -> None:
             tab = browser.new_page(
                 viewport={"width": width, "height": height}, device_scale_factor=1.5
             )
-            for film in sys.argv[1:] or FILMS:
-                page.write_text(
-                    f'<!doctype html><meta charset="utf-8"><style>{css}</style>'
-                    f'<div class="film {cut}" data-glow="home">'
-                    f'<div class="still">{picture(film, cut)}</div></div>'
-                )
-                tab.goto(page.as_uri())
-                tab.evaluate("document.fonts.ready.then(() => null)")
-                shot = Image.open(io.BytesIO(tab.screenshot())).convert("RGB")
+            for film in sys.argv[1:] or [*FILMS, *names()]:
+                if film in FILMS:
+                    page.write_text(
+                        f'<!doctype html><meta charset="utf-8"><style>{css}</style>'
+                        f'<div class="film {cut}" data-glow="home">'
+                        f'<div class="still">{picture(film, cut)}</div></div>'
+                    )
+                    tab.goto(page.as_uri())
+                    tab.evaluate("document.fonts.ready.then(() => null)")
+                else:
+                    held = sheet(film, still(film, cut), cut, page.parent, page.parent)
+                    tab.goto(held.as_uri())
+                    tab.evaluate("document.fonts.ready.then(() => null)")
+                    if wrong := tab.evaluate("fit()"):
+                        raise SystemExit(f"{film} {cut} still: {'; '.join(wrong)}")
+                    tab.evaluate("render(800)")
+                # A story's still is square on a phone, so that it and its button
+                # stand on the first screen.
+                square = film not in FILMS and cut == "tall"
+                clip = {
+                    "x": 0,
+                    "y": 0,
+                    "width": width,
+                    "height": width if square else height,
+                }
+                shot = Image.open(io.BytesIO(tab.screenshot(clip=clip))).convert("RGB")
                 shot.save(OUT / f"{film}-{cut}.webp", "WEBP", quality=86, method=6)
         browser.close()
 

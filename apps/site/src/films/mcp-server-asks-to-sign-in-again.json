@@ -1,0 +1,101 @@
+{
+  "title": "Keep Claude signed in to your MCP server",
+  "page": "/blog/mcp-server-asks-to-sign-in-again/",
+  "made": "2026-12-30",
+  "about": "An MCP connection ends after an hour when no refresh token was handed out. The missing scope is offline_access, which nobody asked for.",
+  "steps": [
+    "Claude asks your server what it may ask for, and the server answers metrics:read.",
+    "Claude asks for exactly that and gets a token for one hour, with no refresh token.",
+    "An hour later the token has expired, the server answers 401, and you have to sign in again.",
+    "List offline_access in the sign-in server's metadata, so a client can ask for it and get a refresh token."
+  ],
+  "note": "The exchange is shortened from the post's drawing. Metrics Book had this until version 0.3.0. Many sign-in servers, not all, need offline_access.",
+  "still": {
+    "hook": "Keep Claude signed in",
+    "art": [
+      ["box", 0, 20, 290, 300],
+      ["icon", "key", 145, 130, 140, "ink"],
+      ["text", "1 hour", 145, 278, 68, "ink"],
+      ["outline", 347, 23, 290, 294],
+      ["icon", "refresh-cw", 492, 110, 92, "warn"],
+      ["text", "refresh", 492, 218, 62, "warn"],
+      ["text", "token", 492, 284, 62, "warn"],
+      ["mono", "offline_access", 320, 430, 64, "warn", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Claude and your server",
+      "beats": [
+        {
+          "cap": "Claude asks your server / for what it lists",
+          "lines": [
+            {
+              "dim": "Claude: What may I ask for?"
+            },
+            "Server: metrics:read",
+            {
+              "dim": "Claude: Then I'd like metrics:read."
+            }
+          ],
+          "mark": ["metrics:read"]
+        },
+        {
+          "cap": "It gets one token, / good for an hour",
+          "lines": ["Server: a token for one hour."]
+        },
+        {
+          "cap": "An hour later, / you must sign in again",
+          "lines": [
+            "gap",
+            {
+              "dim": "Claude: this token has expired."
+            },
+            {
+              "bad": "Server: 401. Please sign in."
+            }
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Look for these",
+      "beats": [
+        {
+          "cap": "List offline_access in your / sign-in server's metadata",
+          "lines": [
+            {
+              "dim": "sign-in server's metadata"
+            },
+            {
+              "code": "scopes_supported: offline_access"
+            },
+            {
+              "code": "grant_types_supported: refresh_token"
+            }
+          ],
+          "mark": ["offline_access"]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "With it, the client renews / without bothering you",
+          "steps": [
+            ["Ask", "with offline_access"],
+            ["Get", "a refresh token too"],
+            ["Renew", "trade it for a new access token", "good"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Decide how long", "Choose how long a connection lasts, below."],
+  "seconds": 27
+}

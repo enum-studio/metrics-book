@@ -1,0 +1,105 @@
+{
+  "title": "Get your DuckDB threads back with an empty file",
+  "page": "/blog/duckdb-one-parquet-file-one-thread/",
+  "made": "2026-12-30",
+  "about": "DuckDB 1.5 reads one Parquet file with a schema on one thread. An empty second file in the query brings the other threads back.",
+  "steps": [
+    "With 4 threads set, DuckDB 1.5.6 keeps 3.9 cores busy reading one Parquet file.",
+    "Give the same read a schema, and only 1.0 core is busy.",
+    "Name an empty second file in the query, and 3.8 cores are busy again.",
+    "For 30 million rows that took the copy from 10.3 seconds to 3.1."
+  ],
+  "note": "Run on a Mac on 28 December 2026 with made-up rows. The queries are shortened. DuckDB 2.0 has fixed it.",
+  "still": {
+    "hook": "Use every thread you have",
+    "art": [
+      ["box", 0, 30, 210, 260],
+      ["icon", "file-text", 105, 130, 128, "ink"],
+      ["text", "30M rows", 105, 252, 40, "ink"],
+      ["text", "+", 258, 186, 84, "warn"],
+      ["outline", 308, 33, 200, 254],
+      ["text", "0 rows", 408, 176, 46, "warn"],
+      ["text", "10.3 s", 112, 420, 72, "bad"],
+      ["strike", 10, 398, 214, 392],
+      ["arrow", 252, 396, 346, 396],
+      ["text", "3.1 s", 486, 428, 112, "good"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "DuckDB 1.5.6, 4 threads",
+      "beats": [
+        {
+          "cap": "Your four threads are / busy on one file",
+          "lines": [
+            {
+              "code": "read_parquet('fact.parquet')"
+            },
+            {
+              "out": "3.9 cores busy"
+            }
+          ],
+          "mark": ["3.9"]
+        },
+        {
+          "cap": "Add your schema, / and three go quiet",
+          "lines": [
+            "gap",
+            {
+              "code": "read_parquet('fact.parquet', schema)"
+            },
+            {
+              "out": "1.0 cores busy"
+            }
+          ],
+          "bad": ["1.0"]
+        },
+        {
+          "cap": "Add an empty file, / and you get them back",
+          "lines": [
+            "gap",
+            {
+              "code": "read_parquet(['fact.parquet', 'empty.parquet'], schema)"
+            },
+            {
+              "out": "3.8 cores busy"
+            }
+          ],
+          "mark": ["3.8", "'empty.parquet'"]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "DuckDB 1.5 counts files / before it counts pieces",
+          "steps": [
+            ["How many files?", "more than one: take every thread"],
+            ["One file?", "a thread for each piece of it"],
+            ["Pieces not read yet?", "then one thread", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Copy 30 million rows into a table",
+      "beats": [
+        {
+          "cap": "Our copy got / three times faster",
+          "bars": [
+            ["One file", 10.3, "10.3 s", "low"],
+            ["And an empty one", 3.1, "3.1 s"]
+          ]
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Try it in a minute",
+    "The code is in the post. DuckDB 2.0 has fixed it."
+  ],
+  "seconds": 26
+}

@@ -1,0 +1,114 @@
+{
+  "title": "See what your sync does with a deleted row",
+  "page": "/blog/open-source-fivetran-alternatives/",
+  "made": "2026-12-30",
+  "about": "A customer is deleted at the source. Upsert modes in dlt, Sling, ingestr and Meltano keep the row, while a full reload removes it.",
+  "steps": [
+    "Customers are loaded once. Then Dee is deleted at the source and the sync runs again.",
+    "With an upsert, dlt, Sling, ingestr and Meltano all still have Dee.",
+    "With a full reload, Dee is gone in dlt, Sling and ingestr.",
+    "dlt's scd2 mode keeps the history and gives Dee's row an end date."
+  ],
+  "note": "A made-up customer list, loaded into DuckDB twice. Sling and ingestr were built from source and read a CSV file. The list is shortened. Airbyte wasn't run.",
+  "still": {
+    "hook": "Find rows your source deleted",
+    "art": [
+      ["text", "Source", 135, 52, 48, "soft"],
+      ["text", "Warehouse", 505, 52, 48, "soft"],
+      ["box", 0, 80, 270, 76, "", 14],
+      ["text", "Ann", 135, 134, 48, "ink"],
+      ["box", 0, 172, 270, 76, "", 14],
+      ["text", "Ben", 135, 226, 48, "ink"],
+      ["box", 0, 264, 270, 76, "", 14],
+      ["text", "Cam", 135, 318, 48, "ink"],
+      ["outline", 0, 356, 270, 76],
+      ["box", 370, 80, 270, 76, "", 14],
+      ["text", "Ann", 505, 134, 48, "ink"],
+      ["box", 370, 172, 270, 76, "", 14],
+      ["text", "Ben", 505, 226, 48, "ink"],
+      ["box", 370, 264, 270, 76, "", 14],
+      ["text", "Cam", 505, 318, 48, "ink"],
+      ["box", 370, 356, 270, 76, "warn", 14],
+      ["text", "Dee", 505, 410, 48, "ink"],
+      ["ring", 505, 394, 128, 56, "bad"],
+      ["arrow", 288, 210, 352, 210]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Customers at the source",
+      "head": ["Name", "City"],
+      "beats": [
+        {
+          "cap": "Your source deletes Dee. / Then you sync again.",
+          "rows": [
+            ["Ann", "Oslo"],
+            ["Cam", "Kyiv"],
+            ["Dee", "Lima"]
+          ],
+          "cross": ["Dee", "Lima"],
+          "hold": 0.3
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Run two, with an upsert",
+      "head": ["Tool and mode", "Dee's row"],
+      "beats": [
+        {
+          "cap": "With an upsert, your run / succeeds and Dee stays",
+          "rows": [
+            ["dlt merge", "Still there"],
+            ["Sling incremental", "Still there"]
+          ],
+          "bad": ["Still there"]
+        },
+        {
+          "cap": "All four tools you see / here keep Dee",
+          "rows": [
+            ["ingestr merge", "Still there"],
+            ["Meltano upsert", "Still there"]
+          ],
+          "bad": ["Still there"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Run two, with a full reload",
+      "head": ["Tool and mode", "Dee's row"],
+      "beats": [
+        {
+          "cap": "Reload your whole list, / and Dee is gone",
+          "rows": [
+            ["dlt replace", "Gone"],
+            ["Sling full-refresh", "Gone"],
+            ["ingestr replace", "Gone"]
+          ],
+          "mark": ["Gone"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "dlt with scd2",
+      "beats": [
+        {
+          "cap": "Or keep your history: / Dee gets an end date",
+          "lines": [
+            {
+              "dim": "rows with an end date"
+            },
+            "closed ['Ben Rome', 'Dee Lima']"
+          ],
+          "mark": ["'Dee Lima'"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Pick your loading tool", "The post gives one pick per case."],
+  "seconds": 26
+}

@@ -1,0 +1,122 @@
+{
+  "title": "Cut the memory a WebAssembly parser takes in Node",
+  "page": "/blog/node-webassembly-memory-oom/",
+  "made": "2026-12-30",
+  "about": "A small WebAssembly SQL parser pushes a Node process from 19 to 627 MB after it is done parsing. Two V8 flags keep the peak at 31 MB.",
+  "steps": [
+    "A script parses one short SQL query 300 times with libpg-query, a parser in WebAssembly.",
+    "Then it does nothing. In the background V8 compiles the parser a second time.",
+    "Memory goes from 19 MB to a peak of 627 MB, although the JavaScript heap stays small.",
+    "With --no-wasm-tier-up and --no-wasm-dynamic-tiering the peak is 31 MB."
+  ],
+  "note": "libpg-query 18.2.5 on Node 24.20.0 on a Mac, 28 December 2026. Peak memory of the process.",
+  "still": {
+    "hook": "Cut your Node memory peak",
+    "art": [
+      ["box", 40, 30, 170, 390, "bad"],
+      ["text", "627", 125, 110, 72, "ink"],
+      ["text", "MB", 125, 170, 44, "ink"],
+      ["text", "defaults", 125, 458, 44],
+      ["box", 430, 400, 170, 20, "good", 8],
+      ["text", "31 MB", 515, 372, 72, "good"],
+      ["text", "two flags", 515, 458, 44],
+      ["arrow", 240, 160, 430, 310, "warn", -60],
+      ["tile", "flag", 400, 130, 110, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "probe.mjs",
+      "beats": [
+        {
+          "cap": "You parse one short query / 300 times",
+          "lines": [
+            {
+              "code": "for (let i = 0; i < 300; i++)"
+            },
+            {
+              "code": "  await parse(sql);"
+            }
+          ]
+        },
+        {
+          "cap": "The parsing is over, / and your script just waits",
+          "lines": [
+            "gap",
+            {
+              "dim": "// wait two seconds"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Memory of the process",
+      "most": 627,
+      "beats": [
+        {
+          "cap": "Then your memory jumps, / in an idle process",
+          "bars": [
+            ["Before", 19, "19 MB", "soft"],
+            ["Peak", 627, "627 MB", "low"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "V8 is compiling / your parser a second time",
+          "steps": [
+            ["First compiler", "quick and simple"],
+            ["Second compiler", "one big function took 0.6 to 1 GB", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "wasm-tiering.mjs",
+      "beats": [
+        {
+          "cap": "Keep the first compiler. / You need both flags.",
+          "lines": [
+            {
+              "code": "setFlagsFromString("
+            },
+            {
+              "code": "  \"--no-wasm-tier-up \" +"
+            },
+            {
+              "code": "  \"--no-wasm-dynamic-tiering\");"
+            },
+            {
+              "dim": "// before the parser is compiled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Peak memory",
+      "most": 627,
+      "beats": [
+        {
+          "cap": "Your same 300 parses: / 31 MB at most",
+          "bars": [
+            ["Node's defaults", 627, "627 MB", "low"],
+            ["Two flags", 31, "31 MB"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Keep your server small", "Check four signs in your own process."],
+  "seconds": 28
+}

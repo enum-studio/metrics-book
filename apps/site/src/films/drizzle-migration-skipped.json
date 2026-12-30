@@ -1,0 +1,105 @@
+{
+  "title": "Get every Drizzle migration to run",
+  "page": "/blog/drizzle-migration-skipped/",
+  "made": "2026-12-30",
+  "about": "Drizzle ORM 0.45 runs only migrations dated after the newest one your database has. A branch merged late never runs, and nothing says so.",
+  "steps": [
+    "Branch A generates a migration for refunds on Monday, branch B one for coupons on Tuesday.",
+    "B is deployed first, so the database records Tuesday's time.",
+    "A is merged later. Monday is older than Tuesday, so it is skipped, with no error.",
+    "The live database has only coupons. An empty one has coupons and refunds.",
+    "A check against main fails the pull request: when 1000 must be above 2000."
+  ],
+  "note": "Made-up branches, with 1000 and 2000 as their times. Drizzle ORM 0.45.4; 1.0 goes by name instead. Output shortened.",
+  "still": {
+    "hook": "Get every migration run",
+    "art": [
+      ["box", 0, 30, 300, 150, "good", 20],
+      ["text", "Tuesday", 150, 95, 52, "ink"],
+      ["text", "coupons", 150, 152, 44, "ink"],
+      ["arrow", 316, 105, 440, 105, "good"],
+      ["box", 0, 270, 300, 150, "bad", 20],
+      ["text", "Monday", 150, 335, 52, "ink"],
+      ["text", "refunds", 150, 392, 44, "ink"],
+      ["arrow", 316, 345, 412, 345, "bad"],
+      ["tile", "database", 545, 105, 180],
+      ["icon", "circle-x", 500, 345, 130, "bad"],
+      ["ring", 500, 345, 100, 95]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Two branches, one database",
+      "head": ["Branch", "when", "Deploy"],
+      "beats": [
+        {
+          "cap": "Say your teammate's branch / deploys before yours",
+          "rows": [["B: coupons", "2000", "Runs"]]
+        },
+        {
+          "cap": "Yours is older, so your / database skips it",
+          "rows": [["A: refunds", "1000", "Skipped"]],
+          "bad": ["1000", "Skipped"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "You see no error, / but the table isn't there",
+          "lines": [
+            {
+              "cmd": "node skip.mjs"
+            },
+            "live database:  [ 'coupons' ]",
+            "empty database: [ 'coupons', 'refunds' ]"
+          ],
+          "bad": ["live database:  [ 'coupons' ]"],
+          "hold": 0.5
+        },
+        {
+          "cap": "Your tests start empty, / so they pass",
+          "mark": ["'refunds'"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Check your dates against / main on every pull request",
+          "lines": [
+            {
+              "cmd": "node check-journal.mjs"
+            }
+          ]
+        },
+        {
+          "cap": "Now your build stops / and names the file",
+          "lines": [
+            {
+              "bad": "0002_add_refunds:"
+            },
+            {
+              "bad": "when 1000 must be above 2000"
+            },
+            {
+              "dim": "exit code 1"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Run every migration",
+    "One command checks your database, in the post."
+  ],
+  "seconds": 26
+}

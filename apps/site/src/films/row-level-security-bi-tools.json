@@ -1,0 +1,100 @@
+{
+  "title": "Check whose rows your email sends",
+  "page": "/blog/row-level-security-bi-tools/",
+  "made": "2026-12-30",
+  "about": "A BI tool can filter rows per person on screen and still send a scheduled email with the sender's rows. Check the file each person gets.",
+  "steps": [
+    "In Power BI, Looker, Metabase, Superset and Lightdash, a scheduled send can carry the rows of the person who set it up.",
+    "Looker has an option, Run schedule as recipient, for email to Looker users.",
+    "Test the exported file. In a made-up example, Anna's file is ok with 2 rows.",
+    "Ben's file fails because it holds rows for DK, and an empty file fails too, since nothing was tested."
+  ],
+  "note": "The tools' behaviour is from their own pages and source, read on 29 December 2026. We didn't run them. The check and its data are made up, and the post's script prints these lines.",
+  "still": {
+    "hook": "Check whose rows you send",
+    "art": [
+      ["tile", "mail", 100, 100, 150, "good"],
+      ["icon", "user", 100, 286, 130],
+      ["text", "Ben", 100, 402, 52, "", "middle"],
+      ["box", 216, 20, 410, 420, "", 22],
+      ["text", "Ben's file", 421, 90, 46, "ink", "middle"],
+      ["box", 250, 122, 342, 82, "soft", 14],
+      ["text", "SE", 421, 184, 56, "ink", "middle"],
+      ["box", 250, 220, 342, 82, "soft", 14],
+      ["text", "NO", 421, 282, 56, "ink", "middle"],
+      ["box", 250, 328, 342, 82, "bad", 14],
+      ["text", "DK", 421, 390, 56, "ink", "middle"],
+      ["ring", 421, 369, 196, 60]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "A scheduled send can hold",
+      "head": ["Tool", "Whose rows"],
+      "beats": [
+        {
+          "cap": "You schedule an email. / Whose rows are in it?",
+          "rows": [
+            ["Power BI", "the owner's"],
+            ["Metabase", "the creator's"]
+          ]
+        },
+        {
+          "cap": "Often the rows of / whoever set it up",
+          "rows": [
+            ["Superset", "an owner's"],
+            ["Lightdash", "the owner's"],
+            ["Looker", "owner's, by default"]
+          ],
+          "bad": ["owner's, by default"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Check each file, made-up data",
+      "beats": [
+        {
+          "cap": "So open the files / each of your people gets",
+          "lines": [
+            {
+              "dim": "# Anna may see DK"
+            },
+            {
+              "dim": "# Ben may see SE and NO"
+            },
+            "gap",
+            {
+              "good": "anna: ok, 2 rows"
+            }
+          ]
+        },
+        {
+          "cap": "Your check catches Ben / getting a DK row",
+          "lines": [
+            {
+              "out": "ben: FAIL: sees ['DK']"
+            }
+          ],
+          "bad": ["FAIL: sees ['DK']"]
+        },
+        {
+          "cap": "An empty file fails too: / you tested nothing",
+          "lines": [
+            "gap",
+            {
+              "out": "empty: FAIL: no rows, so nothing was tested"
+            }
+          ],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Check each person's file",
+    "Plans, prices and each tool's gaps are below."
+  ],
+  "seconds": 24
+}

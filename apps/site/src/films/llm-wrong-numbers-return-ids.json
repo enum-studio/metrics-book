@@ -1,0 +1,109 @@
+{
+  "title": "Get your figures from your own query",
+  "page": "/blog/llm-wrong-numbers-return-ids/",
+  "made": "2026-12-30",
+  "about": "A model that writes the sentence can write any number in it. Give it ids and names without figures, and let your program check the ids and fetch the numbers.",
+  "steps": [
+    "A model that writes the answer might say a category leads with a 46% margin, and you can't tell if it's right.",
+    "So the model gets a list of ids and names with no figures, such as m1 Gross profit and f1 Product category.",
+    "It answers with ids only. The program checks them, writes the line and runs the query.",
+    "A reply that names m7, which isn't on the list, is refused."
+  ],
+  "note": "The 46% sentence is a made-up example. The ids and output are from the post's sample with a stand-in for the model, on Python 3.13 and 3.15. Shortened.",
+  "still": {
+    "hook": "Get figures from your query",
+    "art": [
+      ["tile", "bot", 80, 100, 140, "soft"],
+      ["box", 190, 40, 430, 122, "", 30],
+      ["mono", "m3 m4 f7", 405, 122, 60, "ink", "middle"],
+      ["arrow", 405, 178, 405, 262, "warn"],
+      ["tile", "database", 405, 364, 170, "good"],
+      ["text", "your", 160, 348, 52, "good", "middle"],
+      ["text", "figures", 160, 408, 52, "good", "middle"],
+      ["arrow", 308, 370, 260, 370, "good"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "A made-up reply",
+      "beats": [
+        {
+          "cap": "A model writing your text / can write any number",
+          "lines": [
+            {
+              "ask": "which categories make most margin?"
+            },
+            {
+              "say": "Outerwear leads with a 46% margin"
+            }
+          ],
+          "bad": ["46%"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "What the model sees",
+      "head": ["Id", "Name"],
+      "beats": [
+        {
+          "cap": "So give it ids and names, / and keep your figures",
+          "rows": [
+            ["m1", "Gross profit"],
+            ["m2", "Gross margin rate"],
+            ["f1", "Product category"],
+            ["f2", "Country"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Reply and check",
+      "beats": [
+        {
+          "cap": "It answers / with ids only",
+          "lines": [
+            {
+              "code": "{\"metrics\": [\"m1\", \"m2\"], \"by\": \"f1\"}"
+            }
+          ],
+          "mark": ["\"m1\", \"m2\"", "\"f1\""]
+        },
+        {
+          "cap": "Your program writes it / and fetches the numbers",
+          "lines": [
+            {
+              "good": "shown: Gross profit and"
+            },
+            {
+              "good": "Gross margin rate, by"
+            },
+            {
+              "good": "Product category, year to date"
+            }
+          ]
+        },
+        {
+          "cap": "An id you never listed / is refused",
+          "lines": [
+            "gap",
+            {
+              "code": "{\"metrics\": [\"m7\"], \"by\": \"f1\"}"
+            },
+            {
+              "bad": "refused: no metric m7"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Figures from your query",
+    "The model can still pick wrong. See what we measured."
+  ],
+  "seconds": 26
+}

@@ -14,10 +14,10 @@ const repository = repositoryLink();
       <h2 id="final-h" class="h2">See it running on sample data</h2>
       <p>Open to anyone, with no sign-in and nothing to install.</p>
       <div class="go">
-        <a class="btn first" href={LINKS.demo}>Open the live demo</a>
+        <a class="btn first" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
         {
           repository ? (
-            <a class="btn second" href={repository}>
+            <a class="btn second" href={repository} data-umami-event="github">
               <Logo name="GitHub" size={18} />
               See the code on GitHub
             </a>
@@ -73,6 +73,10 @@ const repository = repositoryLink();
     gap: 10px;
     color: var(--cta-ink);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cta-ink) 45%, transparent);
+  }
+  /* GitHub's own near-black would vanish on the green. */
+  .second :global(.logo[data-brand]) {
+    color: inherit;
   }
   .second:hover {
     box-shadow: inset 0 0 0 1px var(--cta-ink);

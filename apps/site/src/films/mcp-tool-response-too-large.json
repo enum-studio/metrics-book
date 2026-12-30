@@ -1,0 +1,111 @@
+{
+  "title": "Send your agent a short outline first",
+  "page": "/blog/mcp-tool-response-too-large/",
+  "made": "2026-12-30",
+  "about": "An MCP tool answer of 60,172 bytes is too long for Claude Code and Codex. An outline is 29,715, and the agent asks for the rest by name.",
+  "steps": [
+    "The whole answer for the sales data of a sample shop is 60,172 bytes.",
+    "Claude Code saves text over 50,000 characters to a file. Codex cuts the middle out past about 48,000 bytes.",
+    "An outline lists every item once, on one line, and marks where there's more. It is 29,715 bytes.",
+    "Asking for three fields by name brings back 1,336 bytes."
+  ],
+  "note": "Sample shop on the public demo, 28 December 2026, version 0.8.0. Client limits from their docs and source that day, Codex 0.180.0. Tokens weren't counted.",
+  "still": {
+    "hook": "Send half as much",
+    "art": [
+      ["box", 20, 0, 250, 380],
+      ["box", 48, 30, 194, 20, "ink", 8],
+      ["box", 48, 78, 194, 20, "ink", 8],
+      ["box", 48, 126, 194, 20, "ink", 8],
+      ["box", 48, 174, 194, 20, "ink", 8],
+      ["box", 48, 222, 194, 20, "ink", 8],
+      ["box", 48, 270, 194, 20, "ink", 8],
+      ["box", 48, 318, 194, 20, "ink", 8],
+      ["text", "60,172", 145, 448, 62, "bad"],
+      ["arrow", 292, 190, 366, 190],
+      ["box", 390, 90, 230, 200, "good"],
+      ["box", 418, 122, 150, 20, "ink", 8],
+      ["box", 418, 174, 150, 20, "ink", 8],
+      ["box", 418, 226, 150, 20, "ink", 8],
+      ["text", "+", 590, 262, 56, "ink"],
+      ["text", "29,715", 505, 372, 62, "good"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "title": "get_dataset, sales data",
+      "most": 60172,
+      "beats": [
+        {
+          "cap": "Your tool's answer is / 60,172 bytes long",
+          "bars": [["Whole", 60172, "60,172", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Client", "Text limit"],
+      "beats": [
+        {
+          "cap": "Your client saves it to / a file, or cuts the middle",
+          "rows": [
+            ["Claude Code", "50,000 chars"],
+            ["Codex", "48,000 bytes"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The outline",
+      "beats": [
+        {
+          "cap": "So you send an outline: / one line each, and a mark",
+          "lines": [
+            {
+              "code": "\"name\": \"channel\","
+            },
+            {
+              "code": "\"summary\": \"Shared channel member...\""
+            },
+            {
+              "code": "\"more\": true"
+            }
+          ],
+          "mark": ["\"more\": true"]
+        },
+        {
+          "cap": "Your agent asks / for the rest by name",
+          "lines": [
+            "gap",
+            {
+              "code": "fields: [\"...time_to_ship_in_hours\"]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Bytes",
+      "most": 60172,
+      "beats": [
+        {
+          "cap": "Now the answer you send / fits under both limits",
+          "bars": [
+            ["Whole", 60172, "60,172", "low"],
+            ["Outline", 29715, "29,715"],
+            ["3 fields", 1336, "1,336", "soft"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Keep answers short",
+    "What your outline has to hold, under the video."
+  ],
+  "seconds": 24
+}

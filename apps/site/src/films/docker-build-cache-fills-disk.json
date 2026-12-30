@@ -1,0 +1,109 @@
+{
+  "title": "Get disk space back from Docker's build cache",
+  "page": "/blog/docker-build-cache-fills-disk/",
+  "made": "2026-12-30",
+  "about": "Docker 29 may fill 80% of a disk with build cache, and image layers count as cache no prune can free. Remove old images first, then cap the cache.",
+  "steps": [
+    "With no limit set, Docker 29 lets build cache grow to 375 GB on a 503 GB disk.",
+    "On one test server, 46 of 72 GB of cache belonged to images. A cache prune can't free those.",
+    "Remove old images first, then prune the build cache.",
+    "Then set a limit in daemon.json, here 50 GB at most with 10 GB kept."
+  ],
+  "note": "Measured on the author's test servers, Docker 29; the 46 of 72 GB is from 1 December 2026, with the containerd image store. The prune commands weren't run as this list. The config is shortened.",
+  "still": {
+    "hook": "Get your disk space back",
+    "art": [
+      ["box", 0, 40, 640, 210, "soft"],
+      ["box", 16, 56, 488, 178, "warn"],
+      ["text", "cache", 260, 172, 88, "ink"],
+      ["icon", "hard-drive", 572, 145, 84, "ink"],
+      ["text", "375 GB", 320, 360, 112, "warn"],
+      ["text", "allowed on 503 GB", 320, 440, 56]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "title": "Disk of 503 GB, no limit set",
+      "most": 503,
+      "beats": [
+        {
+          "cap": "Your build cache may take / 80% of your disk",
+          "bars": [
+            ["Disk", 503, "503 GB", "soft"],
+            ["Cache", 375, "375 GB", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Cache on a test server",
+      "most": 72,
+      "beats": [
+        {
+          "cap": "You prune it, but / much of it stays",
+          "bars": [["All cache", 72, "72 GB", "soft"]]
+        },
+        {
+          "cap": "Part of it is images. / Remove them to free it.",
+          "bars": [["Belongs to images", 46, "46 GB", "low"]],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "So you remove old images / first, then prune",
+          "lines": [
+            {
+              "cmd": "docker container prune"
+            },
+            {
+              "cmd": "docker image prune -a --filter until=72h"
+            },
+            {
+              "cmd": "docker builder prune --filter until=24h"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "/etc/docker/daemon.json",
+      "beats": [
+        {
+          "cap": "And set a limit / of your own",
+          "lines": [
+            {
+              "code": "\"builder\": {\"gc\": {"
+            },
+            {
+              "code": "  \"enabled\": true,"
+            },
+            {
+              "code": "  \"defaultMaxUsedSpace\": \"50GB\","
+            },
+            {
+              "code": "  \"defaultReservedSpace\": \"10GB\""
+            },
+            {
+              "code": "}}"
+            }
+          ],
+          "mark": ["\"50GB\""],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Check before you prune",
+    "The steps below say what each command removes."
+  ],
+  "seconds": 27
+}

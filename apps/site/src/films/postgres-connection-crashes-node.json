@@ -1,0 +1,115 @@
+{
+  "title": "Keep your app up when Postgres drops a connection",
+  "page": "/blog/postgres-connection-crashes-node/",
+  "made": "2026-12-30",
+  "about": "pool.on('error') covers only idle clients. Postgres closes a connection your code has checked out, and Node exits. A listener on the client stops it.",
+  "steps": [
+    "A script sets pool.on(\"error\"), takes a client from the pool and ends that client's connection.",
+    "Node exits with Unhandled 'error' event, and \"still alive\" never prints.",
+    "The pool listens while a client is idle. It removes that listener on checkout and puts it back on release.",
+    "The fix listens on the client from acquire to release.",
+    "The same script now logs both errors and prints still alive."
+  ],
+  "note": "Run with pg 8.23.1 on Node 24 against Postgres 18.6 and 19.0. The code and output are shortened.",
+  "still": {
+    "hook": "Keep your app running",
+    "art": [
+      ["tile", "server", 100, 150, 190],
+      ["tile", "database", 540, 150, 190, "good"],
+      ["strike", 196, 150, 262, 150, "soft"],
+      ["strike", 378, 150, 444, 150, "soft"],
+      ["icon", "unplug", 320, 150, 130, "warn"],
+      ["box", 20, 300, 600, 140, "ink"],
+      ["mono", "'error' event", 320, 390, 58, "bad", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "crash.mjs",
+      "beats": [
+        {
+          "cap": "Your pool has an error / handler. You take a client.",
+          "lines": [
+            {
+              "code": "pool.on(\"error\", log)"
+            },
+            {
+              "code": "const client = await pool.connect()"
+            },
+            {
+              "dim": "// Postgres ends that connection"
+            }
+          ]
+        },
+        {
+          "cap": "Postgres ends it, / and your app exits",
+          "lines": [
+            "gap",
+            {
+              "bad": "Unhandled 'error' event"
+            },
+            "terminating connection due to",
+            "administrator command"
+          ],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Client was", "Result"],
+      "beats": [
+        {
+          "cap": "Your pool listens only / while a client is idle",
+          "rows": [["Idle", "Handled"]]
+        },
+        {
+          "cap": "Once you check it out, / listening is your job",
+          "rows": [
+            ["Out, between queries", "Crash"],
+            ["Out, idle too long", "Crash"]
+          ],
+          "bad": ["Crash"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "crash.mjs",
+      "beats": [
+        {
+          "cap": "So add a listener / for as long as you hold it",
+          "lines": [
+            {
+              "code": "pool.on(\"acquire\", (c) =>"
+            },
+            {
+              "code": "  c.on(\"error\", onError))"
+            },
+            {
+              "code": "pool.on(\"release\", (_err, c) =>"
+            },
+            {
+              "code": "  c.removeListener(\"error\", onError))"
+            }
+          ]
+        },
+        {
+          "cap": "Same script: / your app stays up",
+          "lines": [
+            "gap",
+            "checked-out client: ...",
+            {
+              "good": "still alive"
+            }
+          ],
+          "mark": ["still alive"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Keep your app up", "Two more cases to handle, under the video."],
+  "seconds": 29
+}

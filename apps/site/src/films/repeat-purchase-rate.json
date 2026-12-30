@@ -1,0 +1,84 @@
+{
+  "title": "See who buys again, fairly",
+  "page": "/glossary/repeat-purchase-rate/",
+  "made": "2026-12-30",
+  "about": "Repeat purchase rate is the share of new customers who buy again within a set time. Customers whose time isn't up have no rate yet, not 0%.",
+  "steps": [
+    "Give each new customer the same 90 days to buy again, so March and June can be compared.",
+    "Last month's customers haven't had their 90 days, so leave them out. They have no rate yet, not 0%.",
+    "In a demo shop, 35.1% of those who first ordered in 2025 bought again within 90 days, and 35.7% within 365.",
+    "The median time to the second order was 35 days."
+  ],
+  "note": "Our demo shop, a made-up fashion shop, read on 27 December 2026. The two rates don't cover quite the same customers.",
+  "still": {
+    "hook": "Give everyone equal time",
+    "art": [
+      ["tile", "user", 65, 75, 120],
+      ["box", 150, 25, 490, 100, "good", 20],
+      ["text", "March: 90 days", 395, 92, 48, "ink", "middle"],
+      ["tile", "user", 65, 230, 120],
+      ["box", 150, 180, 490, 100, "good", 20],
+      ["text", "June: 90 days", 395, 247, 48, "ink", "middle"],
+      ["tile", "user", 65, 385, 120, "warn"],
+      ["box", 150, 335, 190, 100, "warn", 20],
+      ["outline", 150, 335, 490, 100, "warn"],
+      ["icon", "hourglass", 245, 385, 70, "ink"],
+      ["text", "still time", 490, 402, 50, "warn", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "lanes": ["March", "June", "Last month"],
+      "most": 9,
+      "title": "First order, then the window",
+      "beats": [
+        {
+          "cap": "You give each new buyer / the same 90 days",
+          "blocks": [
+            ["March", 0, 3, "90 days"],
+            ["June", 3, 6, "90 days"]
+          ]
+        },
+        {
+          "cap": "Last month's buyers still / have time to buy again",
+          "blocks": [["Last month", 7, 9, "not yet", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "So you leave them out, / with no rate yet",
+          "cards": [
+            ["Last month, wrong", "0%", "low"],
+            ["Last month, right", "no rate", "good"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["First ordered in 2025", ""],
+      "beats": [
+        {
+          "cap": "Of those with 90 days, / 35.1% bought again",
+          "rows": [["Within 90 days", "35.1%"]],
+          "mark": ["35.1%"]
+        },
+        {
+          "cap": "Here a year adds little. / Pick what fits your shop",
+          "rows": [
+            ["Within 365 days", "35.7%"],
+            ["Median days to 2nd order", "35"]
+          ],
+          "hold": 0.5
+        }
+      ],
+      "title": "A made-up fashion shop"
+    }
+  ],
+  "end": ["Pick your own window", "How to find yours is below."],
+  "seconds": 22
+}

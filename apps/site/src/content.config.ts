@@ -76,13 +76,13 @@ export const collections = {
       title,
       description,
       headline: z.string(),
+      // One plain sentence under the headline: what the reader gets.
+      lede: z.string(),
       topic: z.enum(TOPICS),
       /** One of the pictures on top of /blog/: the newest is the wide one, the next three are cards. */
       featured: z.boolean().default(false),
       published: z.date(),
       updated: z.date().optional(),
-      /** The card's picture: the post's one figure or line, and what it is. */
-      cover: z.strictObject({ text: z.string().max(40), note: z.string() }),
       related,
     }),
   }),

@@ -35,7 +35,7 @@ const group = Astro.url.pathname.split("/").filter(Boolean)[0] ?? "";
         </h1>
         <p class="lede"><slot /></p>
         <div class="go">
-          <a class="btn btn-primary" href={cta.href}>{cta.label}</a>
+          <a class="btn btn-primary" href={cta.href} data-umami-event={cta.href === LINKS.demo ? "demo" : undefined}>{cta.label}</a>
           {link && <a class="text-link" href={link.href}>{link.label}</a>}
         </div>
       </div>

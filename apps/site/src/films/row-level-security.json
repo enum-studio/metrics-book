@@ -1,0 +1,106 @@
+{
+  "title": "Show each person only their own rows",
+  "page": "/glossary/row-level-security/",
+  "made": "2026-12-30",
+  "about": "Row-level security lets two people open the same report and each see only their own rows. Test exports, totals and AI agents too.",
+  "steps": [
+    "Two country managers open the same report, and each sees only their own country.",
+    "The rule belongs to the data, so there are no copies to open by mistake and no filter to remove.",
+    "The common mistake is to check only the report. Exports, scheduled emails, totals, saved answers and AI agents can leak.",
+    "Test as a person who may see one country: each try should give only that country, or a clear no."
+  ],
+  "note": "No figures: this shows how it works and the page's five-minute test.",
+  "still": {
+    "hook": "Show each person their rows",
+    "art": [
+      ["box", 130, 0, 380, 240],
+      ["icon", "file-text", 170, 42, 54, "ink"],
+      ["text", "Report", 215, 60, 48, "ink", "start"],
+      ["box", 160, 90, 320, 30, "good", 8],
+      ["box", 160, 128, 320, 30, "good", 8],
+      ["box", 160, 166, 320, 30, "warn", 8],
+      ["box", 160, 204, 320, 30, "warn", 8],
+      ["arrow", 145, 124, 90, 272, "good", 40],
+      ["arrow", 495, 200, 552, 272, "warn", -40],
+      ["tile", "user", 90, 370, 170, "good"],
+      ["tile", "user", 550, 370, 170, "warn"],
+      ["icon", "lock", 320, 320, 90],
+      ["text", "1 report", 320, 434, 50, "", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["Who opens it", "They see"],
+      "beats": [
+        {
+          "cap": "Two of your managers open / the same report",
+          "rows": [
+            ["Manager of country 1", "Country 1"],
+            ["Manager of country 2", "Country 2"]
+          ]
+        },
+        {
+          "cap": "The rule sits on the data, / so you keep one report"
+        }
+      ],
+      "title": "One report"
+    },
+    {
+      "kind": "code",
+      "title": "Where it can leak",
+      "beats": [
+        {
+          "cap": "Now check the ways around / your report. They can leak.",
+          "lines": [
+            {
+              "code": "Exports"
+            },
+            {
+              "code": "Scheduled emails"
+            },
+            {
+              "code": "Totals"
+            },
+            {
+              "code": "Saved answers"
+            },
+            {
+              "code": "AI agents"
+            }
+          ],
+          "bad": [
+            "Exports",
+            "Scheduled emails",
+            "Totals",
+            "Saved answers",
+            "AI agents"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Try", "You should get"],
+      "beats": [
+        {
+          "cap": "Now you test as someone / who may see one country",
+          "rows": [
+            ["Open the report", "Theirs only"],
+            ["Export it", "Theirs only"]
+          ]
+        },
+        {
+          "cap": "Ask for more: you get / theirs, or a clear no",
+          "rows": [
+            ["Total, no filter", "Theirs, or no"],
+            ["Agent: other country", "Theirs, or no"]
+          ]
+        }
+      ],
+      "title": "The five-minute test"
+    }
+  ],
+  "end": ["Test it again later", "When, and why, is below."],
+  "seconds": 23
+}

@@ -1,17 +1,19 @@
 ---
-title: "Total row doesn't match the sum of the rows: which is right?"
-description: "Usually both. A total is worked out from the data behind the rows, so averages and distinct counts don't add up. It's wrong when it covers rows you can't see."
-headline: "Why a total row doesn't match the rows above it"
+title: "Why totals don't add up in Power BI and Tableau"
+description: "Power BI and Tableau work totals out from the data behind the rows, so averages and distinct counts differ from the column. Check yours with one query."
+headline: "Why totals don't add up in Power BI and Tableau"
+lede: "Check whether your total row is right, with one query."
 topic: Metrics
 featured: true
 published: 2026-12-29
-cover: { text: "4 above, 3 in the total", note: "Customers don't add up" }
 related: [blog/drill-down-rows-dont-add-up, blog/two-right-numbers-one-wrong-query, glossary/average-order-value]
 ---
 
-Usually both are right. A total row isn't an addition of the cells above it. Power BI, Tableau and SQL's `ROLLUP` work it out again from the data, and for averages, rates and distinct counts that gives a different number than adding the column. The total is wrong when it covers other data than the rows you see.
+import Bars from "../../components/article/drawings/Bars.astro";
 
-Both cases fit in one made-up example: three stores and seven sales.
+Your total row differs from the column above it, and someone asks which is right. Usually both are. Power BI, Tableau and SQL's `ROLLUP` work a total row out again from the data instead of adding the cells above it, and for averages, rates and distinct counts that gives a different number than adding the column. The total is wrong when it covers other data than the rows you see.
+
+You can follow both cases in one made-up example: three stores and seven sales.
 
 ```sql
 create table stores as from (values
@@ -23,7 +25,7 @@ create table sales as from (values
   ('Harbour', 'Di', 500), ('Harbour', 'Bo', 200)) t(store, customer, amount);
 ```
 
-## A total is worked out again, not added up
+## See how a total is calculated
 
 You want a table of the stores that opened this year, with a total.
 
@@ -46,11 +48,11 @@ order by grouping(store), store;
 | South | 210 | 3 | 2 | 70.0 |
 | Total | 330 | 5 | 3 | 66.0 |
 
-Sales and orders add up. Customers don't, because Ann bought in both stores: 2 + 2 is 4 above, and there are 3 people. The average order doesn't either. The mean of 60 and 70 is 65, but South has more orders, so it weighs more, and 330 over 5 is 66.
+Sales and orders add up. Customers differ, because Ann bought in both stores: 2 + 2 is 4 above, and there are 3 people. So does the average order. The mean of 60 and 70 is 65, but South has more orders, so it weighs more, and 330 over 5 is 66.
 
 Adding the column would have given 4 customers, and averaging it 65. Both look reasonable and both are wrong.
 
-## What each kind of metric should total
+## Pick the right total per metric
 
 | Kind of metric | The total should be | If you add up the column |
 |---|---|---|
@@ -65,7 +67,7 @@ Adding the column would have given 4 customers, and averaging it 65. Both look r
 
 Rounding is a smaller cause. Three rows of 10.004 each show as 10.00, and their total of 30.012 shows as 30.01.
 
-## When the total covers more than you see
+## Make the total cover the same rows
 
 Now take the same two rows and ask for "the total" without the condition:
 
@@ -76,13 +78,22 @@ from sales;
 
 It says 1,030 sales and 4 customers, under rows that hold 330. Harbour is in it and isn't in the table.
 
-Neither query is broken. One total is over everything your filters select, the other over the rows shown. They're the same until the table lists fewer things than the filters select, for example when the list of rows comes from a second table, here the opening date.
+Both queries work. One total is over everything your filters select, the other over the rows you see. They're the same until the table lists fewer things than the filters select, for example when the list of rows comes from a second table, here the opening date.
+
+<Bars
+  caption="Sales in the example: the two rows shown, and the total without their condition."
+  unit="in sales"
+  bars={[
+    { name: "The two rows shown", value: 330 },
+    { name: "Total without the condition", value: 1030, loud: true },
+  ]}
+/>
 
 Make the condition reach the total. In SQL that's the `where` above, before the `rollup`. In a BI tool, put the condition in a filter on a column, so rows and total both get it. Be careful with a measure that returns blank for old stores. It can hide their rows, but the total is worked out on its own, so check it with the query above.
 
 Tables in Metrics Book offer [both totals](https://github.com/enum-studio/metrics-book/blob/v0.8.0/docs/decisions/pages.md#a-total-of-the-shown-rows). `totals: true` is over everything the filters select, `totals: rows` over the rows shown, headed "Total of 2 rows". For the second we ask the database again with one more filter, the keys of the rows on screen. It costs a second query, and we don't offer it past 1,000 rows. The total is never summed in the browser, and typing in the table's search box doesn't change it. That's why the heading says how many rows it covers.
 
-## A share has two possible totals
+## Choose one base for your shares
 
 North has 120 of the sales. Of what?
 
@@ -110,16 +121,16 @@ order by store = 'Total', store;
 
 (11.7 and 20.4 make 32.1. The total says 32.0 because it's rounded once, from 330 of 1,030.)
 
-Don't mix them. If the rows are shares of everything and the total narrows both the top and the bottom to the rows shown, it reads 100% under rows that add to 32%. Our own `totals: rows` does that with a share of the grand total, and we say in the design that it isn't useful there. Pick one bottom and put it in the column's name.
+Keep them apart. If the rows are shares of everything and the total narrows both the top and the bottom to the rows shown, it reads 100% under rows that add to 32%. Our own `totals: rows` does that with a share of the grand total, and we say in the design that it isn't useful there. Pick one bottom and put it in the column's name.
 
-## How to ask Power BI and Tableau for the other total
+## Change the total in Power BI or Tableau
 
-In Power BI, [the total row is by default](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-matrix-visual#custom-totals) "the result of evaluating the field across the entire filter context of the report page". In a table or matrix you can right-click a numeric column and choose **Customize total calculation**: Sum, Average, Min, Max, Count, Count (Distinct) or None. These work on the values in the displayed rows. So **Sum** is right for sales, and wrong for the customers above, where it gives 4. **Count (Distinct)** doesn't help there: it counts the different numbers in the column, and 2 and 2 are one number.
+In Power BI, [the total row is by default](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-matrix-visual#custom-totals) "the result of evaluating the field across the entire filter context of the report page". In a table or matrix you can right-click a numeric column and choose **Customize total calculation**: Sum, Average, Min, Max, Count, Count (Distinct) or None. These work on the values in the displayed rows. So **Sum** is right for sales, and wrong for the customers above, where it gives 4. **Count (Distinct)** gives the wrong figure there too: it counts the different numbers in the column, and 2 and 2 are one number.
 
 In Tableau, **Automatic** totals [are based on the underlying data](https://help.tableau.com/current/pro/desktop/en-us/calculations_totals_grandtotal_turnon.htm), not on what's in the view. Tableau's own example shows a total of $339 next to four values whose average is $343.25. Under **Total Using** you can pick Sum, Average, Minimum or Maximum instead, which are computed from the values you see. **Average** of averages is our 65. Tableau only offers Automatic for table calculations and for fields from a secondary data source.
 
-## Check before you change the total
+## Check your total with one query
 
-Ask what the number should mean, then test it with one query of your own: the same metric, with the rows' condition and no grouping. If your total matches that, it's right, even though the column doesn't add to it. Tell the reader why in the column's hint.
+Ask what the number should mean, then test it with one query of your own: the same metric, with the rows' condition and no grouping. If your total matches that, it's right, even though the column doesn't add to it. Tell your reader why in the column's hint.
 
 If it matches the query without the condition, your total covers more than the table. If you've clicked a figure and the list of orders behind it doesn't add up, that's [another problem](/blog/drill-down-rows-dont-add-up/).

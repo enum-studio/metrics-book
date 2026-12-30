@@ -1,0 +1,104 @@
+{
+  "title": "Compare your month up to yesterday",
+  "page": "/glossary/month-to-date/",
+  "made": "2026-12-30",
+  "about": "Month to date goes wrong when today is in the plan but not in the sales. On 27 December a demo shop looked €20,193 behind, but was €3,558 behind.",
+  "steps": [
+    "On 27 December 2026 a demo shop showed it was €20,193 behind plan this month.",
+    "Its sales are loaded each night, so today had a plan and no sales yet.",
+    "Today's plan alone was €16,635 of that gap.",
+    "Compared to yesterday, on both sides, it was €3,558 behind.",
+    "Keep today's orders in the total, and write the date next to each comparison: to 26 Dec."
+  ],
+  "note": "Our demo shop on 27 December 2026. Its sales are loaded each night.",
+  "still": {
+    "hook": "Compare up to yesterday",
+    "art": [
+      ["box", 18, 10, 76, 66, "good", 12],
+      ["box", 106, 10, 76, 66, "good", 12],
+      ["box", 194, 10, 76, 66, "good", 12],
+      ["box", 282, 10, 76, 66, "good", 12],
+      ["box", 370, 10, 76, 66, "good", 12],
+      ["box", 458, 10, 76, 66, "good", 12],
+      ["box", 546, 10, 76, 66, "good", 12],
+      ["box", 18, 88, 76, 66, "good", 12],
+      ["box", 106, 88, 76, 66, "good", 12],
+      ["box", 194, 88, 76, 66, "good", 12],
+      ["box", 282, 88, 76, 66, "good", 12],
+      ["box", 370, 88, 76, 66, "good", 12],
+      ["box", 458, 88, 76, 66, "good", 12],
+      ["box", 546, 88, 76, 66, "good", 12],
+      ["box", 18, 166, 76, 66, "good", 12],
+      ["box", 106, 166, 76, 66, "good", 12],
+      ["box", 194, 166, 76, 66, "good", 12],
+      ["box", 282, 166, 76, 66, "good", 12],
+      ["box", 370, 166, 76, 66, "good", 12],
+      ["box", 458, 166, 76, 66, "good", 12],
+      ["box", 546, 166, 76, 66, "good", 12],
+      ["box", 18, 244, 76, 66, "good", 12],
+      ["box", 106, 244, 76, 66, "good", 12],
+      ["box", 194, 244, 76, 66, "good", 12],
+      ["box", 282, 244, 76, 66, "good", 12],
+      ["box", 370, 244, 76, 66, "good", 12],
+      ["outline", 458, 244, 76, 66, "warn"],
+      ["text", "to 26 Dec", 200, 420, 80, "good", "middle"],
+      ["text", "today", 530, 420, 60, "warn", "middle"],
+      ["arrow", 510, 366, 500, 326, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "It's 27 December and your / month looks far behind",
+          "cards": [["Behind plan this month", "€20,193", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "lanes",
+      "lanes": ["Plan", "Sales"],
+      "most": 27,
+      "title": "Not to scale",
+      "beats": [
+        {
+          "cap": "Your plan for today is / there from midnight",
+          "blocks": [
+            ["Plan", 0, 20, "1 to 26 Dec", "soft"],
+            ["Plan", 20, 27, "27th"]
+          ]
+        },
+        {
+          "cap": "Today's sales reach you / after tonight's load",
+          "blocks": [
+            ["Sales", 0, 20, "1 to 26 Dec", "soft"],
+            ["Sales", 20, 27, "none yet", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Against plan", ""],
+      "beats": [
+        {
+          "cap": "That one day's plan is / most of your gap",
+          "rows": [
+            ["Behind, today counted", "€20,193"],
+            ["Today's plan alone", "-€16,635"]
+          ],
+          "bad": ["-€16,635"]
+        },
+        {
+          "cap": "Stop both at yesterday, / and you're €3,558 behind",
+          "rows": [["= Behind, to 26 Dec", "€3,558"]],
+          "mark": ["€3,558"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Trust this month's number", "Three more places it bites, below."],
+  "seconds": 22
+}

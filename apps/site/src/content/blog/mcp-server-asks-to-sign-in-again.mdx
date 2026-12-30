@@ -1,24 +1,26 @@
 ---
-title: "MCP server asks Claude to sign in again every hour? Why"
-description: "Your MCP server works, then Claude asks to connect again an hour later. The logs look fine. The missing piece is a refresh token, and one scope decides if there is one."
-headline: "Why Claude keeps asking to reconnect your MCP server"
+title: "Why your MCP server makes Claude sign in again every hour"
+description: "Check that your sign-in server gives Claude a refresh token, so your connection lasts past the first hour. In many servers it takes the offline_access scope."
+headline: "Why your MCP server makes Claude sign in again every hour"
+lede: "Keep Claude connected to your MCP server longer than one access token."
 topic: AI agents
 published: 2026-12-28
-cover: { text: "offline_access", note: "The scope that decides if a connection lasts" }
 related: [glossary/mcp-server, blog/retry-timeout-duplicate-orders, glossary/headless-bi]
 ---
 
 import Talk from "../../components/article/drawings/Talk.astro";
 
-You build an MCP server with a sign-in. You add it to Claude, approve it, ask a question, and it works. An hour later Claude wants you to connect again. The server's log shows nothing wrong: a token ran out, and it was refused, as it should be.
+You add your MCP server to Claude, sign in, and it works. An hour later Claude wants you to connect again. Your server needs to hand out a refresh token, and in many sign-in servers the client has to ask for the `offline_access` scope to get one.
 
-We had this in our own server until version 0.3.0. The cause was a scope, `offline_access`, that nobody asked for.
+Your server's log looks normal: a token ran out, and it was refused, as it should be.
 
-## What should happen after an hour
+We had this in our own server until version 0.3.0. The cause was that scope, `offline_access`, which nobody asked for.
 
-A sign-in gives the client an access token. It's short-lived on purpose, an hour in our case, so a stolen one is soon worthless. To carry on, the client needs a second token, the refresh token, which it trades for a new access token without bothering anyone.
+## Give your client a second token
 
-Nothing forces a server to hand one out. If it doesn't, the connection ends with the first token.
+A sign-in gives the client an access token. It's short-lived on purpose, an hour in our case, so a stolen one is soon worthless. To carry on, the client needs a second token, the refresh token, which it trades for a new access token without bothering you.
+
+Your server is free to leave that second token out. If it does, the connection ends with the first token.
 
 <Talk
   caption="No refresh token was asked for, so none was given, and nobody was told."
@@ -34,19 +36,21 @@ Nothing forces a server to hand one out. If it doesn't, the connection ends with
   ]}
 />
 
-## Why the client doesn't ask
+## Learn why clients skip the scope
 
-Many sign-in servers give a refresh token only if the client asks for a scope called `offline_access`. It comes from [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). The library we use, Better Auth, works like that. In version 1.7.16 the rule is one line, and it needs both things: the client may use refresh tokens, and `offline_access` is among the scopes.
+Many sign-in servers give a refresh token only if the client asks for a scope called `offline_access`. It comes from [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).
 
-An MCP client asks for what the server lists. [The specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) tells it to use the scopes from the server's metadata when nothing else is given. Ours listed the rights to read and write, and not `offline_access`.
+The library we use, Better Auth, works like that. In version 1.7.16 the rule is one line, and it needs both things: the client may use refresh tokens, and `offline_access` is among the scopes.
 
-So the client asked for exactly what it was offered. The library gave exactly what was asked. And the person had to sign in every hour.
+An MCP client asks for what the server lists. [The specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) tells it to use the scopes from the server's metadata when it has no others. Ours listed the rights to read and write, and not `offline_access`.
 
-We weren't the first. The MCP project had [written the problem down](https://modelcontextprotocol.io/seps/2207-oidc-refresh-token-guidance) in February 2026, ten months before we fixed ours. It names Cursor, Claude and VS Code among the clients that weren't asking for refresh tokens, because they couldn't tell whether a server wanted them to.
+So the client asked for exactly what it was offered, the library gave exactly that, and the person had to sign in every hour.
 
-## Look at your own server
+Others met this first. The MCP project had [written the problem down](https://modelcontextprotocol.io/seps/2207-oidc-refresh-token-guidance) in February 2026, ten months before we fixed ours. It names Cursor, Claude and VS Code among the clients that weren't asking for refresh tokens, because they couldn't tell whether your server wanted them to.
 
-The sign-in server behind an MCP server describes itself in a public document. The address differs from server to server. This is our demo's:
+## Check your own sign-in server
+
+The sign-in server behind your MCP server describes itself in a public document. The address differs from server to server. This is our demo's:
 
 ```bash
 curl -s https://demo.metricsbook.io/.well-known/oauth-authorization-server/api/auth
@@ -57,28 +61,32 @@ Look for:
 - `offline_access` in `scopes_supported`
 - `refresh_token` in `grant_types_supported`
 
-They're a hint and no proof. A server may leave a scope out of the list, or hand out refresh tokens without it.
+Take these as a hint and no proof. Your server may leave a scope out of the list, or hand out refresh tokens without it.
 
-So test what counts: does the answer to a sign-in hold a `refresh_token`? Claude doesn't show you that answer. Look in your sign-in server's own log or its table of tokens, or sign in with a client that shows each step, such as the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). If there is none, the connection lives as long as the access token.
+So test what counts: does the answer to your sign-in hold a `refresh_token`? Claude keeps that answer to itself.
 
-## Two ways to fix it, and one to leave out
+Look in your sign-in server's own log or its table of tokens, or sign in with a client that shows each step, such as the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). If there is none, your connection lives as long as the access token.
 
-**1. Say it in the sign-in server's metadata.** List `offline_access` there. A client that follows the new guidance can see it and add it by itself.
+## Add offline_access in the right place
 
-**2. Add it on the server when a client forgets.** Older clients won't ask. When a person approves an MCP client, our server [adds the scope to the request](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/auth/oauth.ts) before it's handled. It still stands on the approval page, so the person sees that the connection will last. Do it only for clients that registered for refresh tokens. Others may have no safe place to keep one.
+**1. Say it in your sign-in server's metadata.** List `offline_access` there. A client that follows the new guidance can see it and add it by itself.
 
-**Don't list it as a scope of the MCP server itself.** It works, because clients ask for what's listed, so it's tempting. But [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#refresh-tokens) says a server should not. That list is for rights to your data, and staying signed in isn't one.
+**2. Add it on your server when a client forgets.** Older clients won't ask. When a person approves an MCP client, our server [adds the scope to the request](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/auth/oauth.ts) before it's handled.
 
-## Decide how long a connection may last
+It still stands on the approval page, so the person sees that the connection will last. Do it only for clients that registered for refresh tokens. Others may have no safe place to keep one.
+
+**Leave it out of the scopes of the MCP server itself.** Listing it there works, because clients ask for what's listed, so it's tempting. But [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#refresh-tokens) says a server should not. That list is for rights to your data, and staying signed in isn't one.
+
+## Decide how long a connection lasts
 
 A connection that ends every hour is annoying, and it's also safe by accident. When you fix it, you have to choose:
 
 - **How long at most?** Ours lasts 30 days from the sign-in, however often the token is renewed. Then it asks once.
 - **What ends it early?** Disconnecting, an administrator, a password reset, or losing access. We check at every request, so it doesn't wait for a token to run out.
-- **What about someone who leaves the company?** Their account at Google or Microsoft closes, but unless that service tells your server, it only finds out at the next sign-in. So removing or suspending the person has to end their connections at once, as it does in ours. That is the real price of the fix, so write it down for whoever runs your server.
+- **What about someone who leaves your company?** Their account at Google or Microsoft closes, but unless that service tells your server, it only finds out at the next sign-in. So removing or suspending the person has to end their connections at once, as it does in ours. That is the real price of the fix, so write it down for whoever runs your server.
 
-## If it still asks every hour
+## Check these if it still asks
 
-- Look at the client's registration. If it doesn't list `refresh_token` among its grant types, the server is right to refuse.
-- Look at old approvals. A client approved before the change may need to be connected once more.
+- Look at the client's registration. If it lacks `refresh_token` among its grant types, your server is right to refuse.
+- Look at your old approvals. A client approved before the change may need to be connected once more.
 - Look at rotation. A public client gets a new refresh token each time it uses one. If your server gives the new one and the client keeps the old, it works exactly once.

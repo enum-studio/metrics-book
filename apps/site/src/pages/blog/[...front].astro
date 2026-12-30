@@ -6,6 +6,7 @@ import { getCollection } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import PostCard from "../../components/article/PostCard.astro";
+import Thumb from "../../components/article/Thumb.astro";
 import { TOPICS } from "../../lib/articles";
 
 export const getStaticPaths = async () =>
@@ -13,7 +14,7 @@ export const getStaticPaths = async () =>
 
 const title = "Blog: data tools, DuckDB, metrics and AI agents | Metrics Book";
 const description =
-  "Data and BI tools put through the same small job, and hard problems taken apart: DuckDB memory, totals that go missing. With code you can run and what we measured.";
+  "Choose data and BI tools, and solve the problems that come with them. Every post has code you can run and what we measured.";
 // Of two posts from one day the featured one comes first, then by name.
 const posts = (await getCollection("blog")).sort(
   (a, b) => b.data.published.getTime() - a.data.published.getTime() ||
@@ -33,7 +34,7 @@ const topics = TOPICS.map((name) => ({
   <section class="intro" aria-labelledby="page-h">
     <div class="wrap">
       <h1 id="page-h">Metrics Book blog</h1>
-      <p>Tools compared on the same small job, and problems we ran into while building a BI platform. With code you can run and what we measured.</p>
+      <p>Choose the right data tools, and solve the problems that come with them. Every post has code you can run and what we measured.</p>
       <nav aria-label="Topics">
         {topics.map((topic) => <a href={`#${topic.id}`}>{topic.name}</a>)}
         <a href="/blog/rss.xml">RSS feed</a>
@@ -63,8 +64,11 @@ const topics = TOPICS.map((name) => ({
             {topic.posts.map((post) => (
               <li>
                 <a href={`/blog/${post.id}/`}>
-                  <b>{post.data.headline}</b>
-                  <span>{post.data.description}</span>
+                  <Thumb path={`/blog/${post.id}/`} />
+                  <span>
+                    <b>{post.data.headline}</b>
+                    <small>{post.data.lede}</small>
+                  </span>
                 </a>
               </li>
             ))}
@@ -148,7 +152,8 @@ const topics = TOPICS.map((name) => ({
     gap: var(--space-6) var(--space-7);
   }
   .topic a {
-    display: block;
+    display: grid;
+    gap: var(--space-4);
     min-height: var(--tap);
     color: inherit;
     text-decoration: none;
@@ -157,12 +162,16 @@ const topics = TOPICS.map((name) => ({
     display: block;
     font-weight: 600;
     color: var(--ink);
+    overflow-wrap: anywhere;
     text-wrap: pretty;
   }
   .topic a:hover b {
     text-decoration: underline;
   }
-  .topic span {
+  .topic :global(img) {
+    border-radius: 14px;
+  }
+  .topic small {
     display: block;
     margin-top: var(--space-1);
     font-size: var(--type-ui);
@@ -182,6 +191,14 @@ const topics = TOPICS.map((name) => ({
   @media (max-width: 639px) {
     .topic ul {
       grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-5);
+    }
+    .topic a {
+      grid-template-columns: clamp(6.5rem, 35%, 8.5rem) minmax(0, 1fr);
+      align-items: center;
+    }
+    .topic :global(img) {
+      border-radius: 10px;
     }
   }
 </style>

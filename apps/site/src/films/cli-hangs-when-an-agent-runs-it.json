@@ -1,0 +1,100 @@
+{
+  "title": "Stop commands from hanging when an agent runs them",
+  "page": "/blog/cli-hangs-when-an-agent-runs-it/",
+  "made": "2026-12-30",
+  "about": "An agent's command returns nothing because a program below it asked a question nobody sees. Close stdin for child processes and it fails at once.",
+  "steps": [
+    "An agent ran npx astro check with the output sent through tail, and got nothing for two minutes.",
+    "Astro 7.5.3 was asking whether it may install a package.",
+    "In a small Python sample, a child that asks Continue? is still waiting after 5 seconds.",
+    "With stdin set to DEVNULL it exits 1 with an EOFError at once."
+  ],
+  "note": "The astro run happened while the post was written. The other output is from its sample, Python 3.13.12 and 3.15.2 on macOS. Shortened. git and ssh need more than this.",
+  "still": {
+    "hook": "Give your agent an answer",
+    "art": [
+      ["box", 0, 20, 640, 190, "ink"],
+      ["mono", "Continue? [y/N]", 36, 100, 58],
+      ["box", 38, 136, 30, 50, "good", 4],
+      ["tile", "bot", 110, 340, 170],
+      ["icon", "hourglass", 268, 340, 84, "warn"],
+      ["box", 400, 250, 190, 180],
+      ["text", "Y", 495, 376, 112, "ink"],
+      ["ring", 495, 340, 128, 116],
+      ["pointer", 556, 384, 92]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Agent's shell",
+      "beats": [
+        {
+          "cap": "Your agent runs a check / and gets no answer",
+          "lines": [
+            {
+              "cmd": "npx astro check | tail"
+            },
+            {
+              "dim": "(nothing for two minutes)"
+            }
+          ]
+        },
+        {
+          "cap": "A tool below it is asking / a question you can't see",
+          "lines": [
+            "gap",
+            {
+              "dim": "Astro 7.5.3, hidden behind tail:"
+            },
+            {
+              "bad": "may it install a package?"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Python sample",
+      "beats": [
+        {
+          "cap": "Any command can wait / like this for an answer",
+          "lines": [
+            {
+              "code": "input('Continue? [y/N] ')"
+            },
+            "gap",
+            {
+              "out": "inherited still waiting after 5 seconds"
+            }
+          ],
+          "bad": ["still waiting"]
+        },
+        {
+          "cap": "Close its input, / and it stops at once",
+          "lines": [
+            "gap",
+            {
+              "code": "stdin=subprocess.DEVNULL"
+            },
+            {
+              "out": "DEVNULL exit 1 EOFError: EOF when reading a line"
+            }
+          ],
+          "mark": ["exit 1"]
+        },
+        {
+          "cap": "Now your agent gets / an error it can act on",
+          "mark": ["EOFError"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Keep your agent moving",
+    "git and ssh need one more setting. Find it in the post."
+  ],
+  "seconds": 26
+}
