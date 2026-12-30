@@ -33,7 +33,7 @@ GROUNDS: dict[str, dict[str, tuple[float, float, float]]] = {
 # Orange and yellow have no deep tone: there a deep ground turns to brown or olive.
 # There the grounds are near black with a trace of the hue, as (tone, most chroma), and
 # the current item carries the brand's colour instead.
-MUDDY = (35, 123)
+MUDDY = (28, 123)
 NEAR_BLACK: dict[str, dict[str, tuple[float, float]]] = {
     "light": {
         "surface": (12, 0.012),
@@ -51,6 +51,9 @@ NEAR_BLACK: dict[str, dict[str, tuple[float, float]]] = {
 EASE_HUE, EASE_CHROMA = 10, (0.03, 0.06)
 # The least tone of the current item's fill there, on which its dark text reads.
 FILL = 62
+# How many degrees of hue dark mode's accent may stand from this one and still be the
+# same brand. A palette that sets only light's accent has another palette's in dark.
+SAME_BRAND = 30
 # The same in both modes, as both sidebars are dark: (tone, most chroma). They lean
 # towards the brand and stay near white.
 TEXTS = {
@@ -69,7 +72,8 @@ def derive(mode: str, accent: str, bright: str) -> dict[str, str]:
     """The sidebar's roles for a mode, from its accent: SIDEBAR_ROLES, the status texts,
     and the glow, the field's ground and a marked row's count, which only a derived
     sidebar has. Controls are white with the ground as their text. Where the ground
-    turns near black, SELECTED_ROLES too, from bright, dark mode's accent."""
+    turns near black, SELECTED_ROLES too, from bright, dark mode's accent, where that is
+    the same brand's."""
     _, chroma, hue = oklch(accent)
     muddy = _muddy(chroma, hue)
     grounds = {}
@@ -105,6 +109,10 @@ def derive(mode: str, accent: str, bright: str) -> dict[str, str]:
     }
     if muddy >= 0.5:
         text = grounds["surface"]
+        _, strength, other = oklch(bright)
+        apart = (math.degrees(hue - other) + 180) % 360 - 180
+        if strength < EASE_CHROMA[0] or abs(apart) > SAME_BRAND:
+            bright = accent
         if contrast(bright, text) < TEXT_CONTRAST:
             _, chroma, hue = oklch(bright)
             bright = at_tone(FILL, chroma, hue)

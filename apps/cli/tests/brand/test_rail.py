@@ -14,6 +14,7 @@ from metrics_book.brand.contrast import opaque_pixels
 from metrics_book.brand.edit import Brand, load, rail
 from metrics_book.dev.brand_image import stage_brand
 from metrics_book.output import codes
+from metrics_book.palettes.colour import oklch
 from metrics_book.palettes.resolve import CORE
 
 WHITE_LOGO = svg(30, 10, '<rect width="30" height="10" fill="#ffffff"/>')
@@ -184,6 +185,34 @@ def test_a_palette_that_names_its_sidebar_is_not_told_to_draw_it_light(
     assert warned.code == codes.BRAND_RAIL_LOGO
     assert "keeps the palette's own colours" in warned.rule
     assert "light" not in str(warned.suggestion)
+
+
+@pytest.mark.parametrize("modes", ["[light]", "[light, dark]"])
+@pytest.mark.parametrize("base", ["bottle", "graphite", "iris"])
+def test_the_current_item_never_takes_another_brands_colour(
+    tmp_path: Path, modes: str, base: str
+) -> None:
+    """The palette sets light's accent alone, so dark's is the base palette's."""
+    palette = f'extends: {base}\nlight:\n  accent: "#b45309"\n'
+    found = rail(brand_of(tmp_path, f"  modes: {modes}\n", palette=palette))
+    assert oklch(found.derived["light"]["selected"])[2] == pytest.approx(
+        oklch("#b45309")[2], abs=0.05
+    )
+
+
+def test_a_dark_role_that_fails_a_rule_brings_that_rules_advice(tmp_path: Path) -> None:
+    palette = 'extends: bottle\ndark:\n  ink-muted: "#303030"\n'
+    (warned,) = rail(
+        brand_of(tmp_path, "  modes: [light]\n", palette=palette)
+    ).warnings()
+    assert warned.code == codes.BRAND_RAIL_PALETTE
+    assert "ink-muted" in str(warned.value)
+    assert "add a `dark:` section" not in str(warned.suggestion)
+
+
+def test_a_very_tall_logo_is_measured(tmp_path: Path) -> None:
+    tall = svg(10, 400, '<rect width="10" height="400" fill="#ffffff"/>')
+    assert rail(brand_of(tmp_path, files={"logo.svg": tall})).style == "dark"
 
 
 def test_the_same_problem_is_refused_where_the_project_asks_for_brand(

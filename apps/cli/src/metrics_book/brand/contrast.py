@@ -4,7 +4,7 @@ the palette core's, so the number is the one the palette checks use."""
 
 import math
 
-from metrics_book.brand.png import read
+from metrics_book.brand.png import MAX_SIDE, read
 from metrics_book.brand.raster import image, picture, rasterise
 from metrics_book.brand.svg import size_of
 from metrics_book.palettes.colour import contrast
@@ -27,7 +27,7 @@ def opaque_pixels(name: str, data: bytes) -> list[str]:
     else:
         found = read(data)
         width, height = found.width, found.height
-    rows = max(1, round(WIDTH * height / width))
+    rows = min(MAX_SIDE, max(1, round(WIDTH * height / width)))
     body = image(name, data, 0, 0, WIDTH, rows)
     flat = read(rasterise(picture(WIDTH, rows, body), WIDTH, rows)).rgba()
     return [

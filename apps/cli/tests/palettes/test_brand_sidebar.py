@@ -84,7 +84,7 @@ def test_every_pair_holds_on_the_ground_and_on_the_glow_for_every_accent(
 
 @pytest.mark.parametrize("mode", MODES)
 def test_the_sidebar_is_deep_and_keeps_the_brands_hue(mode: str) -> None:
-    for accent in ("#c8102e", "#1b2a6b", "#1f4a3a", "#5445bc", "#e8431f", "#8bc34a"):
+    for accent in ("#c8102e", "#1b2a6b", "#1f4a3a", "#5445bc", "#be185d", "#8bc34a"):
         colours = derive(mode, accent, accent)
         assert "selected" not in colours
         for role in ("surface", "sidebar-glow"):
@@ -110,11 +110,15 @@ def test_an_orange_or_yellow_brand_gets_a_near_black_sidebar_and_a_bright_item(
     mode: str,
 ) -> None:
     for accent in ("#f28c28", "#ff9800", "#ffd400", "#ffb300", "#808000", "#cddc39"):
-        colours = derive(mode, accent, "#ffd400")
+        colours = derive(mode, accent, accent)
         assert oklch(colours["surface"])[1] < 0.03, accent
         assert tone_of(colours["surface"]) < 14, accent
-        assert colours["selected"] == "#ffd400"
+        assert oklch(colours["selected"])[2] == pytest.approx(
+            oklch(accent)[2], abs=0.05
+        )
         assert colours["selected-ink"] == colours["surface"]
+    # Light mode's accent is often too deep, and dark mode's is the brand's bright one.
+    assert derive(mode, "#5c4b00", "#ffd400")["selected"] == "#ffd400"
     # A dark mode accent too deep for dark text is lifted at its own hue.
     lifted = derive(mode, "#ffd400", "#5c4b00")["selected"]
     assert oklch(lifted)[2] == pytest.approx(oklch("#5c4b00")[2], abs=0.05)

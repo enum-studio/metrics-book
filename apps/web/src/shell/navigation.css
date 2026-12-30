@@ -46,7 +46,8 @@
 
 /* In dark mode, on a page with no inset, the phone's top bar, its Settings
    picker and the filters belong to the page: on `surface` they would read as one more card, or as the
-   sidebar running on over the top. `:where` keeps the glass material's grounds. */
+   sidebar running on over the top. A bar beside a sidebar in the brand's colour has
+   that colour as its page. `:where` keeps the glass material's grounds. */
 .dark:where([data-page-inset="none"]) header.look-rail,
 .dark:where([data-page-inset="none"]) .phone-settings,
 .dark:where([data-page-inset="none"]) .filter-bar,
@@ -110,6 +111,21 @@
   a:is(.nav-row, .nav-item)[aria-current="page"]:not(.nav-account, .nav-search)
   .text-ink-secondary {
   color: var(--mb-sidebar-selected-note, var(--mb-ink-secondary));
+}
+
+/* A folder's dot for failing tests is a status colour, lost on that light fill. */
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]
+  [data-flagged] {
+  background-color: var(--mb-sidebar-selected-note, var(--mb-worse));
+}
+
+/* One row carries that fill: a current tree row rather than its section's rail item. */
+.navigation-sidebar:has(.nav-row[aria-current="page"]) .nav-item {
+  --mb-sidebar-selected: initial;
+  --mb-sidebar-selected-ink: initial;
+  --mb-sidebar-selected-note: initial;
+  --mb-sidebar-selected-icon: initial;
 }
 
 /* The look's nav_item `filled`: the current page's row on the accent, its text and

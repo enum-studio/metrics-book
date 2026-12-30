@@ -154,8 +154,8 @@ mb brand apply look.yml --dry-run --json
 `.material`). Glass draws frosted glass, the regular material, on what floats
 over content: the filter bar once it sticks, the phone top bar, menus,
 popovers, the command menu and `raised` tooltips. The phone top bar is glass
-only with `rail.style: light`: a sidebar in the brand's colour, the default, or
-a dark one has a solid bar in its own colour. Never a pane, a card, a
+only beside a light sidebar: one in the brand's colour, the default, or a dark
+one has a solid bar in its own colour. Never a pane, a card, a
 table, a chart, the rail, a report or a custom block. A menu opened from a
 glass surface is solid: only the outermost floating thing is glass.
 

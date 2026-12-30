@@ -288,7 +288,8 @@ def on_grounds(
         fix = (
             _lighter(colour, ground)
             if "-dark" in name
-            else f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for that ground"
+            else f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for that ground, or a "
+            "copy of this file if it brings a ground of its own, such as a tile"
         )
         return Refusal(
             codes.BRAND_RAIL_LOGO,

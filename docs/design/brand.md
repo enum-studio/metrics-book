@@ -48,8 +48,8 @@ the app drew before it existed:
 `material` is `solid` (default) or `glass`, Apple's word for it. Glass draws
 frosted glass on what floats over content in the app: the filter bar once it
 sticks, the phone top bar, menus, popovers, the command menu and `raised`
-tooltips. The phone bar is glass under `rail.style: light` alone: a sidebar in the
-brand's colour, the default, or a dark one has a solid bar in its own colour. Never content, so never a report or a custom block. A project picks
+tooltips. The phone bar is glass beside a light sidebar alone: one in the brand's
+colour, the default, or a dark one has a solid bar in its own colour. Never content, so never a report or a custom block. A project picks
 only the setting; `mb build` computes the ground's opacity per palette and
 mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
 `page`, `surface`, `sunken`, `accent` and the chart series. Not `ink`, whose

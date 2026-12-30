@@ -224,9 +224,10 @@ table, below.
 - The ground keeps a share of the accent's chroma, up to a cap, so a loud red turns
   deep and never shouts. Bottle's is `#163a2c`. A grey brand gets a grey sidebar.
 - Orange, yellow and olive have no good deep tone: it turns to a muddy brown. For an
-  accent of hue 35 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
+  accent of hue 28 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
   dark mode) under a glow of 22 (17), and the current item is filled with the brand's
-  light colour, dark mode's `accent`, with the ground as its text. The ground passes over
+  light colour, dark mode's `accent` or, where that is another brand's, the mode's own at
+  tone 62 or more, with the ground as its text. The ground passes over
   within 10 degrees of either edge, so two close brands look alike, and the fill starts
   halfway. An accent close to grey keeps its grey sidebar, whatever its hue.
 - The glow is a soft light in the top left and the bottom right corner. The app draws
