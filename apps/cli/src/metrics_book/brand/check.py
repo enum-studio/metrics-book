@@ -285,11 +285,17 @@ def on_grounds(
         ratio, colour, ground = min(measured)
         if ratio >= CONTRAST_MIN:
             continue
+        # A dark file is held to its median pixel, so a tile that stands out passes as
+        # one, whatever is drawn on it.
+        tile = whole and all(
+            (at_share(drawn, each, 0.5) or (0.0, each))[0] >= CONTRAST_MIN
+            for each in grounds
+        )
         fix = (
             _lighter(colour, ground)
             if "-dark" in name
-            else f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for that ground, or a "
-            "copy of this file if it brings a ground of its own, such as a tile"
+            else f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for that ground"
+            + (", or a copy of this file if that part lies on a tile" if tile else "")
         )
         return Refusal(
             codes.BRAND_RAIL_LOGO,

@@ -121,5 +121,5 @@ def _no_dark(cause: Refusal) -> Refusal:
         f"dark roles that pass the palette rules ({cause.rule})",
         "add a `dark:` section or `extends` to the palette"
         if cause.code == codes.PALETTE_ROLE_MISSING or not cause.suggestion
-        else str(cause.suggestion),
+        else f"for {cause.field}: {cause.suggestion}",
     )

@@ -207,7 +207,28 @@ def test_a_dark_role_that_fails_a_rule_brings_that_rules_advice(tmp_path: Path) 
     ).warnings()
     assert warned.code == codes.BRAND_RAIL_PALETTE
     assert "ink-muted" in str(warned.value)
-    assert "add a `dark:` section" not in str(warned.suggestion)
+    assert str(warned.suggestion).startswith("for dark.ink-muted: ")
+
+
+@pytest.mark.parametrize(
+    ("tile", "glyph", "copies"),
+    [("#ffffff", "#1a1d21", True), ("#1f4a3a", "#ffffff", False)],
+)
+def test_a_copy_is_advised_only_where_it_would_pass(
+    tmp_path: Path, tile: str, glyph: str, copies: bool
+) -> None:
+    mark = svg(
+        20,
+        20,
+        f'<rect width="20" height="20" fill="{tile}"/>'
+        f'<rect x="5" width="6" height="20" fill="{glyph}"/>',
+    )
+    light = "  modes: [light]\n"
+    found = rail(brand_of(tmp_path / "a", light, {"mark.svg": mark}))
+    assert found.problem is not None
+    assert ("copy of this file" in str(found.problem.suggestion)) == copies
+    copied = {"mark.svg": mark, "mark-dark.svg": mark}
+    assert (rail(brand_of(tmp_path / "b", light, copied)).problem is None) == copies
 
 
 def test_a_very_tall_logo_is_measured(tmp_path: Path) -> None:
