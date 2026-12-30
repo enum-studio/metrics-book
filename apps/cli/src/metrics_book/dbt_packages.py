@@ -30,6 +30,11 @@ DBT_IMPORT_LOCK = threading.Lock()
 
 @contextmanager
 def _no_dotenv() -> Iterator[None]:
+    # Only the first import loads the file. Later calls leave the environment alone:
+    # another thread may be copying it for a child.
+    if "dbt.cli.main" in sys.modules:
+        yield
+        return
     before = {name: os.environ.get(name) for name in NO_DOTENV}
     os.environ.update(NO_DOTENV)
     try:
@@ -51,7 +56,7 @@ def import_dbt() -> None:
 
     These modules import dbt's command line, which loads a dotenv file into this
     process, and every child started later would inherit what it holds. So this is
-    the only place mb imports dbt first, with that turned off meanwhile.
+    the only place mb imports that command line, with the loading turned off.
     """
     with DBT_IMPORT_LOCK, _no_dotenv():
         import dbt.config.project

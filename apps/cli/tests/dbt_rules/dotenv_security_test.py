@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 from dbt_rules_support import write_project
 
+from metrics_book import model_domains_catalog
 from metrics_book.dbt_profile import NO_DOTENV
-from metrics_book.dbt_rules.harness import dev_harness
+from metrics_book.dbt_rules import dialect
+from metrics_book.dbt_rules.harness import Harness, dev_harness
 
 NAME = "MB_PROBE_FROM_DOTENV"
 # dbt loads the file when it is imported, and again at each command.
@@ -85,8 +87,25 @@ def test_a_project_folder_s_dotenv_file_reaches_neither_mb_nor_its_dbt(
 
     seen, setting = last_lines(CHECK, 2)
     assert json.loads(seen) == [None, None, None]
-    # Only the import runs under it: a project's own tools keep their dotenv files.
+    # Only the import runs under it, so nothing else in this process changes.
     assert setting == "None"
     # A plain import of the same dbt module loads the file, so the test can tell.
     plain = f"import os, dbt.task.deps; print(os.environ.get({NAME!r}))"
     assert last_lines(plain, 1) == ["invented"]
+
+
+def test_the_image_s_compile_step_starts_dbt_with_the_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_project(tmp_path / "transform", {})
+    given: list[Harness] = []
+
+    def compile_project(harness: Harness) -> dict[str, object]:
+        given.append(harness)
+        return {}
+
+    monkeypatch.setattr(dialect, "compile_project", compile_project)
+    model_domains_catalog.compiled_manifest(tmp_path, "duckdb")
+
+    [harness] = given
+    assert NO_DOTENV.items() <= harness.env.items()
