@@ -2229,4 +2229,4 @@ Metric reading metadata refuses these forms:
 - 2026-12-30: `brand.rail.logo` and `brand.rail.palette` added, for a sidebar in the
   brand's colour that the project's logo, or a light-only palette's dark roles, cannot
   carry. They are warnings where the project sets no `components.rail.style`, and the
-  sidebar stays light. Where it sets `brand` itself they refuse.
+  sidebar keeps the palette's own colours. Where it sets `brand` itself they refuse.

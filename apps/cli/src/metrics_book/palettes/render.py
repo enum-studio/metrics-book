@@ -14,7 +14,6 @@ from metrics_book.palettes import (
     panel,
     sidebar,
 )
-from metrics_book.palettes.status import STATUSES
 
 START = "/* palette "
 END = "/* palette end */"
@@ -242,8 +241,9 @@ def block(name: str, palette: Palette) -> str:
 def _sidebar_rules(palette: Palette, derived: Palette) -> list[str]:
     """The sidebar's own colours, the ones derived from the brand (brand_sidebar)
     or the palette's, none when there are neither. In light mode they
-    hold on the sidebar and the phone's top bar, which is drawn as part of it; in dark
-    mode on the sidebar alone, and the bar takes the page's roles. A dark rail carries
+    hold on the sidebar and the phone's top bar, which is drawn as part of it. In dark
+    mode derived ones do too; a palette's own hold on the sidebar alone, and the bar
+    takes the page's roles. A dark rail carries
     `.dark` itself in light mode, and the phone's menu opens inside such a bar, so dark
     mode is named by the root's class. The sidebar's page is its own surface: its
     tooltips write in it."""
@@ -262,21 +262,33 @@ def _sidebar_rules(palette: Palette, derived: Palette) -> list[str]:
         # look's nav_item, whatever the other mode sets.
         for role in SELECTED_ROLES:
             values[f"sidebar-{role}"] = found.get(role, "initial")
+        # A derived sidebar's accent is white, so on its fill the icon and every other
+        # text take the item's own.
         values["sidebar-selected-icon"] = (
-            "var(--mb-accent)" if "selected" in found else "initial"
+            "var(--mb-accent)" if "selected" in found and not derived else "initial"
         )
+        if derived:
+            values["sidebar-selected-note"] = found.get("selected-ink", "initial")
         # A derived sidebar's status texts, glow and field.
-        values |= {role: value for role, value in found.items() if role not in values}
+        values |= {
+            role: value
+            for role, value in found.items()
+            if role not in values and role not in SELECTED_ROLES
+        }
         return values
 
     if not derived and not all(sidebar(colours) for colours in palette.values()):
         return lines
     if "light" in palette:
         rule(".look-rail", own("light"))
-    if "dark" in palette:
+    if derived and "dark" in palette:
+        # The bar keeps the brand's colour, as the menu it opens does.
+        rule(
+            ":root.dark .look-rail" if "light" in palette else ".look-rail", own("dark")
+        )
+    elif "dark" in palette:
         if "light" in palette:
-            taken = ("page", *SIDEBAR_ROLES, *(STATUSES if derived else ()))
-            bar = {r: palette["dark"][r] for r in taken}
+            bar = {r: palette["dark"][r] for r in ("page", *SIDEBAR_ROLES)}
             rule(":root.dark .look-rail", bar)
             rule(":root.dark .navigation-sidebar", own("dark"))
         else:

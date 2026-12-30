@@ -17,6 +17,7 @@ from metrics_book.cli import app
 from metrics_book.dev import brand_image
 from metrics_book.dev.brand_image import STAGE, stage_brand
 from metrics_book.output import codes
+from metrics_book.palettes.brand_sidebar import derive, tint
 from metrics_book.palettes.render import stylesheet
 from metrics_book.palettes.resolve import PaletteError, resolve_project
 
@@ -167,19 +168,31 @@ def test_the_projects_styles_are_staged_as_the_check_read_them(acme: Path) -> No
     assert refused.value.refusals[0].code == codes.STYLES_HIDES
 
 
-def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None:
+@pytest.mark.parametrize("components", [None, "{rail: {style: light}}"])
+def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(
+    acme: Path, components: str | None
+) -> None:
     (acme / "brand").mkdir(exist_ok=True)
     (acme / "brand/palette.css").write_text(PLANTED)
     (acme / "brand/access.css").write_text(PLANTED)
     (acme / "brand/look.css").write_text("button.primary { opacity: 0; }\n")
     (acme / "brand/project.css").write_text(PLANTED)
     (acme / "brand/app.css").write_text(PLANTED)
-    # The palette's own colours alone, so the file can be compared whole.
-    set_brand(acme, components="{rail: {style: light}}")
+    if components:
+        set_brand(acme, components=components)
 
     folder = stage_brand(acme)
 
-    assert (folder / "palette.css").read_text() == stylesheet(resolve_project(acme)[1])
+    palette = resolve_project(acme)[1]
+    # By default the sidebar's colours are the core's own, made from the palette.
+    bright = palette["dark"]["accent"]
+    derived = {mode: derive(mode, palette[mode]["accent"], bright) for mode in palette}
+    expected = (
+        stylesheet(palette)
+        if components
+        else stylesheet(palette, derived=derived, tint=tint(palette["light"]))
+    )
+    assert (folder / "palette.css").read_text() == expected
     assert not (folder / "access.css").exists()
     assert not (folder / "project.css").exists()
     assert PLANTED not in (folder / "app.css").read_text()

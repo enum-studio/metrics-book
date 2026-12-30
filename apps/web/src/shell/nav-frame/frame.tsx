@@ -13,7 +13,6 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -157,30 +156,31 @@ function EntryName({
 
 /**
  * The project's look in the colours of the column the frame stands in
- * (column-look.ts), read again when either changes.
+ * (column-look.ts), read again when either changes. A new look makes the frame anew,
+ * so only the finished one is handed on: never a scheme with the other's colours.
  */
-function useColumnLook(
+export function useColumnLook(
   look: FrameLook | Error,
   column: RefObject<HTMLElement | null>,
   shown: Theme,
   scheme: Theme,
 ): FrameLook | Error {
-  // As text, so the same colours read twice are the same state.
-  const [colours, setColours] = useState("{}");
+  const [drawn, setDrawn] = useState(look);
   useLayoutEffect(() => {
-    if (column.current === null) return;
+    if (look instanceof Error || column.current === null) {
+      setDrawn(look);
+      return;
+    }
     const style = getComputedStyle(column.current);
-    setColours(
-      JSON.stringify(coloursOf((name) => style.getPropertyValue(name))),
+    setDrawn(
+      lookIn(
+        look,
+        scheme,
+        coloursOf((name) => style.getPropertyValue(name)),
+      ),
     );
-  }, [column, shown, scheme]);
-  return useMemo(
-    () =>
-      look instanceof Error
-        ? look
-        : lookIn(look, scheme, JSON.parse(colours) as Record<string, string>),
-    [look, colours, scheme],
-  );
+  }, [look, column, shown, scheme]);
+  return drawn;
 }
 
 /**

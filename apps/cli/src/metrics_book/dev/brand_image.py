@@ -28,6 +28,7 @@ from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import SIGN_IN_TEXT, modes_of, with_defaults
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
 from metrics_book.brand.media import SERVED, kind_of, media_names
+from metrics_book.brand.rail import Rail
 from metrics_book.brand.tokens import app_pins, font_files, frame
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS as DEFAULT_CONVENTIONS
@@ -44,6 +45,11 @@ SERVED_STYLES = "project.css"
 
 def checked_brand(root: Path) -> Brand:
     """Validate build inputs without rendering icons or writing the stage."""
+    return _checked(root)[0]
+
+
+def _checked(root: Path) -> tuple[Brand, Rail]:
+    """The brand that passed its checks, and the sidebar they resolved."""
     brand = load(root)
     support = {**DEFAULTS, **brand.settings}["support"]
     if support:
@@ -57,14 +63,15 @@ def checked_brand(root: Path) -> Brand:
         if not check.passed
     ]
     refusals.extend(finding.refusal for finding in rules.check(colours))
-    refusals.extend(rail(brand).refusals())
+    sidebar = rail(brand)
+    refusals.extend(sidebar.refusals())
     refusals.extend(
         style_refusal(problem)
         for problem in check_styles(root, colours, _conventions(root))[1]
     )
     if refusals:
         raise BrandError(refusals)
-    return brand
+    return brand, sidebar
 
 
 def _conventions(root: Path) -> Conventions:
@@ -75,12 +82,11 @@ def _conventions(root: Path) -> Conventions:
 def stage_brand(root: Path) -> Path:
     """Writes the brand folder for the api image under the project and returns it.
     Raises BrandError, with every refusal, when the brand fails its checks."""
-    brand = checked_brand(root)
+    brand, sidebar = _checked(root)
     colours = drawn(brand)
     settings = {**DEFAULTS, **brand.settings}
     support = settings["support"]
     link = support_link(str(support)) if support else ""
-    sidebar = rail(brand)
     # The core's dark logo and mark, which a dark rail shows, in
     # the drawn dark roles.
     shown = effective(brand.files, sidebar.colours)

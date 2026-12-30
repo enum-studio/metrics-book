@@ -96,10 +96,12 @@ def drawn(brand: Brand) -> Palette:
     )
 
 
-def rail(brand: Brand) -> Rail:
-    """The sidebar the app draws, with the colours palette.css holds for it."""
+def rail(brand: Brand, colours: Palette | None = None) -> Rail:
+    """The sidebar the app draws, with the colours palette.css holds for it. colours
+    are the modes to make it from, every drawn mode unless given."""
+    colours = drawn(brand) if colours is None else colours
     return resolve_rail(
-        brand.settings, brand.files, drawn(brand), lambda: _both_modes(brand)
+        brand.settings, brand.files, colours, lambda: _both_modes(brand)
     )
 
 
@@ -216,9 +218,13 @@ def run(
     refusals += [check.refusal() for check in checks if not check.passed]
     context = {mode: c for mode, c in measured.items() if mode not in after.colours}
     refusals += [finding.refusal for finding in rules.check(context)]
-    whole = (lambda: _both_modes(after)) if same else None
-    sidebar = resolve_rail(after.settings, after.files, measured, whole)
-    refusals += sidebar.refusals()
+    warned: list[dict[str, object]] = []
+    # Settings that are already refused may have no sidebar to resolve.
+    if not refusals:
+        whole = (lambda: _both_modes(after)) if same else None
+        sidebar = resolve_rail(after.settings, after.files, measured, whole)
+        refusals += sidebar.refusals()
+        warned = [warning(refusal) for refusal in sidebar.warnings()]
     text = (root / STACK_FILE).read_text()
     new_text = stack_text(text, after.settings, after.palette)
     if not refusals:
@@ -240,7 +246,7 @@ def run(
     old_files, new_files = _paths(before), _paths(after)
     diff, changed = _diff(text, new_text, old_files, new_files, outside)
     details = {"dry_run": dry_run, "diff": diff, **after.derived, **(extra or {})}
-    if warned := [warning(refusal) for refusal in sidebar.warnings()]:
+    if warned:
         earlier = after.derived.get("warnings")
         details["warnings"] = [*(earlier if isinstance(earlier, list) else []), *warned]
     if not refusals:

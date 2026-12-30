@@ -594,7 +594,7 @@
           "type": "string"
         },
         "material": {
-          "description": "solid or glass: frosted glass on the app's floating layer (the stuck filter bar, the phone top bar, menus, popovers, the command menu and raised tooltips), never on content. Its opacity is computed per palette so ink-muted keeps 4.5:1.",
+          "description": "solid or glass: frosted glass on the app's floating layer (the stuck filter bar, the phone top bar, menus, popovers, the command menu and raised tooltips), never on content. The phone top bar is glass only with components.rail.style light; under brand, the default, or dark it is solid. Its opacity is computed per palette so ink-muted keeps 4.5:1.",
           "type": "string"
         },
         "components": {

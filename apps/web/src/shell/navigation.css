@@ -68,6 +68,16 @@
   line-height: 1.2;
 }
 
+/* Home stands outside every list, so the rule below misses it: it takes a ground of the
+   sidebar's own too. Unset, it looks as its classes draw it. */
+.navigation-sidebar
+  :where(
+    .nav-item:not(.nav-account, .nav-search, .alerts-bell)
+  )[aria-current="page"] {
+  color: var(--mb-sidebar-selected-ink, var(--mb-ink));
+  background-color: var(--mb-sidebar-selected, var(--mb-nav-highlight));
+}
+
 /* A palette's sidebar may name the current item's ground and text (`selected`,
    palette.css); unset, the look's nav_item draws it. */
 .navigation-sidebar nav a[aria-current="page"] {
@@ -76,10 +86,30 @@
   font-weight: 550;
 }
 
-/* A count reads on the current row and under the pointer in a sidebar of the brand's
-   colour too, whose veils lift the ground; unset, it stays muted. */
-.navigation-sidebar .nav-row:is([aria-current], :hover) .text-ink-muted {
+/* A row's muted text and icon read on the current row and under the pointer in a
+   sidebar of the brand's colour too, whose veils lift the ground; unset, they stay
+   muted. */
+.navigation-sidebar
+  :is(.nav-row, .nav-item):is([aria-current], :hover)
+  .text-ink-muted {
   color: var(--mb-sidebar-note, var(--mb-ink-muted));
+}
+
+/* Where such a sidebar fills the current item with the brand's light colour, the rest
+   of its text is dark as well. */
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]:not(.nav-account, .nav-search)
+  .text-ink-muted {
+  color: var(
+    --mb-sidebar-selected-note,
+    var(--mb-sidebar-note, var(--mb-ink-muted))
+  );
+}
+
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]:not(.nav-account, .nav-search)
+  .text-ink-secondary {
+  color: var(--mb-sidebar-selected-note, var(--mb-ink-secondary));
 }
 
 /* The look's nav_item `filled`: the current page's row on the accent, its text and

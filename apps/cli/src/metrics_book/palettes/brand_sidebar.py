@@ -30,6 +30,27 @@ GROUNDS: dict[str, dict[str, tuple[float, float, float]]] = {
         "surface-raised": (20, 0.6, 0.07),
     },
 }
+# Yellow has no deep tone: at these hues a deep ground turns to a muddy brown or olive.
+# There the grounds are near black with a trace of the hue, as (tone, most chroma), and
+# the current item carries the brand's colour instead.
+MUDDY = (63, 123)
+NEAR_BLACK: dict[str, dict[str, tuple[float, float]]] = {
+    "light": {
+        "surface": (12, 0.012),
+        "sidebar-glow": (22, 0.02),
+        "surface-raised": (18, 0.014),
+    },
+    "dark": {
+        "surface": (8, 0.01),
+        "sidebar-glow": (17, 0.018),
+        "surface-raised": (15, 0.012),
+    },
+}
+# The degrees inside each edge, and the accent's chroma, over which a ground passes from
+# one table to the other, so two close brands look alike. A grey's hue means nothing.
+EASE_HUE, EASE_CHROMA = 10, (0.03, 0.06)
+# The least tone of the current item's fill there, on which its dark text reads.
+FILL = 62
 # The same in both modes, as both sidebars are dark: (tone, most chroma). They lean
 # towards the brand and stay near white.
 TEXTS = {
@@ -44,21 +65,28 @@ CURRENT, FIELD, HAIRLINE = "#ffffff24", "#ffffff1a", "#ffffff29"
 TINT = (95.5, 0.008)
 
 
-def derive(mode: str, accent: str) -> dict[str, str]:
+def derive(mode: str, accent: str, bright: str) -> dict[str, str]:
     """The sidebar's roles for a mode, from its accent: SIDEBAR_ROLES, the status texts,
     and the glow, the field's ground and a marked row's count, which only a derived
-    sidebar has. Controls are white with the ground as their text."""
+    sidebar has. Controls are white with the ground as their text. Where the ground
+    turns near black, SELECTED_ROLES too, from bright, dark mode's accent."""
     _, chroma, hue = oklch(accent)
-    grounds = {
-        role: at_tone(tone, min(chroma * share, most), hue)
-        for role, (tone, share, most) in GROUNDS[mode].items()
-    }
+    muddy = _muddy(chroma, hue)
+    grounds = {}
+    for role, (tone, share, most) in GROUNDS[mode].items():
+        night, trace = NEAR_BLACK[mode][role]
+        own = min(chroma * share, most)
+        grounds[role] = at_tone(
+            tone + muddy * (night - tone),
+            own + muddy * (min(own, trace) - own),
+            hue,
+        )
     texts = {
         role: at_tone(tone, min(chroma, most), hue)
         for role, (tone, most) in TEXTS.items()
     }
     statuses = trio("dark", grounds["sidebar-glow"])
-    return {
+    roles = {
         **grounds,
         **texts,
         **{status: statuses[status] for status in STATUSES},
@@ -75,6 +103,23 @@ def derive(mode: str, accent: str) -> dict[str, str]:
         "accent-soft": CURRENT,
         "nav-highlight": CURRENT,
     }
+    if muddy >= 0.5:
+        text = grounds["surface"]
+        if contrast(bright, text) < TEXT_CONTRAST:
+            _, chroma, hue = oklch(bright)
+            bright = at_tone(FILL, chroma, hue)
+        roles |= {"selected": bright, "selected-ink": text}
+    return roles
+
+
+def _muddy(chroma: float, hue: float) -> float:
+    """How far an accent takes the near-black ground: 0 outside MUDDY and for a grey,
+    1 inside, and between the two over the edges."""
+    first, last = MUDDY
+    degrees = math.degrees(hue)
+    grey, coloured = EASE_CHROMA
+    inside = min(degrees - first, last - degrees) / EASE_HUE
+    return max(0, min(1, inside, (chroma - grey) / (coloured - grey)))
 
 
 def tint(colours: Mapping[str, str]) -> str | None:

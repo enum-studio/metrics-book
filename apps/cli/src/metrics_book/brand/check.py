@@ -24,7 +24,7 @@ from metrics_book.brand import (
     Settings,
 )
 from metrics_book.brand.assets import EXTENSIONS, is_brand_file
-from metrics_book.brand.contrast import measure
+from metrics_book.brand.contrast import at_share, measure, opaque_pixels
 from metrics_book.brand.look import (
     check_look,
     plain_text,
@@ -256,18 +256,30 @@ def _contrast(
     return checks
 
 
-def on_grounds(files: Mapping[str, bytes], grounds: list[str]) -> Refusal | None:
+# A file drawn for white can be a coloured mark beside a near-black name. Its median
+# pixel is then the mark's and the name vanishes unseen, so nine tenths of its pixels
+# must read. The last tenth is left to the blends along its edges and to small details.
+PART_UNREAD = 0.1
+
+
+def on_grounds(
+    files: Mapping[str, bytes], grounds: list[str], *, derived: bool
+) -> Refusal | None:
     """The project's own mark or logo that does not read on a dark sidebar, held to the
     same minimum as on a surface. grounds are the colours it can lie on; a file with a
     problem of its own is left to its own check. The sidebar shows the dark file, or
-    the light one where there is none."""
+    the light one where there is none, of which more must read (PART_UNREAD) where the
+    core made the ground (derived)."""
     for role in ("mark", "logo"):
         names = [f"{role}{dark}{e}" for dark in ("-dark", "") for e in EXTENSIONS]
         name = next((n for n in names if n in files), None)
         if name is None or not all(check.passed for check in _file(name, files[name])):
             continue
+        drawn = opaque_pixels(name, files[name])
+        whole = derived and "-dark" not in name
+        share = PART_UNREAD if whole else 0.5
         measured = [
-            (*(measure(name, files[name], ground) or (0.0, ground)), ground)
+            (*(at_share(drawn, ground, share) or (0.0, ground)), ground)
             for ground in grounds
         ]
         ratio, colour, ground = min(measured)
@@ -282,9 +294,9 @@ def on_grounds(files: Mapping[str, bytes], grounds: list[str]) -> Refusal | None
             codes.BRAND_RAIL_LOGO,
             f"{BRAND_FOLDER}/{name}",
             f"{ratio:.2f}:1",
-            f"at least {CONTRAST_MIN:g}:1 on {ground}, a colour of the sidebar in the "
-            "brand's colour",
-            f"{fix}, or set `components: {{ rail: {{ style: light }} }}`",
+            f"at least {CONTRAST_MIN:g}:1 on {ground}, a colour of the sidebar"
+            + (", for nine tenths of its opaque pixels" if whole else ""),
+            fix,
         )
     return None
 

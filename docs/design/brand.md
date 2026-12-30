@@ -48,7 +48,8 @@ the app drew before it existed:
 `material` is `solid` (default) or `glass`, Apple's word for it. Glass draws
 frosted glass on what floats over content in the app: the filter bar once it
 sticks, the phone top bar, menus, popovers, the command menu and `raised`
-tooltips. Never content, so never a report or a custom block. A project picks
+tooltips. The phone bar is glass under `rail.style: light` alone: a sidebar in the
+brand's colour, the default, or a dark one has a solid bar in its own colour. Never content, so never a report or a custom block. A project picks
 only the setting; `mb build` computes the ground's opacity per palette and
 mode so `ink-muted` keeps 4.5:1 over every large area of one colour behind it:
 `page`, `surface`, `sunken`, `accent` and the chart series. Not `ink`, whose
@@ -56,7 +57,7 @@ thin strokes the blur averages away. A palette that needs it solid warns
 `brand.material.opaque` with the nearest `ink-muted` that passes (`kit.md`).
 A visible change for every project: under `solid`, or with `material` unset,
 the phone top bar is solid `surface`, the colour of the rail and of the menu it opens.
-Only `glass` frosts it.
+Only `glass` frosts it, and only over a light rail.
 
 Two things are left out on purpose:
 - **Custom script.** It would run with a signed-in person's session. Custom CSS is
@@ -208,11 +209,13 @@ text, never CSS. Left out, each is today's look.
 its own `sidebar` keeps it, and a light one makes the rail light.
 
 The sidebar shows the dark logo and mark, or the light files where there are no dark
-ones. Each must reach 3:1 on the sidebar's ground and on its glow, measured as on a
-surface. With one mode only, light, the palette's dark roles must also resolve and pass,
+ones. Each must reach 3:1 on the sidebar's ground and on its glow. A dark file is
+measured as on a surface, by its median pixel. A light one was drawn for white, and can
+be a coloured mark beside a near-black name: nine tenths of its pixels must reach it. With one mode only, light, the palette's dark roles must also resolve and pass,
 as a mark the sidebar does not name takes them. Where either fails:
 
-- the project left the style out: the sidebar is light, as before, and `mb check` and
+- the project left the style out: the sidebar keeps the palette's own colours, as
+  before, and `mb check` and
   `mb brand check` warn with `brand.rail.logo` or `brand.rail.palette` and the fix;
 - the project set `brand` itself: the same code refuses.
 

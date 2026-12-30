@@ -116,8 +116,8 @@ FAMILY_NAME = re.compile(r"[A-Za-z0-9 _-]{1,64}")
 def merged(current: object, patch: object) -> object:
     """current with patch laid over it: mappings merge key by key and a null removes
     the key; anything else is replaced whole."""
-    if isinstance(current, dict) and isinstance(patch, dict):
-        result = dict(current)
+    if isinstance(patch, dict):
+        result = dict(current) if isinstance(current, dict) else {}
         for key, value in patch.items():
             if value is None:
                 result.pop(key, None)

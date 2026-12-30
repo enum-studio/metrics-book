@@ -32,6 +32,7 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
 from metrics_book.output.result import Result, emit, refusing, sentence, warning
 from metrics_book.palettes import rules
+from metrics_book.palettes.resolve import PaletteError
 from metrics_book.project import ProjectError, load_project
 
 app = typer.Typer(
@@ -107,9 +108,16 @@ def show(json_output: JsonOption = False) -> None:
     }
     own = f"{brand.palette}.yml" in brand.palette_files
     palette = {"name": brand.palette, "source": "project" if own else "core"}
-    sidebar = edit.rail(brand)
+    try:
+        sidebar = edit.rail(brand)
+        told = (*sidebar.refusals(), *sidebar.warnings())
+    except PaletteError as error:
+        # A dark part of a light-only project whose palette has no dark roles: mb check
+        # and mb build refuse it, and this still explains the rest.
+        sidebar = edit.rail(brand, brand.colours)
+        told = (error.refusal,)
     source = "project" if sidebar.own else "default"
-    why = [sentence(refusal) for refusal in (*sidebar.refusals(), *sidebar.warnings())]
+    why = [sentence(refusal) for refusal in told]
     text = "\n".join(
         [
             *(

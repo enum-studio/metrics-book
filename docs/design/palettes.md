@@ -206,7 +206,8 @@ By default the sidebar is a deep ground in the brand's own colour, with white pa
 beside it (`components.rail.style: brand`, `brand.md`). Every colour on it is derived
 from the mode's `accent` by one function, `metrics_book.palettes.brand_sidebar.derive`,
 and no palette file holds one. Each is a fixed tone (CIELAB L*) at the accent's hue, so
-one table gives every brand the same contrast.
+one table gives every brand the same contrast. Yellow and olive have a second table,
+below.
 
 | Role on the sidebar | Light mode | Dark mode |
 |---|---|---|
@@ -222,10 +223,18 @@ one table gives every brand the same contrast.
 
 - The ground keeps a share of the accent's chroma, up to a cap, so a loud red turns
   deep and never shouts. Bottle's is `#163a2c`. A grey brand gets a grey sidebar.
+- Yellow and olive have no good deep tone: it turns to a muddy brown. For an accent of
+  hue 63 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
+  dark mode) under a glow of 22 (17), and the current item is filled with the brand's
+  light colour, dark mode's `accent`, with the ground as its text. The ground passes over
+  within 10 degrees of either edge, so two close brands look alike, and the fill starts
+  halfway. An accent close to grey keeps its grey sidebar, whatever its hue.
 - The glow is a soft light in the top left and the bottom right corner. The app draws
   it, from one colour in `palette.css`. A bar over the page has none.
+- The phone's and the tablet's top bar has the sidebar's colours in both modes, as the
+  menu it opens does.
 - Every pair of the sidebar's rules below holds on the ground and on the glow, for
-  every accent. `apps/cli/tests/palettes/test_brand_sidebar.py` proves it over all hues,
+  every accent, and the current item's text and icon on its fill. `apps/cli/tests/palettes/test_brand_sidebar.py` proves it over all hues,
   from black to white and from grey to full strength.
 - In light mode the ground beside the white sheet takes a faint tint of the brand, tone
   95.5 (Bottle's is `#edf4f0`). The page's greys and status texts keep 4.5:1 on it: for

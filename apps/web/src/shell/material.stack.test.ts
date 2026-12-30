@@ -66,6 +66,9 @@ interface Open {
   components?: Record<string, unknown>;
 }
 
+/** A rail whose phone bar is glass: a dark one's, the brand's colour too, is solid. */
+const LIGHT_RAIL = { rail: { style: "light" } };
+
 /** A signed-in page whose brand asks for this material. */
 async function openWith(
   path: string,
@@ -231,13 +234,21 @@ it("draws a menu from the glass filter bar solid, and one from a resting bar as 
 });
 
 it("frosts the phone top bar under glass and draws it solid under solid", async () => {
-  const glass = await openWith(PAGE, { material: "glass", width: 375 });
+  const glass = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   const frostedBar = await ground(glass, "header.look-rail");
   expect(frostedBar.blur).toContain("blur(20px)");
   expect(frostedBar.translucent).toBe(true);
   await glass.context().close();
 
-  const solid = await openWith(PAGE, { material: "solid", width: 375 });
+  const solid = await openWith(PAGE, {
+    material: "solid",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   const solidBar = await ground(solid, "header.look-rail");
   expect(solidBar.blur).toBe("none");
   expect(solidBar.translucent).toBe(false);
@@ -245,7 +256,11 @@ it("frosts the phone top bar under glass and draws it solid under solid", async 
 });
 
 it("frosts only the phone bar at phone width, as the filter bar scrolls under it", async () => {
-  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   const bar = page.locator("fieldset:has(legend)").first();
   await bar.waitFor();
   await page.mouse.move(187, 600);
@@ -335,7 +350,11 @@ async function spread(page: Page, x: number, y: number, width: number) {
 }
 
 it("blurs what is behind the phone bar, not only tints it", async () => {
-  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   const header = page.locator("header.look-rail");
   await header.waitFor();
   // Stripes of ink and page under the bar and below it, and the bar's own
@@ -438,7 +457,11 @@ it("frosts the raised KPI hint", async () => {
 });
 
 it("draws the glass solid when the reader asks for less transparency", async () => {
-  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   const session = await page.context().newCDPSession(page);
   await session.send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-transparency", value: "reduce" }],
@@ -452,7 +475,11 @@ it("draws the glass solid when the reader asks for less transparency", async () 
 });
 
 it("draws the glass solid with the input's line when the reader asks for more contrast", async () => {
-  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   await page.emulateMedia({ contrast: "more" });
   await expect
     .poll(() => ground(page, "header.look-rail"))
@@ -470,7 +497,11 @@ it("draws the glass solid with the input's line when the reader asks for more co
 });
 
 it("keeps the glass under reduced motion", async () => {
-  const page = await openWith(PAGE, { material: "glass", width: 375 });
+  const page = await openWith(PAGE, {
+    material: "glass",
+    width: 375,
+    components: LIGHT_RAIL,
+  });
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect((await ground(page, "header.look-rail")).blur).toContain("blur(20px)");
   await page.context().close();

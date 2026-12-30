@@ -180,7 +180,8 @@ What an agent reads: `mb help kit` and the skill `design-with-the-kit`.
   guide's takes the heading size.
 - **Glass.** The look's `material: glass` frosts the app's floating layer:
   the stuck filter bar, the phone top bar, menus, popovers, the command menu
-  and the `raised` KPI hint (`apps/web/src/shell/material.css`). The ground
+  and the `raised` KPI hint (`apps/web/src/shell/material.css`). The phone bar of a
+  sidebar in the brand's colour, the default, or of a dark rail is solid. The ground
   is `surface` (in dark `surface-raised`) as a `color-mix` with transparency,
   under `blur(20px) saturate(1.6)`, with the hairline in `border` and a
   lighter top rim. `brand/material.py` computes the opacity per palette and

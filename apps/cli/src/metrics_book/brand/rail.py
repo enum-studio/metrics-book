@@ -43,12 +43,12 @@ class Rail:
         return [self.problem] if self.problem and self.own else []
 
     def warnings(self) -> list[Refusal]:
-        """The problem, where the brand's colour is only the default: the sidebar is
-        then light, as before there was one."""
+        """The problem, where the brand's colour is only the default: the sidebar then
+        has the colours the palette gives it, as before there was one."""
         if not self.problem or self.own:
             return []
-        rule = f"{self.problem.rule}; until then the sidebar is drawn light"
-        return [replace(self.problem, rule=rule)]
+        kept = "until then the sidebar keeps the palette's own colours"
+        return [replace(self.problem, rule=f"{self.problem.rule}; {kept}")]
 
 
 def resolve_rail(
@@ -62,8 +62,9 @@ def resolve_rail(
     or is None where the palette is not yet a file and cannot be read."""
     components = settings.get("components")
     given = components.get("rail") if isinstance(components, dict) else None
-    own = isinstance(given, dict) and given.get("style") is not None
-    asked = str(with_defaults(settings)["components"]["rail"]["style"])
+    style = given.get("style") if isinstance(given, dict) else None
+    own = style is not None
+    asked = str(style if own else with_defaults({})["components"]["rail"]["style"])
     if asked != BRAND:
         return Rail(asked, own, asked, drawn)
     light = Rail(asked, own, "light", drawn)
@@ -71,18 +72,30 @@ def resolve_rail(
     named = sidebar(drawn[offered[0]])
     if named and not on_dark(named):
         return light
+
+    def kept(problem: Refusal) -> Rail:
+        # A palette's own sidebar has the same colours under light.
+        advice = (
+            problem.suggestion if named else f"{problem.suggestion}, or set {LIGHT}"
+        )
+        return replace(light, problem=replace(problem, suggestion=advice))
+
     if "dark" not in drawn and whole is not None:
         # What the sidebar does not name, such as a chart colour, is dark mode's there.
         try:
             drawn = whole()
         except PaletteError as error:
-            return replace(light, problem=_no_dark(error.refusal))
+            return kept(_no_dark(error.refusal))
         if found := rules.check({"dark": drawn["dark"]}):
-            return replace(light, problem=_no_dark(found[0].refusal))
+            return kept(_no_dark(found[0].refusal))
+    bright = drawn.get("dark", drawn[offered[0]])["accent"]
     derived = (
         {}
         if named
-        else {mode: derive(mode, colours["accent"]) for mode, colours in drawn.items()}
+        else {
+            mode: derive(mode, colours["accent"], bright)
+            for mode, colours in drawn.items()
+        }
     )
     grounds = [
         ground
@@ -93,8 +106,8 @@ def resolve_rail(
             else [sidebar(drawn[mode])["surface"]]
         )
     ]
-    if problem := on_grounds(files, grounds):
-        return replace(light, problem=problem)
+    if problem := on_grounds(files, grounds, derived=bool(derived)):
+        return kept(problem)
     beside = tint(drawn["light"]) if "light" in offered else None
     return Rail(asked, own, "dark", drawn, derived, beside)
 
@@ -106,5 +119,5 @@ def _no_dark(cause: Refusal) -> Refusal:
         FIELD,
         f"{cause.field}: {cause.value}",
         f"dark roles that pass the palette rules ({cause.rule})",
-        f"add a `dark:` section or `extends` to the palette, or set {LIGHT}",
+        "add a `dark:` section or `extends` to the palette",
     )

@@ -30,10 +30,13 @@ derived and never written into a palette file, so a changed accent changes the s
 
 - Existing projects get it at their next upgrade, since what a setting left out means is
   the core's to choose. No project can fail for it: where its own logo or palette cannot
-  carry the colour, the sidebar stays light and `mb check` warns. Only a project that
+  carry the colour, the sidebar keeps the palette's own colours and `mb check` warns. Only a project that
   writes `brand` itself is refused.
 - `mb build` resolves it, and `brand.json` holds `light` or `dark` as before. So the api,
   the app and a project's own frontend know no third value.
+- Yellow and olive get a near-black sidebar with the current item in the brand's light
+  colour: at those hues a deep tone is a muddy brown, which no owner of a yellow brand
+  would call theirs.
 - The glow is drawn by the app's CSS from one colour. A palette file holds colours, never
   a gradient.
 
@@ -236,9 +239,11 @@ default. Defaults equal today's look and live in `brand.DEFAULTS` and
   resolves, is checked and is rendered for light alone (as `:root`), and a dark
   logo or mark is neither required nor contrast-checked; `[dark]` is the same
   the other way round. `default_mode` is refused unless both modes are offered.
-  Two parts are drawn dark under `[light]` all the same, a dark rail and the
-  sign-in brand panel (`components.sign_in` with a text or a photo): for them
-  `palette.css` keeps the dark roles under `.dark`, and those roles, with a dark logo or mark on the rail, are checked;
+  Three parts are drawn dark under `[light]` all the same, a rail set to `dark`, the
+  sign-in brand panel (`components.sign_in` with a text or a photo) and a sidebar in the
+  brand's colour: for them `palette.css` keeps the dark roles under `.dark`. For the first
+  two those roles, with a dark logo or mark on the rail, are checked. The brand's sidebar
+  falls back to the palette's own colours where they do not pass, unless the project sets it itself;
   the panel draws no logo, which sits only in the sign-in page's corner.
   Stops being right if a project needs to show a mode it did not offer, such as
   a dark export of a light-only product.

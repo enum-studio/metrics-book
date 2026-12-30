@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 from brand_support import STACK, make_project, run, svg
 
+from metrics_book.brand import check
 from metrics_book.brand.__main__ import main as brand_main
+from metrics_book.brand.contrast import opaque_pixels
 from metrics_book.brand.edit import Brand, load, rail
 from metrics_book.dev.brand_image import stage_brand
 from metrics_book.output import codes
@@ -105,9 +107,48 @@ def test_a_logo_that_would_vanish_keeps_the_sidebar_light_and_says_so(
     assert line["severity"] == "warning"
     assert line["code"] == codes.BRAND_RAIL_LOGO
     assert line["file"] == "brand/logo.svg"
-    assert "drawn light" in line["what"]
+    assert "keeps the palette's own colours" in line["what"]
     assert "logo-dark.svg" in line["suggestion"]
     assert "style: light" in line["suggestion"]
+
+
+def two_tone(mark: int) -> bytes:
+    """An orange mark this wide of 100, and a near-black name beside it."""
+    return svg(
+        100,
+        20,
+        f'<rect width="{mark}" height="20" fill="#f28c28"/>'
+        f'<rect x="{mark}" width="{100 - mark}" height="20" fill="#1a1d21"/>',
+    )
+
+
+def test_a_name_that_would_vanish_beside_a_mark_that_reads_is_seen(
+    tmp_path: Path,
+) -> None:
+    """The median pixel of this logo is its orange, which reads."""
+    found = rail(brand_of(tmp_path / "a", files={"logo.svg": two_tone(60)}))
+    assert found.style == "light" and found.problem is not None
+    assert found.problem.field == "brand/logo.svg"
+    assert "nine tenths" in found.problem.rule
+    # A detail of a twentieth is no name, and a dark file is drawn for a dark ground.
+    detail = rail(brand_of(tmp_path / "b", files={"logo.svg": two_tone(95)}))
+    assert detail.style == "dark"
+    files = {"logo.svg": two_tone(60), "logo-dark.svg": two_tone(60)}
+    assert rail(brand_of(tmp_path / "c", files=files)).style == "dark"
+
+
+def test_a_file_is_drawn_once_for_every_ground(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn: list[str] = []
+
+    def counted(name: str, data: bytes) -> list[str]:
+        drawn.append(name)
+        return opaque_pixels(name, data)
+
+    monkeypatch.setattr(check, "opaque_pixels", counted)
+    rail(brand_of(tmp_path, files={"logo.svg": WHITE_LOGO}))
+    assert drawn == ["logo.svg"]
 
 
 def test_a_dark_variant_brings_the_brands_colour_back(tmp_path: Path) -> None:
@@ -131,6 +172,18 @@ def test_a_palette_with_no_dark_roles_keeps_the_sidebar_light(tmp_path: Path) ->
     (warned,) = found.warnings()
     assert warned.code == codes.BRAND_RAIL_PALETTE
     assert found.refusals() == []
+
+
+def test_a_palette_that_names_its_sidebar_is_not_told_to_draw_it_light(
+    tmp_path: Path,
+) -> None:
+    """Under light it would have the same colours, and the logo would still vanish."""
+    palette = f"extends: bottle\nlight:\n{NAVY}dark:\n{NAVY}"
+    files = {"logo-dark.svg": DARK_LOGO}
+    (warned,) = rail(brand_of(tmp_path, "", files, palette)).warnings()
+    assert warned.code == codes.BRAND_RAIL_LOGO
+    assert "keeps the palette's own colours" in warned.rule
+    assert "light" not in str(warned.suggestion)
 
 
 def test_the_same_problem_is_refused_where_the_project_asks_for_brand(
@@ -170,6 +223,48 @@ def test_the_commands_refuse_warn_and_show(
     assert [r["code"] for r in refused["refusals"]] == [codes.BRAND_RAIL_LOGO]
     assert (root / "stack.yml").read_text() == before
     assert "drawn light" in run("brand", "show")[1]
+
+
+@pytest.mark.parametrize(
+    ("components", "codes_of"),
+    [("{rail: {style: null}}", []), ("{rail: x}", [codes.STACK_INVALID])],
+)
+def test_a_rail_of_another_shape_is_the_default_or_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    components: str,
+    codes_of: list[str],
+) -> None:
+    root = brand_of(tmp_path).root
+    monkeypatch.chdir(root)
+    (root / "look.yml").write_text(f"components: {components}\n")
+    found = document("brand", "apply", "look.yml")
+    assert [refusal["code"] for refusal in found["refusals"]] == codes_of
+    assert document("brand", "show")["rail"]["value"] == "brand"
+
+
+@pytest.mark.parametrize(
+    ("components", "asked", "drawn"),
+    [
+        ("rail: {style: dark}", "dark", "dark"),
+        ("sign_in: {headline: Hello}", "brand", "light"),
+    ],
+)
+def test_show_explains_a_dark_part_the_palette_has_no_roles_for(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    components: str,
+    asked: str,
+    drawn: str,
+) -> None:
+    light = (CORE / "bottle.yml").read_text().split("\ndark:")[0] + "\n"
+    look = f"  modes: [light]\n  components: {{{components}}}\n"
+    monkeypatch.chdir(brand_of(tmp_path, look, palette=light).root)
+    status, _ = run("brand", "show")
+    assert status == 0
+    found = document("brand", "show")["rail"]
+    assert (found["value"], found["drawn"]) == (asked, drawn)
+    assert len(found["why"]) == 1 and "dark." in found["why"][0]
 
 
 def test_the_build_writes_light_or_dark_and_the_logo_in_the_sidebars_white(
