@@ -85,7 +85,7 @@ const faq = [
   },
   {
     q: "How is a row kept as it was written?",
-    a: "Two database roles share the work. The one that writes the log may only add rows, and the one the API reads it with may only read them.",
+    a: "The database role that records requests may only add rows, and the role the API reads the log with may only read them.",
   },
   {
     q: "Does it keep the query itself?",
@@ -154,7 +154,7 @@ const faq = [
       </div>
     </FeatureRow>
     <FeatureRow title="Keep an append-only record of every request" id="writer">
-      Two database roles share the log. One may only add rows, and the other, which the API reads it with, may only read them.
+      The database role that records requests may only add rows. The API reads the log with another role, which may only read it.
       <Fragment slot="show">
         <div class="card file">
           <p class="file-name">the grants on the audit log, from its migration</p>

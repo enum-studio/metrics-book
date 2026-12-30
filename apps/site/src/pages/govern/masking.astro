@@ -200,7 +200,7 @@ const faq = [
         <p class="cap">Cerbos, the open-source policy engine that checks every request, decides who unmasks.</p>
       </Fragment>
     </FeatureRow>
-    <FeatureRow title="Keep people safe from guessing" id="plan">
+    <FeatureRow title="Refuse a filter that tests a guess" id="plan">
       A filter, sort or join on a masked column is refused before any rows are fetched.
       <Fragment slot="show">
         <div class="card file">
@@ -229,7 +229,7 @@ const faq = [
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="server" title="Compute masks on the server">The API sends the browser the masked value.</SmallFeature>
+    <SmallFeature icon="server" title="Compute masks on the server">A reader your rules mask a value for gets only the mask.</SmallFeature>
     <SmallFeature icon="lock" title="Stop guesses matching a hash">Each hash is keyed with your server's secret.</SmallFeature>
     <SmallFeature icon="rows" title="See masking in the audit log">The log keeps which tags each request showed.</SmallFeature>
     <SmallFeature icon="check" title="Show masking in the catalog">A field says "hashed for you" or "hidden for you".</SmallFeature>

@@ -37,8 +37,9 @@ const alsoWarehouses = DLT.destinations.filter((item) => warehouseNames.includes
 // for a project's pipelines area; test_integrations.py holds the two together.
 const CONTEXT = "https://dlthub.com/context";
 const CONTEXT_READ = "3 December 2026";
-// On a phone a longer category shows this many until a reader opens it.
-const FOLD = 3;
+// On a phone a category of five or more shows its first three until a reader opens
+// it: the stylesheet's nth-child and the script's focus count to the same three.
+const folds = (items: readonly unknown[]) => items.length > 4;
 const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 ---
 
@@ -104,7 +105,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
         </aside>
         {
           byCategory(DLT.sources).map(([category, items]) => (
-            <div class="block" data-block>
+            <div class="block" data-block data-folds={folds(items) || undefined}>
               <h3>{category}</h3>
               <ul class="grid">
                 {items.map((item) => (
@@ -119,7 +120,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   />
                 ))}
               </ul>
-              {items.length > FOLD + 1 && (
+              {folds(items) && (
                 <button type="button" class="more" data-more hidden>
                   Show all {items.length}<span class="sr"> in {category}</span>
                 </button>
@@ -215,7 +216,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
         </div>
         {
           byCategory(DLT.destinations).map(([category, items]) => (
-            <div class="block" data-block>
+            <div class="block" data-block data-folds={folds(items) || undefined}>
               <h3>{category}</h3>
               <ul class="grid">
                 {items.map((item) => (
@@ -230,7 +231,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   />
                 ))}
               </ul>
-              {items.length > FOLD + 1 && (
+              {folds(items) && (
                 <button type="button" class="more" data-more hidden>
                   Show all {items.length}<span class="sr"> in {category}</span>
                 </button>
@@ -482,10 +483,10 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
   }
   @media (max-width: 599px) {
     /* Only the script folds a category, so without it every card shows. */
-    [data-fold]:not([data-searching]) .block:not([data-open]) > .grid > :global(li:nth-child(n + 4)) {
+    [data-fold]:not([data-searching]) .block[data-folds]:not([data-open]) > .grid > :global(li:nth-child(n + 4)) {
       display: none;
     }
-    [data-fold]:not([data-searching]) .block:not([data-open]) > .more {
+    [data-fold]:not([data-searching]) .block[data-folds]:not([data-open]) > .more {
       display: block;
     }
     .more {

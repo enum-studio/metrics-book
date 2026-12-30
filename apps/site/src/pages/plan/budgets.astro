@@ -7,7 +7,7 @@
 // shown is in the template (templates/ecommerce), shortened, and every claim
 // traces to the code: records/budget.yml, the budget_owner derived role,
 // record_apply's period checks and mb budgets (test_product_pages.py holds
-// the page's files and wording). The Budget tab is shown only to a signed-in
+// the page's files and wording). The Targets tab is shown only to a signed-in
 // person, so the open demo has no capture of it: the page draws its columns.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
@@ -89,11 +89,11 @@ const faq = [
   },
   {
     q: "Can an agent set a budget?",
-    a: "Only with a person's own sign-in, when that person asks for it. No MCP tool writes a budget, and the audit log names the person.",
+    a: "It can prepare one when you ask. You approve the change in your own browser, and the audit log names you.",
   },
   {
     q: "Which metrics can have a budget?",
-    a: "The metrics <code>records/budget.yml</code> lists, each with a plan metric beside it. <code>mb check</code> refuses a rate or an average, since a budget is spread over the days of its period and summed.",
+    a: "The metrics <code>records/budget.yml</code> lists, each with a plan metric beside it. An amount is spread over the days of its period and added up. A rate or an average takes a level, which holds on each day.",
   },
   {
     q: "What happens when a month closes?",
@@ -120,7 +120,7 @@ const faq = [
       columns={["Month", "Target", "Actual", "Variance"]}
       rows={months}
       strong={3}
-      note="The live demo's sample shop, in the columns of the metric's Budget tab. Read on 30 December 2026."
+      note="The live demo's sample shop, in the columns of the metric's Targets tab. Read on 30 December 2026."
     />
   </ProductHero>
 
@@ -139,10 +139,10 @@ const faq = [
   <CardGrid id="features" title="Enter the budget once, and everyone plans against it" columns={2}>
     <Fragment slot="intro">Owners enter it where they read the metric, and every reader gets the same plan.</Fragment>
     <FeatureCard id="enter" title="Paste the budget from your spreadsheet">
-      Copy the block you already have and paste it on the metric's Budget tab. Or ask your agent, which sets it with your sign-in.
+      Copy the numbers and paste them on the metric's Targets tab. You see where each one goes before you save. Or ask your agent: it prepares the change, and you approve it in your browser.
       <Fragment slot="show">
         <Months
-          name="A budget by country, ready to paste"
+          name="A budget by country, in your spreadsheet"
           columns={["Month", "DK", "SE", "NO"]}
           rows={[["Jan 2027", "120,000", "118,000", "90,000"]]}
           note="Example values."
@@ -150,7 +150,7 @@ const faq = [
         <Behind label="See the command your agent runs">
           <div class="term">
             <pre tabindex="0" aria-label="Setting January's net sales budget by country with mb budgets set" set:html={set} />
-            <p>Without --dry-run the budgets are written, all or none.</p>
+            <p>Without --dry-run it prints a link. Once you approve, the budgets are written, all or none.</p>
           </div>
         </Behind>
       </Fragment>

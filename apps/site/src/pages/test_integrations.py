@@ -397,6 +397,10 @@ def test_a_long_category_is_folded_on_a_phone_until_opened(phone: Page) -> None:
     total = block.locator("[data-card]").count()
     assert block.locator("[data-card]:visible").count() == 3
     assert f"Show all {total}" in (more.first.text_content() or "")
+    # No card is hidden where no button opens it.
+    for other in phone.locator("[data-block]:not([data-folds]):visible").all():
+        cards_in = other.locator("[data-card]")
+        assert other.locator("[data-card]:visible").count() == cards_in.count()
     more.first.focus()
     phone.keyboard.press("Enter")
     assert block.locator("[data-card]:visible").count() == total

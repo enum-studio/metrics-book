@@ -43,10 +43,10 @@ const sum = [
 
 const euro = [
   { label: "Net sales", value: "€1,182,444", bar: 100 },
-  { label: "Goods", value: "-€474,614", bar: 40.1, from: 59.9, less: true },
-  { label: "Orders and returns, less shipping income", value: "-€119,973", bar: 10.1, from: 49.7, less: true },
-  { label: "Marketing", value: "-€323,585", bar: 27.4, from: 22.3, less: true },
-  { label: "Contribution profit", value: "€264,273", bar: 22.3 },
+  { label: "Goods", value: "-€474,614", line: "40% of net sales", bar: 40.1, from: 59.9, less: true },
+  { label: "Orders and returns, less shipping income", value: "-€119,973", line: "10%", bar: 10.1, from: 49.7, less: true },
+  { label: "Marketing", value: "-€323,585", line: "27%", bar: 27.4, from: 22.3, less: true },
+  { label: "Contribution profit", value: "€264,273", line: "22%", bar: 22.3 },
 ] as const;
 
 const moved = [
@@ -179,8 +179,8 @@ const faq = [
           sum.map((part) => (
             <div class:list={[{ total: part.sign === "makes" }]}>
               <dt>
-                {part.sign === "less" && <i aria-label="less">&minus;</i>}
-                {part.sign === "makes" && <i aria-label="makes">=</i>}
+                {part.sign === "less" && <Fragment><i aria-hidden="true">&minus;</i><span class="sr">less </span></Fragment>}
+                {part.sign === "makes" && <Fragment><i aria-hidden="true">=</i><span class="sr">makes </span></Fragment>}
                 {part.label}
               </dt>
               <dd>{part.value}</dd>
@@ -188,7 +188,7 @@ const faq = [
           ))
         }
       </dl>
-      <p class="cap">From the guide in the demo's sample shop, 1 October to 29 December 2026.</p>
+      <p class="cap">From the guide in the demo's sample shop, 1 October to 29 December 2026. Rounded to whole euros.</p>
     </div>
     <Behind slot="show" label="See the file your agent writes">
       <div class="card file">
@@ -204,7 +204,7 @@ const faq = [
     <FeatureCard id="bridge" title="Show where each euro goes">
       A bridge splits a metric into the lines of its sum, each with its share of the start.
       <Fragment slot="show">
-        <Figures name="Where each euro went, 1 October to 29 December 2026" rows={euro} note="The guide itself lists each cost on its own line." />
+        <Figures name="Where each euro went, 1 October to 29 December 2026" rows={euro} note="Rounded. The guide itself lists each cost on its own line." />
         <Behind>
           <div class="card file">
             <p class="file-name">The same guide, shortened</p>
@@ -301,6 +301,14 @@ const faq = [
   dt {
     font-size: var(--type-meta);
     color: var(--ink-2);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   dt i {
     margin-right: 6px;
