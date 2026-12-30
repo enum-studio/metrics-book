@@ -85,8 +85,8 @@ core's colours, `mb brand palette bottle`.
 
 The app's sidebar is a deep version of the palette's `accent`, with a soft glow
 and white pages beside it. Nothing has to be set: its colours are derived in both
-modes, and every text on it holds 4.5:1 for any brand colour. Yellow and olive
-have no good deep tone: there the sidebar is near black and the current item is
+modes, and every text on it holds 4.5:1 for any brand colour. Orange, yellow and
+olive have no good deep tone: there the sidebar is near black and the current item is
 filled with the accent of dark mode.
 `components.rail.style`:
 

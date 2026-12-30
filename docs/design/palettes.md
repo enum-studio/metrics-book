@@ -206,8 +206,8 @@ By default the sidebar is a deep ground in the brand's own colour, with white pa
 beside it (`components.rail.style: brand`, `brand.md`). Every colour on it is derived
 from the mode's `accent` by one function, `metrics_book.palettes.brand_sidebar.derive`,
 and no palette file holds one. Each is a fixed tone (CIELAB L*) at the accent's hue, so
-one table gives every brand the same contrast. Yellow and olive have a second table,
-below.
+one table gives every brand the same contrast. Orange, yellow and olive have a second
+table, below.
 
 | Role on the sidebar | Light mode | Dark mode |
 |---|---|---|
@@ -223,8 +223,8 @@ below.
 
 - The ground keeps a share of the accent's chroma, up to a cap, so a loud red turns
   deep and never shouts. Bottle's is `#163a2c`. A grey brand gets a grey sidebar.
-- Yellow and olive have no good deep tone: it turns to a muddy brown. For an accent of
-  hue 63 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
+- Orange, yellow and olive have no good deep tone: it turns to a muddy brown. For an
+  accent of hue 35 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
   dark mode) under a glow of 22 (17), and the current item is filled with the brand's
   light colour, dark mode's `accent`, with the ground as its text. The ground passes over
   within 10 degrees of either edge, so two close brands look alike, and the fill starts

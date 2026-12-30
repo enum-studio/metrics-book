@@ -34,7 +34,7 @@ def at_hue(degrees: float, lightness: float = 0.7, chroma: float = 0.15) -> str:
 
 def accents() -> Iterator[str]:
     """Every hue in steps of ten degrees, from near black to near white and from grey
-    to as strong as sRGB goes, and every degree about the yellow hues."""
+    to as strong as sRGB goes, and every degree from orange to olive."""
     first, last = MUDDY
     for degrees in range(first - 2, last + 3):
         for lightness, chroma in ((0.35, 0.05), (0.5, 0.1), (0.8, 0.17)):
@@ -84,7 +84,7 @@ def test_every_pair_holds_on_the_ground_and_on_the_glow_for_every_accent(
 
 @pytest.mark.parametrize("mode", MODES)
 def test_the_sidebar_is_deep_and_keeps_the_brands_hue(mode: str) -> None:
-    for accent in ("#c8102e", "#1b2a6b", "#1f4a3a", "#5445bc", "#f28c28", "#8bc34a"):
+    for accent in ("#c8102e", "#1b2a6b", "#1f4a3a", "#5445bc", "#e8431f", "#8bc34a"):
         colours = derive(mode, accent, accent)
         assert "selected" not in colours
         for role in ("surface", "sidebar-glow"):
@@ -106,10 +106,10 @@ def test_a_grey_brand_gets_a_grey_sidebar() -> None:
 
 
 @pytest.mark.parametrize("mode", MODES)
-def test_a_yellow_brand_gets_a_near_black_sidebar_and_a_yellow_current_item(
+def test_an_orange_or_yellow_brand_gets_a_near_black_sidebar_and_a_bright_item(
     mode: str,
 ) -> None:
-    for accent in ("#ffd400", "#ffb300", "#808000", "#cddc39"):
+    for accent in ("#f28c28", "#ff9800", "#ffd400", "#ffb300", "#808000", "#cddc39"):
         colours = derive(mode, accent, "#ffd400")
         assert oklch(colours["surface"])[1] < 0.03, accent
         assert tone_of(colours["surface"]) < 14, accent

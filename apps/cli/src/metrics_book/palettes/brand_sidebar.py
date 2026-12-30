@@ -30,10 +30,10 @@ GROUNDS: dict[str, dict[str, tuple[float, float, float]]] = {
         "surface-raised": (20, 0.6, 0.07),
     },
 }
-# Yellow has no deep tone: at these hues a deep ground turns to a muddy brown or olive.
+# Orange and yellow have no deep tone: there a deep ground turns to brown or olive.
 # There the grounds are near black with a trace of the hue, as (tone, most chroma), and
 # the current item carries the brand's colour instead.
-MUDDY = (63, 123)
+MUDDY = (35, 123)
 NEAR_BLACK: dict[str, dict[str, tuple[float, float]]] = {
     "light": {
         "surface": (12, 0.012),

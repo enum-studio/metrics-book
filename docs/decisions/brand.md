@@ -34,9 +34,9 @@ derived and never written into a palette file, so a changed accent changes the s
   writes `brand` itself is refused.
 - `mb build` resolves it, and `brand.json` holds `light` or `dark` as before. So the api,
   the app and a project's own frontend know no third value.
-- Yellow and olive get a near-black sidebar with the current item in the brand's light
-  colour: at those hues a deep tone is a muddy brown, which no owner of a yellow brand
-  would call theirs.
+- Orange, yellow and olive get a near-black sidebar with the current item in the brand's
+  light colour: at those hues a deep tone is a muddy brown, which no owner of an orange
+  or a yellow brand would call theirs.
 - The glow is drawn by the app's CSS from one colour. A palette file holds colours, never
   a gradient.
 
