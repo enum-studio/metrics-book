@@ -146,7 +146,8 @@ it: text at 4.5:1 on the grounds it sits on, graphics at 3:1.
 
 Glass is the app's floating layer, never content: the stuck filter bar, the
 phone top bar, menus, popovers, the command menu and `raised` tooltips. The
-three glass tokens reach the app through `look.css` alone. A report's look
+phone bar of a sidebar in the brand's colour, the default, or of a dark rail is
+solid. The three glass tokens reach the app through `look.css` alone. A report's look
 block and a custom block's frame do not carry them, so a report or a block
 never draws glass; `mb brand show --json` lists the opacity each mode keeps
 under `material`, not under `tokens`.

@@ -238,10 +238,12 @@ def block(name: str, palette: Palette) -> str:
     )
 
 
-def _sidebar_rules(palette: Palette) -> list[str]:
-    """The sidebar's own colours, none when the palette sets none. In light mode they
-    hold on the sidebar and the phone's top bar, which is drawn as part of it; in dark
-    mode on the sidebar alone, and the bar takes the page's roles. A dark rail carries
+def _sidebar_rules(palette: Palette, derived: Palette) -> list[str]:
+    """The sidebar's own colours, the ones derived from the brand (brand_sidebar)
+    or the palette's, none when there are neither. In light mode they
+    hold on the sidebar and the phone's top bar, which is drawn as part of it. In dark
+    mode derived ones do too; a palette's own hold on the sidebar alone, and the bar
+    takes the page's roles. A dark rail carries
     `.dark` itself in light mode, and the phone's menu opens inside such a bar, so dark
     mode is named by the root's class. The sidebar's page is its own surface: its
     tooltips write in it."""
@@ -253,23 +255,38 @@ def _sidebar_rules(palette: Palette) -> list[str]:
         lines.append("}")
 
     def own(mode: str) -> dict[str, str]:
-        found = sidebar(palette[mode])
+        found = derived.get(mode) or sidebar(palette[mode])
         values = {"page": found["surface"]}
         values |= {role: found[role] for role in SIDEBAR_ROLES}
         # `initial` leaves a property unset, so the current item falls back to the
         # look's nav_item, whatever the other mode sets.
         for role in SELECTED_ROLES:
             values[f"sidebar-{role}"] = found.get(role, "initial")
+        # A derived sidebar's accent is white, so on its fill the icon and every other
+        # text take the item's own.
         values["sidebar-selected-icon"] = (
-            "var(--mb-accent)" if "selected" in found else "initial"
+            "var(--mb-accent)" if "selected" in found and not derived else "initial"
         )
+        if derived:
+            values["sidebar-selected-note"] = found.get("selected-ink", "initial")
+        # A derived sidebar's status texts, glow and field.
+        values |= {
+            role: value
+            for role, value in found.items()
+            if role not in values and role not in SELECTED_ROLES
+        }
         return values
 
-    if not all(sidebar(colours) for colours in palette.values()):
+    if not derived and not all(sidebar(colours) for colours in palette.values()):
         return lines
     if "light" in palette:
         rule(".look-rail", own("light"))
-    if "dark" in palette:
+    if derived and "dark" in palette:
+        # The bar keeps the brand's colour, as the menu it opens does.
+        rule(
+            ":root.dark .look-rail" if "light" in palette else ".look-rail", own("dark")
+        )
+    elif "dark" in palette:
         if "light" in palette:
             bar = {r: palette["dark"][r] for r in ("page", *SIDEBAR_ROLES)}
             rule(":root.dark .look-rail", bar)
@@ -281,16 +298,29 @@ def _sidebar_rules(palette: Palette) -> list[str]:
     return lines
 
 
-def stylesheet(palette: Palette, offered: tuple[str, ...] | None = None) -> str:
+def stylesheet(
+    palette: Palette,
+    offered: tuple[str, ...] | None = None,
+    *,
+    derived: Palette | None = None,
+    tint: str | None = None,
+) -> str:
     """The same properties as palette.css, with no markers, the gradient's two
     ends, which only the app draws, and the tones of a value. offered are the modes
     the project offers, every mode of palette unless given. Under light only, a
     palette that also has dark (brand.look.drawn_modes: a dark rail or the sign-in
     brand panel) keeps those roles, the gradient's included, under `.dark`, and
     nothing follows the system into dark. The sidebar's own colours follow
-    (_sidebar_rules)."""
+    (_sidebar_rules): derived holds those made from the brand, by mode, and tint the
+    ground light mode's sheet lies on beside them (brand.rail)."""
     roles = (*ROLES, *GRADIENT_ROLES, *TONE_ROLES)
-    lines = _rules(palette, "", roles) + _sidebar_rules(palette)
+    if tint is not None:
+        roles = (*roles, "ground")
+        palette = {
+            mode: {**colours, "ground": tint if mode == "light" else "initial"}
+            for mode, colours in palette.items()
+        }
+    lines = _rules(palette, "", roles) + _sidebar_rules(palette, derived or {})
     if len(palette) == 1 or len(offered or palette) == 1:
         return "\n".join(lines) + "\n"
     lines += ["@media (prefers-color-scheme: dark) {", "  :root:not([data-theme]) {"]

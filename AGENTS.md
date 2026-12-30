@@ -24,6 +24,8 @@ These hold text that moved out of this file. Open one before the work it names:
 | add or change a command, a file format, a refusal or a preview | `docs/agents/agent-first.md` |
 | decide where a command, check, job, warehouse, route, table, test or decision goes, or find a folder | `docs/agents/layout-and-places.md` |
 | run a test, choose which tests to run, or ask for a server run | `docs/agents/checking.md` |
+| build product news, a customer story, a page under Tools, or a film for the site | `docs/agents/site-page-types.md`, `docs/agents/site-films.md` |
+| write or change any words on metricsbook.io | `docs/agents/site-writing-style.md` |
 
 ## Rules that are load-bearing
 

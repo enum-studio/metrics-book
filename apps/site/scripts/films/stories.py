@@ -3,7 +3,7 @@
 A story is a film without a screen capture: a post's or a glossary word's own
 example, told in captions over a terminal, a table, bars, cards, steps or a
 timeline. Nobody sets a time in it: each beat stays as long as its new words
-take to read. See "Tell a post as a film" in apps/site/AGENTS.md.
+take to read. See docs/agents/site-films.md.
 """
 
 from __future__ import annotations

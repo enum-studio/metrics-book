@@ -24,7 +24,8 @@ DEFAULTS = {
     "statement_footer": "",
 }
 # The look, which stack.yml's `brand:` block sets with nested keys; each default is
-# today's look. `fonts.text` is the flat `font` key's default, not a second copy.
+# the look a project that sets nothing has. `fonts.text` is the flat `font` key's
+# default, not a second copy.
 # The radii are the app's round corners (packages/tokens under data-corners="round"),
 # so mb brand show, look.css and a report's look block share one set of defaults.
 LOOK: dict[str, object] = {
@@ -51,7 +52,7 @@ LOOK: dict[str, object] = {
     "material": "solid",
     "components": {
         "rail": {
-            "style": "light",
+            "style": "brand",
             "active": "tint",
             "items": "regular",
             "logo_height": 24,

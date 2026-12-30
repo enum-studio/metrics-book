@@ -177,14 +177,14 @@ def warnings(palette: Palette) -> list[Finding]:
 
 
 def rail_warnings(palette: Palette, settings: Mapping[str, object]) -> list[Finding]:
-    """A dark sidebar in light mode under a light rail. The sidebar names the colours it
-    is drawn in; what else stands on it, such as a warning, follows
+    """A dark sidebar in light mode under a rail set to light. The sidebar names the
+    colours it is drawn in; what else stands on it, such as a warning, follows
     components.rail.style and would be dark on dark. It warns, since the sidebar's own
     text is held to its pairs either way."""
     components = settings.get("components")
     rail = components.get("rail") if isinstance(components, Mapping) else None
     style = rail.get("style") if isinstance(rail, Mapping) else None
-    if style == "dark" or not panel(palette):
+    if style != "light" or not panel(palette):
         return []
     return [
         Finding(
@@ -192,7 +192,7 @@ def rail_warnings(palette: Palette, settings: Mapping[str, object]) -> list[Find
             Refusal(
                 codes.PALETTE_SIDEBAR_RAIL,
                 "components.rail.style",
-                style or "light",
+                style,
                 f"dark where light's {SIDEBAR} is dark",
                 "dark",
             ),

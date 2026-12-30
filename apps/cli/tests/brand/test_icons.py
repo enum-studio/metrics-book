@@ -130,8 +130,9 @@ def test_mb_check_shows_the_wide_logo_as_a_warning_that_passes(
     root = make_project(tmp_path, {"logo.svg": logo(40)})
 
     assert brand_main([str(root / "brand/logo.svg")]) == 0
-    (line,) = capsys.readouterr().out.splitlines()
-    finding = json.loads(line)
+    found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    # This logo is too weak for a sidebar in the brand's colour, which says so too.
+    (finding,) = [each for each in found if each["code"] != codes.BRAND_RAIL_LOGO]
     assert finding["severity"] == "warning"
     assert finding["code"] == codes.BRAND_ICON_WIDE_LOGO
     assert finding["file"] == "brand/logo.svg"

@@ -18,11 +18,11 @@ from pathlib import Path
 from metrics_book.brand import BrandError
 from metrics_book.brand.assets import project_of
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.edit import drawn, load
+from metrics_book.brand.edit import drawn, load, rail
 from metrics_book.brand.icons import icon_warnings
 from metrics_book.brand.material import warnings as material_warnings
 from metrics_book.brand.stamp_fonts import main as check_fonts
-from metrics_book.output.result import sentence
+from metrics_book.output.result import sentence, warning
 from metrics_book.palettes.resolve import PALETTES_FOLDER, resolve_project
 from metrics_book.project import ProjectError
 from metrics_book.semantic_roots import REPORT_SUFFIX
@@ -44,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             brand = load(root)
             colours = drawn(brand)
+            sidebar = rail(brand)
         except ProjectError as error:
             print(error)
             return 1
@@ -55,9 +56,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not check.passed:
                 failed = True
                 print(sentence(check.refusal()))
-        for warning in icon_warnings(brand.files):
-            refusal = warning.refusal()
-            where = {"file": warning.field, "line": 0, "what": sentence(refusal)}
+        for refusal in sidebar.refusals():
+            failed = True
+            print(sentence(refusal))
+        for refusal in sidebar.warnings():
+            print(json.dumps(warning(refusal)))
+        for wide in icon_warnings(brand.files):
+            refusal = wide.refusal()
+            where = {"file": wide.field, "line": 0, "what": sentence(refusal)}
             print(json.dumps(where | asdict(refusal) | {"severity": "warning"}))
         # ink-muted lives in the project's palette file: its own, or one it writes
         # that `extends` the core palette it names.

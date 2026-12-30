@@ -34,12 +34,11 @@ from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
 from metrics_book.palettes import GRADIENT_ROLES, MODES, SIDEBAR, Palette
 from metrics_book.palettes.colour import (
+    at_tone,
     contrast,
-    fit,
-    luminance,
     oklch,
     over,
-    to_hex,
+    tone_of,
 )
 from metrics_book.palettes.resolve import PALETTES_FOLDER, PaletteError, resolve
 from metrics_book.palettes.rules import TEXT_CONTRAST, check, warnings
@@ -120,26 +119,6 @@ REPORTED = (
     ("warning", "surface"),
     ("worse", "surface"),
 )
-
-
-def tone_of(colour: str) -> float:
-    """CIELAB L* of a solid colour: Material's tone."""
-    y = luminance(colour)
-    return 116 * (y ** (1 / 3) if y > 216 / 24389 else (24389 / 27 * y + 16) / 116) - 16
-
-
-def at_tone(tone: float, chroma: float, hue: float) -> str:
-    """The colour of a tone at a hue, with as much of chroma as sRGB holds there."""
-    if tone >= 100:
-        return "#ffffff"
-    if tone <= 0:
-        return "#000000"
-    low, high = 0.0, 1.0
-    for _ in range(40):
-        middle = (low + high) / 2
-        found = to_hex(middle, fit(middle, chroma, hue), hue)
-        low, high = (middle, high) if tone_of(found) < tone else (low, middle)
-    return to_hex(high, fit(high, chroma, hue), hue)
 
 
 def derive(

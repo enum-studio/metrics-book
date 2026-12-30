@@ -3,9 +3,51 @@
   background-color: var(--mb-surface);
 }
 
+/* A sidebar in the brand's colour has a soft light in two corners (palette.css sets
+   its colour), none on a bar or on a panel beside the column, where it would end at
+   an edge. Unset, there is none. */
+.navigation-sidebar:not(.top-nav, .panel-column) {
+  background-image:
+    radial-gradient(
+      120% 38% at 0% 0%,
+      var(--mb-sidebar-glow, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      110% 40% at 100% 100%,
+      var(--mb-sidebar-glow, transparent),
+      transparent 70%
+    );
+}
+
+/* With forced colours the ground is the reader's own, so a logo drawn for a dark
+   ground brings that ground with it, and an icon takes the colour of its text. */
+@media (forced-colors: active) {
+  .look-rail.dark img {
+    background-color: var(--mb-surface);
+    forced-color-adjust: none;
+  }
+
+  .look-rail.dark svg {
+    color: inherit;
+  }
+}
+
+/* The ground the sheet lies on beside such a sidebar takes a faint tint of the brand
+   on a wide screen; on a phone the sheet is the screen. A screen that sits on the
+   page's colour itself, a dashboard or a page with no inset, keeps it all round. */
+@media screen and (min-width: 64rem) {
+  :root:not([data-page-inset="none"])
+    .look-rail
+    ~ .shell-screen:not(:has([data-dashboard-heading])) {
+    background-color: var(--mb-ground, transparent);
+  }
+}
+
 /* In dark mode, on a page with no inset, the phone's top bar, its Settings
    picker and the filters belong to the page: on `surface` they would read as one more card, or as the
-   sidebar running on over the top. `:where` keeps the glass material's grounds. */
+   sidebar running on over the top. A bar beside a sidebar in the brand's colour has
+   that colour as its page. `:where` keeps the glass material's grounds. */
 .dark:where([data-page-inset="none"]) header.look-rail,
 .dark:where([data-page-inset="none"]) .phone-settings,
 .dark:where([data-page-inset="none"]) .filter-bar,
@@ -27,12 +69,64 @@
   line-height: 1.2;
 }
 
+/* Home stands outside every list, so the rule below misses it: it takes a ground of the
+   sidebar's own too. Unset, it looks as its classes draw it. */
+.navigation-sidebar
+  :where(
+    .nav-item:not(.nav-account, .nav-search, .alerts-bell)
+  )[aria-current="page"] {
+  color: var(--mb-sidebar-selected-ink, var(--mb-ink));
+  background-color: var(--mb-sidebar-selected, var(--mb-nav-highlight));
+}
+
 /* A palette's sidebar may name the current item's ground and text (`selected`,
    palette.css); unset, the look's nav_item draws it. */
 .navigation-sidebar nav a[aria-current="page"] {
   color: var(--mb-sidebar-selected-ink, var(--mb-accent));
   background-color: var(--mb-sidebar-selected, var(--mb-nav-highlight));
   font-weight: 550;
+}
+
+/* A row's muted text and icon read on the current row and under the pointer in a
+   sidebar of the brand's colour too, whose veils lift the ground; unset, they stay
+   muted. */
+.navigation-sidebar
+  :is(.nav-row, .nav-item):is([aria-current], :hover)
+  .text-ink-muted {
+  color: var(--mb-sidebar-note, var(--mb-ink-muted));
+}
+
+/* Where such a sidebar fills the current item with the brand's light colour, the rest
+   of its text is dark as well. */
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]:not(.nav-account, .nav-search)
+  .text-ink-muted {
+  color: var(
+    --mb-sidebar-selected-note,
+    var(--mb-sidebar-note, var(--mb-ink-muted))
+  );
+}
+
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]:not(.nav-account, .nav-search)
+  .text-ink-secondary {
+  color: var(--mb-sidebar-selected-note, var(--mb-ink-secondary));
+}
+
+/* A folder's dot for failing tests is a status colour, lost on that light fill. */
+.navigation-sidebar
+  a:is(.nav-row, .nav-item)[aria-current="page"]
+  [data-flagged] {
+  background-color: var(--mb-sidebar-selected-note, var(--mb-worse));
+}
+
+/* One row carries that fill: a current tree row rather than its section's rail item. A
+   page's own row is both. */
+.navigation-sidebar:has(.nav-row[aria-current="page"]) .nav-item:not(.nav-row) {
+  --mb-sidebar-selected: initial;
+  --mb-sidebar-selected-ink: initial;
+  --mb-sidebar-selected-note: initial;
+  --mb-sidebar-selected-icon: initial;
 }
 
 /* The look's nav_item `filled`: the current page's row on the accent, its text and
@@ -213,14 +307,21 @@
   padding-block: 1.375rem 0.5rem;
   padding-inline-start: var(--space-3);
   border-color: transparent;
-  background: color-mix(in srgb, var(--mb-ink) 6%, transparent);
+  background: var(
+    --mb-sidebar-field,
+    color-mix(in srgb, var(--mb-ink) 6%, transparent)
+  );
   color: var(--mb-ink);
   font-weight: 600;
   line-height: 1.25;
 }
 
 .navigation-sidebar .team-label + .select-control .select-input:hover {
-  background: color-mix(in srgb, var(--mb-ink) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) 10%,
+    var(--mb-sidebar-field, transparent)
+  );
 }
 
 .navigation-sidebar .team-switcher .select-input:open ~ .select-chevron {
@@ -485,6 +586,15 @@
    one; until then it keeps the rail's item radius, a pill included. */
 .navigation-sidebar:not([data-compact]) .nav-search {
   border-radius: var(--radius-nav-search);
+  background-color: var(--mb-sidebar-field, var(--mb-surface));
+}
+
+.navigation-sidebar:not([data-compact]) .nav-search:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-sidebar-field, transparent)
+  );
 }
 
 @media (pointer: coarse), (width < 640px) {

@@ -100,7 +100,7 @@ it("names no section on another project page", async () => {
   expect(section()).toBeNull();
 });
 
-it("gives the drawer a full-height search", async () => {
+it("opens the drawer with the focus on itself and a full-height search", async () => {
   await openAt("/catalog/terms");
   const open = header()?.querySelector<HTMLButtonElement>(
     "button[aria-label='Open the navigation']",
@@ -116,6 +116,8 @@ it("gives the drawer a full-height search", async () => {
   act(() => {
     open.click();
   });
+  // The menu itself holds the focus: on the logo, its first link, a phone draws a frame.
+  expect(document.activeElement).toBe(drawer);
   const search = document.querySelector("dialog a[href='/search']");
   expect(search?.classList.contains("drawer-search")).toBe(true);
   expect(

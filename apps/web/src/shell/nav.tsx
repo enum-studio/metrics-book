@@ -992,8 +992,11 @@ export function PhoneBar({ brand }: { brand: Brand }) {
     setOpen(false);
   }, [path, search, hash]);
   useEffect(() => {
-    if (open) drawer.current?.showModal();
-    else if (drawer.current?.open) drawer.current.close();
+    if (open) {
+      drawer.current?.showModal();
+      // Not the logo, the first link in it: a phone would draw the focus frame around that.
+      drawer.current?.focus({ preventScroll: true });
+    } else if (drawer.current?.open) drawer.current.close();
   }, [open]);
   const closeButton = (
     <button
@@ -1056,7 +1059,8 @@ export function PhoneBar({ brand }: { brand: Brand }) {
         <dialog
           ref={drawer}
           aria-label="Navigation"
-          className={`navigation-sidebar look-rail m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-border bg-page text-ink backdrop:bg-(--scrim) ${darkRail ? "dark" : ""}`}
+          tabIndex={-1}
+          className={`navigation-sidebar look-rail m-0 outline-none h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-border bg-page text-ink backdrop:bg-(--scrim) ${darkRail ? "dark" : ""}`}
           onClose={() => {
             setOpen(false);
           }}

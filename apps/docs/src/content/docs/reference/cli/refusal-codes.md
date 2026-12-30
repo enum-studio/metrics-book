@@ -1137,6 +1137,8 @@ and add a line under Changes. Do not delete the row.
 | `brand.labels` | current |
 | `brand.tracking` | current |
 | `brand.radius` | current |
+| `brand.rail.logo` | current |
+| `brand.rail.palette` | current |
 | `brand.shadow` | current |
 | `brand.density` | current |
 | `brand.material` | current |
@@ -2224,3 +2226,7 @@ Metric reading metadata refuses these forms:
   refused its call, and for a person whose assistant gets none of the tools.
 - 2026-12-27: `semantic.left_out_form` added: a metric's **Left out** section is
   more than one line or links a metric.
+- 2026-12-30: `brand.rail.logo` and `brand.rail.palette` added, for a sidebar in the
+  brand's colour that the project's logo, or a light-only palette's dark roles, cannot
+  carry. They are warnings where the project sets no `components.rail.style`, and the
+  sidebar keeps the palette's own colours. Where it sets `brand` itself they refuse.
