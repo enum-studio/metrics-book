@@ -12,10 +12,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from films import HERE, OUT, SIZES, style
+from films import HERE, OUT, SIZES, sheet, style
 from PIL import Image
 from playwright.sync_api import sync_playwright
 from shots import FILMS
+from stories import names, still
 
 EQUALS = (
     '<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="3.4"'
@@ -209,14 +210,22 @@ def main() -> None:
             tab = browser.new_page(
                 viewport={"width": width, "height": height}, device_scale_factor=1.5
             )
-            for film in sys.argv[1:] or FILMS:
-                page.write_text(
-                    f'<!doctype html><meta charset="utf-8"><style>{css}</style>'
-                    f'<div class="film {cut}" data-glow="home">'
-                    f'<div class="still">{picture(film, cut)}</div></div>'
-                )
-                tab.goto(page.as_uri())
-                tab.evaluate("document.fonts.ready.then(() => null)")
+            for film in sys.argv[1:] or [*FILMS, *names()]:
+                if film in FILMS:
+                    page.write_text(
+                        f'<!doctype html><meta charset="utf-8"><style>{css}</style>'
+                        f'<div class="film {cut}" data-glow="home">'
+                        f'<div class="still">{picture(film, cut)}</div></div>'
+                    )
+                    tab.goto(page.as_uri())
+                    tab.evaluate("document.fonts.ready.then(() => null)")
+                else:
+                    held = sheet(film, still(film, cut), cut, page.parent, page.parent)
+                    tab.goto(held.as_uri())
+                    tab.evaluate("document.fonts.ready.then(() => null)")
+                    if wrong := tab.evaluate("fit()"):
+                        raise SystemExit(f"{film} {cut} still: {'; '.join(wrong)}")
+                    tab.evaluate("render(800)")
                 shot = Image.open(io.BytesIO(tab.screenshot())).convert("RGB")
                 shot.save(OUT / f"{film}-{cut}.webp", "WEBP", quality=86, method=6)
         browser.close()

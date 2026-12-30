@@ -1,0 +1,91 @@
+{
+  "title": "Watch a second measure change the first",
+  "page": "/blog/two-right-numbers-one-wrong-query/",
+  "made": "2026-12-30",
+  "about": "Rent is 150 and sales to date 2,100. Ask for both in one query and one comes out wrong, with no error. Each measure needs its own list of days.",
+  "steps": [
+    "Asked alone, rent is 150 and sales to date are 2,100.",
+    "Ask for sales first, then rent, and rent is 60.",
+    "Ask for rent first, then sales, and sales to date are 600.",
+    "Give each measure its own list of days, and it is 150 and 2,100 in either order."
+  ],
+  "note": "A made-up shop A, run in DuckDB 1.5.6 and 2.0.1. The wrong queries show what a SQL generator can write when it reuses one list of days. Queries and output are shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Rent, alone", "150"],
+      ["With sales", "60", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Shop A, sales to date",
+      "head": ["You ask for", "rent", "sales"],
+      "beats": [
+        {
+          "cap": "Ask one at a time: / both are right",
+          "rows": [
+            ["rent only", "150", ""],
+            ["sales only", "", "2,100"]
+          ]
+        },
+        {
+          "cap": "Sales first, then rent: / rent drops to 60",
+          "rows": [["sales, then rent", "60 ", "2,100"]],
+          "bad": ["60 "]
+        },
+        {
+          "cap": "Rent first: / now sales are wrong",
+          "rows": [["rent, then sales", "150", "600"]],
+          "bad": ["600"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "One list of days is built, / and both measures use it",
+          "steps": [
+            ["One list of days", "built the first one's way", "low"],
+            ["Rent", "needs days with a lease"],
+            ["Sales", "needs days with a sale"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix",
+      "beats": [
+        {
+          "cap": "Give each measure / its own list",
+          "lines": [
+            {
+              "code": "with sale_days as (...),"
+            },
+            {
+              "code": "     rent_days as (...)"
+            }
+          ],
+          "mark": ["sale_days", "rent_days"]
+        },
+        {
+          "cap": "150 and 2,100, / in either order",
+          "lines": [
+            "gap",
+            {
+              "good": "rent 150   sales_to_date 2100"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["When two measures can share", "Four rules, under the video."],
+  "seconds": 27
+}

@@ -1,0 +1,95 @@
+{
+  "title": "See a hidden question hang a command",
+  "page": "/blog/cli-hangs-when-an-agent-runs-it/",
+  "made": "2026-12-30",
+  "about": "An agent's command returns nothing because a program below it asked a question nobody sees. Close stdin for child processes and it fails at once.",
+  "steps": [
+    "An agent ran npx astro check with the output sent through tail, and got nothing for two minutes.",
+    "Astro 7.5.3 was asking whether it may install a package.",
+    "In a small Python sample, a child that asks Continue? is still waiting after 5 seconds.",
+    "With stdin set to DEVNULL it exits 1 with an EOFError at once."
+  ],
+  "note": "The astro run happened while the post was written. The other output is from its sample, Python 3.13.12 and 3.15.2 on macOS. Shortened. git and ssh need more than this.",
+  "still": {
+    "kind": "code",
+    "title": "Nobody sees this",
+    "lines": [
+      {
+        "code": "Continue? [y/N]"
+      },
+      {
+        "bad": "still waiting"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Agent's shell",
+      "beats": [
+        {
+          "cap": "An agent runs a check. / Nothing comes back.",
+          "lines": [
+            {
+              "cmd": "npx astro check | tail"
+            },
+            {
+              "dim": "(nothing for two minutes)"
+            }
+          ]
+        },
+        {
+          "cap": "Astro was asking something / nobody could see",
+          "lines": [
+            "gap",
+            {
+              "dim": "Astro 7.5.3, hidden behind tail:"
+            },
+            {
+              "bad": "may it install a package?"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Python sample",
+      "beats": [
+        {
+          "cap": "A child that inherits / an open pipe just waits",
+          "lines": [
+            {
+              "code": "input('Continue? [y/N] ')"
+            },
+            "gap",
+            {
+              "out": "inherited still waiting after 5 seconds"
+            }
+          ],
+          "bad": ["still waiting"]
+        },
+        {
+          "cap": "Give it DEVNULL as stdin / and it fails at once",
+          "lines": [
+            "gap",
+            {
+              "code": "stdin=subprocess.DEVNULL"
+            },
+            {
+              "out": "DEVNULL exit 1 EOFError: EOF when reading a line"
+            }
+          ],
+          "mark": ["exit 1"]
+        },
+        {
+          "cap": "Now the agent has / an error it can act on",
+          "mark": ["EOFError"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["git and ssh need more", "They ask the terminal. See below."],
+  "seconds": 26
+}

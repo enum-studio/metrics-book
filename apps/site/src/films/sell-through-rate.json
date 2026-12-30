@@ -1,0 +1,80 @@
+{
+  "title": "See one shop get three rates",
+  "page": "/glossary/sell-through-rate/",
+  "made": "2026-12-30",
+  "about": "Sell-through rate is the share of available stock that sold. The same demo shop had 14.0% in a month and 65.7% in a year, so name the period.",
+  "steps": [
+    "Sell-through is items sold less items returned, divided by opening stock plus stock received.",
+    "One demo shop had 14.0% in October 2026, 28.5% from July to September 2026, and 65.7% in 2025.",
+    "A longer period has more days to sell in, so a rate without its period means nothing.",
+    "A product at 95% after three weeks has nearly run out, and you may have sold more if you had bought more."
+  ],
+  "note": "The same demo shop each time, read on 27 December 2026. The 95% is the page's example.",
+  "still": {
+    "kind": "bars",
+    "title": "One shop, sell-through",
+    "bars": [
+      ["A month", 14.0, "14.0%", "soft"],
+      ["A year", 65.7, "65.7%"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "most": 100,
+      "title": "One demo shop",
+      "beats": [
+        {
+          "cap": "Of the stock you had, / a month sold 14.0%",
+          "bars": [["October 2026", 14.0, "14.0%"]]
+        },
+        {
+          "cap": "The same shop over / longer periods",
+          "bars": [
+            ["Jul to Sep 2026", 28.5, "28.5%"],
+            ["All of 2025", 65.7, "65.7%"]
+          ]
+        },
+        {
+          "cap": "More days, higher rate. / Always name the period.",
+          "mark": ["October 2026", "All of 2025"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Sell-through rate",
+      "beats": [
+        {
+          "cap": "It's what sold and stayed, / over what you had",
+          "lines": [
+            {
+              "code": "sold - returned"
+            },
+            {
+              "code": "-----------------------"
+            },
+            {
+              "code": "opening stock + received"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "And high isn't always good: / it's nearly sold out",
+          "cards": [["After three weeks", "95%", "low"]]
+        },
+        {
+          "cap": "You may have sold more / if you'd bought more",
+          "hold": 0.4
+        }
+      ]
+    }
+  ],
+  "end": ["Comparing two seasons?", "How to do it fairly is below."],
+  "seconds": 23
+}

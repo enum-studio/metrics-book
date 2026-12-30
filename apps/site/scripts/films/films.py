@@ -1,7 +1,9 @@
 """Draws the site's films into apps/site/public/films.
 
 A film is a list of shots of the public demo or of a terminal: captions, where
-the view moves, what is marked and where the pointer clicks. Every frame is
+the view moves, what is marked and where the pointer clicks. A story
+(stories.py) is a film of a post's or a glossary word's own example, without a
+screen, and needs no captures: give any empty folder. Every frame is
 drawn by film.js in a browser and joined by ffmpeg, so the text stays sharp and
 a film can be made again when a screen changes. Each has a wide cut and a tall
 one for phones, and no sound.
@@ -29,6 +31,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 from shots import FILMS, Shot
+from stories import names, shot, stamp
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
@@ -68,14 +71,14 @@ def style() -> str:
     )
 
 
-def sheet(film: Shot, cut: str, captures: Path, folder: Path) -> Path:
+def sheet(name: str, film: Shot, cut: str, captures: Path, folder: Path) -> Path:
     for window in film["windows"]:
         for image in window.get("images", []):
             file = captures / image[0]
             if not file.is_file():
                 raise SystemExit(f"{file} is missing: run captures.py")
             image[0] = file.as_uri()
-    page = folder / "film.html"
+    page = folder / f"{name}.html"
     page.write_text(
         f'<!doctype html><meta charset="utf-8"><style>{style()}</style>'
         f'<div class="film {cut}" data-glow="home"></div>'
@@ -98,15 +101,25 @@ def draw(job: tuple[Path, str, list[tuple[int, float]], Path]) -> None:
             "document.fonts.ready.then(() =>"
             " Promise.all([...document.images].map(image => image.decode())))"
         )
+        if wrong := tab.evaluate("fit()"):
+            raise SystemExit(f"{page.stem} {cut}: {'; '.join(wrong)}")
+        # A film stands still most of the time: a frame like the last is a link.
+        last, drawn = "", folder
         for number, moment in moments:
-            tab.evaluate("t => render(t)", moment)
-            tab.screenshot(path=folder / f"{number:05d}.jpg", type="jpeg", quality=96)
+            looks = tab.evaluate("t => { render(t); return film.innerHTML }", moment)
+            frame = folder / f"{number:05d}.jpg"
+            if looks == last:
+                os.link(drawn, frame)
+                continue
+            tab.screenshot(path=frame, type="jpeg", quality=96)
+            last, drawn = looks, frame
         browser.close()
 
 
 def join(frames: Path, name: str, cut: str) -> list[Path]:
     """The film twice: AV1, less than half the size at the same sharpness, and
-    H.264 for a browser that can't play AV1."""
+    H.264 for a browser that can't play AV1. A story has no picture in it and is
+    small as it is, so it is written once, for every browser."""
     # The frames are JPEGs, whose colours are stored another way than a
     # video's: without the conversion every green comes out stronger.
     colours = (
@@ -120,12 +133,16 @@ def join(frames: Path, name: str, cut: str) -> list[Path]:
     source += ["-i", str(frames / "%05d.jpg"), "-vf"]
     av1 = [colours + "yuv420p10le", "-c:v", "libsvtav1", "-preset", "3", "-crf", "50"]
     h264 = [colours + "yuv420p", "-c:v", "libx264", "-preset", "veryslow"]
-    h264 += ["-crf", "29", "-tune", "animation"]
+    h264 += ["-crf", "29" if name in FILMS else "31", "-tune", "animation"]
+    if name not in FILMS:
+        # More of the bytes for the soft green behind the windows.
+        h264 += ["-aq-mode", "3"]
     if cut == "tall":
         # Keeps the film at level 4.0, which an old phone's chip plays.
         h264 += ["-refs", "4"]
     written = []
-    for kind, codec in (("av1.mp4", av1), ("mp4", h264)):
+    kinds = {"av1.mp4": av1, "mp4": h264} if name in FILMS else {"mp4": h264}
+    for kind, codec in kinds.items():
         out = OUT / f"{name}-{cut}.{kind}"
         quiet = {**os.environ, "SVT_LOG": "1"}
         subprocess.run([*source, *codec, *tags, str(out)], check=True, env=quiet)
@@ -134,10 +151,10 @@ def join(frames: Path, name: str, cut: str) -> list[Path]:
 
 
 def make(name: str, cut: str, captures: Path, stills: list[float]) -> list[Path]:
-    film = FILMS[name](cut)
+    film = FILMS[name](cut) if name in FILMS else shot(name, cut)
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
-        page = sheet(film, cut, captures, folder)
+        page = sheet(name, film, cut, captures, folder)
         if stills:
             kept = captures / "stills" / f"{name}-{cut}"
             kept.mkdir(parents=True, exist_ok=True)
@@ -153,20 +170,22 @@ def make(name: str, cut: str, captures: Path, stills: list[float]) -> list[Path]
         ]
         with ProcessPoolExecutor(WORKERS) as pool:
             list(pool.map(draw, jobs))
+        if name not in FILMS:
+            stamp(name, film["length"])
         return join(folder, name, cut)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("captures", type=Path, help="the folder captures.py filled")
-    parser.add_argument("films", nargs="*", help=f"any of {', '.join(FILMS)}")
+    parser.add_argument("films", nargs="*", help="a name in shots.py or src/films/")
     parser.add_argument("--cut", choices=SIZES, help="one cut only")
     parser.add_argument("--stills", help="draw only these seconds, to look at")
     arguments = parser.parse_args()
     captures = arguments.captures.resolve()
     stills = [float(second) for second in (arguments.stills or "").split(",") if second]
     OUT.mkdir(parents=True, exist_ok=True)
-    for name in arguments.films or FILMS:
+    for name in arguments.films or [*FILMS, *names()]:
         for cut in [arguments.cut] if arguments.cut else SIZES:
             for path in make(name, cut, captures, stills):
                 size = f" {path.stat().st_size // 1024} KB" if path.is_file() else ""

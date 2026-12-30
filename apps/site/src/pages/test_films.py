@@ -1,5 +1,6 @@
 """Check the films: each is on a page with both cuts and its text, stays small,
-and loads nothing but its still until a visitor plays it.
+and loads nothing but its still until a visitor plays it. A story is a film too:
+its file in src/films/ names the page that opens with it.
 """
 
 import json
@@ -58,9 +59,15 @@ PAGES = {
     ],
     "ask-in-search": ["ask/"],
 }
+STORIES = {
+    file.stem: json.loads(file.read_text())["page"].strip("/") + "/"
+    for file in sorted((SITE / "src/films").glob("*.json"))
+}
+PAGES |= {story: [page] for story, page in STORIES.items()}
 SHOWN = [(film, path) for film, paths in PAGES.items() for path in paths]
 # The repository keeps every version of a film for good.
 LARGEST = 4 * 1024 * 1024
+LARGEST_STORY = 600 * 1024
 
 
 def test_every_film_has_both_cuts_and_a_page() -> None:
@@ -70,9 +77,11 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
         for film in PAGES
         for cut in ("wide", "tall")
         for kind in ("av1.mp4", "mp4", "webp")
+        if not (film in STORIES and kind == "av1.mp4")
     }
     for file in FILMS.iterdir():
-        assert file.stat().st_size <= LARGEST, file.name
+        story = file.stem.removesuffix("-wide").removesuffix("-tall") in STORIES
+        assert file.stat().st_size <= (LARGEST_STORY if story else LARGEST), file.name
     for film in FILMS.glob("*.mp4"):
         # The index stands before the picture, so it plays while it loads.
         head = film.read_bytes()
@@ -83,8 +92,10 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
 def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
     html = (DIST / path / "index.html").read_text()
     for cut in ("wide", "tall"):
-        small = html.index(f"/films/{film}-{cut}.av1.mp4?v=")
-        assert small < html.index(f"/films/{film}-{cut}.mp4?v="), "the small one first"
+        every = html.index(f"/films/{film}-{cut}.mp4?v=")
+        if film not in STORIES:
+            small = html.index(f"/films/{film}-{cut}.av1.mp4?v=")
+            assert small < every, "the small one first"
         assert f"/films/{film}-{cut}.webp?v=" in html
     words = re.search(r'<div id="[\w-]+-words" hidden[^>]*>(.*?)</div>', html, re.S)
     assert words and words[1].count("<li") >= 3, "read aloud, not on screen"

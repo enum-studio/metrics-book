@@ -1,0 +1,85 @@
+{
+  "title": "See a lifetime value with no guessing",
+  "page": "/glossary/customer-lifetime-value/",
+  "made": "2026-12-30",
+  "about": "Don't guess how many years a customer stays. Count the gross profit of the first year: in a demo shop €202.44, twice what each customer cost to win.",
+  "steps": [
+    "The common sum is order value times orders a year times years, and the years are a guess.",
+    "Count one year instead, as gross profit. For customers who first ordered in 2025 in a demo shop it was €202.44 each.",
+    "Each cost about €101 to win, so it was earned back 2.0 times.",
+    "Leave out customers whose year isn't over. Someone who came in September has had only four months, and pulls the average down."
+  ],
+  "note": "Our demo shop, read on 27 December 2026. Only customers whose first year is over.",
+  "still": {
+    "kind": "bars",
+    "title": "Per new customer",
+    "bars": [
+      ["Earns", 202.44, "€202.44"],
+      ["Costs", 101, "about €101", "soft"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Lifetime value",
+      "beats": [
+        {
+          "cap": "The common sum for / a customer's lifetime",
+          "lines": [
+            {
+              "code": "order value"
+            },
+            {
+              "code": "x orders a year"
+            },
+            {
+              "code": "x years"
+            }
+          ]
+        },
+        {
+          "cap": "But the years / are a guess",
+          "bad": ["x years"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Each customer", ""],
+      "beats": [
+        {
+          "cap": "Count one year instead, / in profit, not sales",
+          "rows": [["Gross profit, year one", "€202.44"]],
+          "mark": ["€202.44"]
+        },
+        {
+          "cap": "It earned back its cost / 2.0 times",
+          "rows": [
+            ["Cost to win", "about €101"],
+            ["= Earned back", "2.0 times"]
+          ],
+          "mark": ["2.0 times"]
+        }
+      ],
+      "title": "First ordered in 2025"
+    },
+    {
+      "kind": "lanes",
+      "lanes": ["A year ago", "September"],
+      "most": 12,
+      "title": "Time to buy",
+      "beats": [
+        {
+          "cap": "Count only customers who've / had their whole year",
+          "blocks": [["A year ago", 0, 12, "12 months"]]
+        },
+        {
+          "cap": "Four months would drag / the average down",
+          "blocks": [["September", 8, 12, "4 months", "low"]]
+        }
+      ]
+    }
+  ],
+  "end": ["Why profit, and not sales", "It's under the video."],
+  "seconds": 23
+}

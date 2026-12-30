@@ -1,0 +1,75 @@
+{
+  "title": "See one extra column add rows to a list",
+  "page": "/blog/drill-down-rows-dont-add-up/",
+  "made": "2026-12-30",
+  "about": "Drill down to the orders behind a number, add the brand column, and 61 orders turn into 72 rows. An order with two brands is listed twice.",
+  "steps": [
+    "In a test on a sample shop, a category showed 61 orders, and the list behind it had 61 rows.",
+    "Show the brand as a column, and the list has 72 rows.",
+    "A small example shows why: order 1 holds a red and a blue item, so its 120 is there twice.",
+    "Offer only columns with one value per row. If one has more, say it: 72 rows, 61 orders."
+  ],
+  "note": "The counts are from a test on a sample shop with made-up orders, August 2026. The three-order example is made up too. Row labels are shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Orders", "61"],
+      ["Rows in the list", "72", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Sample shop",
+      "head": ["List", "Rows", "Number"],
+      "beats": [
+        {
+          "cap": "You click 61 orders / and get 61 rows",
+          "rows": [["One category", "61", "61"]]
+        },
+        {
+          "cap": "Add the brand column, / and there are 72",
+          "rows": [["With brand", "72", "61"]],
+          "bad": ["72"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Orders joined to lines",
+      "head": ["id", "brand", "amount"],
+      "beats": [
+        {
+          "cap": "Why? Three orders, / one of them with two brands",
+          "rows": [
+            ["1", "Red", "120"],
+            ["1", "Blue", "120 "],
+            ["2", "Red", "80"],
+            ["3", "Red", "100"]
+          ]
+        },
+        {
+          "cap": "Order 1 is listed twice, / and so is its 120",
+          "bad": ["120"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Can a column add rows? / Then say both counts",
+          "cards": [
+            ["Rows", "72", "low"],
+            ["Orders", "61", "good"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Averages and stock break too", "Five reasons, under the video."],
+  "seconds": 21
+}

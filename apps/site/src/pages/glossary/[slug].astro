@@ -9,6 +9,7 @@ import KeepReading from "../../components/article/KeepReading.astro";
 import Table from "../../components/article/Table.astro";
 import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { jsonLd } from "../../lib/articles";
+import { storyOf } from "../../lib/films";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
 
@@ -19,6 +20,7 @@ const { entry } = Astro.props;
 const word = entry.data;
 const { Content } = await render(entry);
 const path = `/glossary/${entry.id}/`;
+const story = storyOf(path);
 const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.replace(".", "/")}`;
 ---
 
@@ -68,6 +70,7 @@ const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.re
       )
     }
     <div class="prose">
+      {story && <FilmPlayer story={story} />}
       <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer }} />
       {
         word.mixed.length > 0 && (

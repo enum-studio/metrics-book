@@ -18,7 +18,7 @@ The browser's own formatter does most of the work, with one catch: ask `Intl.Num
 
 **After:** if the largest number in the column reaches 10,000, the whole column is short: `12.3K`, `9.87K`. Under 10,000 the whole column stays in full.
 
-Three digits keep rows apart that two would merge. 9,026,418 and 9,400,000 are both `9M` at two, and `9.03M` and `9.4M` at three.
+Three digits keep rows apart that two would merge. 9,026,418 and 8,960,000 are both `9M` at two, and `9.03M` and `8.96M` at three.
 
 One exception sits inside a short column. A number under 1,000 is no shorter in short form, so 412 stays 412.
 

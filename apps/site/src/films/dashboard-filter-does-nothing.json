@@ -1,0 +1,92 @@
+{
+  "title": "Watch a filter move a number the wrong way",
+  "page": "/blog/dashboard-filter-does-nothing/",
+  "made": "2026-12-30",
+  "about": "Filter on Denmark and ad spend drops from 500 to 300, but the ad table has no country. The filter only picked days. Split by country to catch it.",
+  "steps": [
+    "A made-up shop filters on Denmark: sales go from 680 to 240, and ad spend from 500 to 300.",
+    "But the ad table has no country. It holds 100 for each of five days.",
+    "The filter only picks the days with a Danish order, and counts all of that day's spend.",
+    "Split by country: Denmark 300 plus Germany 300 is 600, but the total is 500."
+  ],
+  "note": "A made-up shop, run in DuckDB 1.5.6 and 2.0.1 by the script in the post. The route runs through a shared calendar with joins that filter both ways.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["DK + DE spend", "600", "low"],
+      ["Total spend", "500"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "The dashboard",
+      "head": ["Figure", "All", "Denmark"],
+      "beats": [
+        {
+          "cap": "Filter on Denmark, / and both numbers drop",
+          "rows": [
+            ["Sales", "680", "240"],
+            ["Ad spend", "500", "300"]
+          ]
+        },
+        {
+          "cap": "But the ad table / has no country",
+          "bad": ["300"],
+          "hold": 0.3
+        }
+      ]
+    },
+    {
+      "kind": "lanes",
+      "title": "Spend counted, days 1 to 5",
+      "lanes": ["Danish order", "German order"],
+      "most": 5,
+      "beats": [
+        {
+          "cap": "It only picks days / with a Danish order",
+          "blocks": [
+            ["Danish order", 0, 1, "1"],
+            ["Danish order", 1, 2, "2"],
+            ["Danish order", 3, 4, "4"]
+          ]
+        },
+        {
+          "cap": "Germany gets days 2, 3, 5. / Day 2 counts twice.",
+          "blocks": [
+            ["German order", 1, 2, "2", "low"],
+            ["German order", 2, 3, "3", "soft"],
+            ["German order", 4, 5, "5", "soft"]
+          ],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "DuckDB",
+      "beats": [
+        {
+          "cap": "Test it: split by country / and add up the parts",
+          "lines": [
+            {
+              "good": "sales: 240 + 440 = 680, total 680"
+            }
+          ]
+        },
+        {
+          "cap": "Spend doesn't add up, / so the filter is wrong",
+          "lines": [
+            {
+              "bad": "spend: 300 + 300 = 600, total 500"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["What to do instead", "Three choices, under the video."],
+  "seconds": 24
+}

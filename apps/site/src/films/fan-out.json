@@ -1,0 +1,72 @@
+{
+  "title": "Watch a join turn €100 into €200",
+  "page": "/glossary/fan-out/",
+  "made": "2026-12-30",
+  "about": "An order of €100 is joined to its two items. The total stands on both rows, and the sum says €200.",
+  "steps": [
+    "One order has a total of €100. It has two items, a shirt and socks.",
+    "Join the order to its items, and its total stands on two rows.",
+    "Sum that column and you have sold for €200. No error is shown.",
+    "Sum before you join, and it is €100."
+  ],
+  "note": "The order is made up, to show the sum.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["The order", "€100"],
+      ["The report", "€200", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Orders",
+      "head": ["Order", "Total"],
+      "beats": [
+        {
+          "cap": "One order, / €100",
+          "rows": [["1001", "€100"]]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Orders joined to their items",
+      "head": ["Order", "Item", "Total"],
+      "beats": [
+        {
+          "cap": "It has two items. / Join them in.",
+          "rows": [
+            ["1001", "Shirt", "€100"],
+            ["1001", "Socks", "€100 "]
+          ]
+        },
+        {
+          "cap": "Now sum the totals",
+          "rows": [["= Sum", "", "€200"]],
+          "bad": ["€200"]
+        },
+        {
+          "cap": "Twice the money, / and no error",
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Sum first, / then join",
+          "steps": [
+            ["Sum the orders", "€100"],
+            ["Then join", "to what you group by"],
+            ["€100", "", "good"]
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["Three ways to stop it", "They're under the video."],
+  "seconds": 17
+}

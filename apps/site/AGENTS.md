@@ -157,6 +157,30 @@ verified-sources commit with the pin. It imports dlt's private
    is finished, and make it again when its screen has changed so much that a
    visitor would not know it, not for each release.
 
+## Tell a post as a film
+
+A post or a glossary word opens with a short film of its own example, a story:
+no screen, only its commands, tables and numbers. One file makes it,
+`src/films/<slug>.json`, and the page shows it without a line in the text.
+
+1. Find the one surprise the page is about and tell only that, in 4 to 7
+   captions and 14 to 32 seconds. The first beat is already the action, and the
+   last one shows the fix working. An example to copy:
+   `src/films/daily-limit-two-clicks.json`.
+2. Every number and output is the page's own. Say in `note` where it was run or
+   that it is made up, and what was shortened. Change the story when the page's
+   numbers change.
+3. A scene is `code`, `table`, `bars`, `cards`, `steps` or `lanes`; the head of
+   each function in `scripts/films/stories.py` says what goes in. Pick what fits
+   this story, so that two films in a row don't look the same. Nobody sets a
+   time: a beat stays as long as it takes to read.
+4. `still` is the thumbnail: one idea, two or three things, never the page's
+   headline again.
+5. Draw it: `films.py <empty folder> <slug> --stills 3,9,15` to look, then
+   without `--stills`, then `stills.py <slug>`. Both refuse a text that doesn't
+   fit. Look at both cuts before you commit. A story is one H.264 file a cut,
+   because it is small as it is.
+
 ## Check
 
 ```bash

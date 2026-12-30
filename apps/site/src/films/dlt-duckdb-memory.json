@@ -1,0 +1,98 @@
+{
+  "title": "Watch two dlt settings save gigabytes",
+  "page": "/blog/dlt-duckdb-memory/",
+  "made": "2026-12-30",
+  "about": "The same dlt load into DuckDB took 2,092 MiB and 19 seconds with the defaults, and 306 MiB and 10 seconds with two settings changed.",
+  "steps": [
+    "A dlt load of a million made-up rows into DuckDB peaks at 2,092 MiB and takes 19 seconds.",
+    "By default dlt hands DuckDB long SQL insert statements, and your own process has to take them apart.",
+    "Two settings change that: files as jsonl, and one load worker.",
+    "The same load then peaks at 306 MiB and takes 10 seconds."
+  ],
+  "note": "dlt 1.31.0 and DuckDB 1.5.6 on a Mac, 28 December 2026, made-up rows, run once each. The code is shortened.",
+  "still": {
+    "kind": "bars",
+    "title": "One dlt load, peak MiB",
+    "bars": [
+      ["Defaults", 2092, "2,092", "low"],
+      ["2 settings", 306, "306", ""]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "load.py",
+      "beats": [
+        {
+          "cap": "A plain dlt load / into DuckDB",
+          "lines": [
+            {
+              "code": "pipeline.run(source)"
+            }
+          ]
+        },
+        {
+          "cap": "A million rows take / two gigabytes",
+          "lines": [
+            {
+              "bad": "peak 2,092 MiB, 19 s"
+            }
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "By default, the rows arrive / as long SQL text",
+          "steps": [
+            ["dlt writes", "insert into ... values"],
+            ["Your process", "takes the text apart", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "load.py",
+      "beats": [
+        {
+          "cap": "Change two settings",
+          "lines": [
+            {
+              "code": "dlt.config[\"load.workers\"] = 1"
+            },
+            {
+              "code": "pipeline.run(source,"
+            },
+            {
+              "code": "    loader_file_format=\"jsonl\")"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Peak memory, MiB",
+      "beats": [
+        {
+          "cap": "Same rows, / far less memory",
+          "bars": [
+            ["Defaults, 19 s", 2092, "2,092", "low"],
+            ["jsonl", 660, "660", "soft"],
+            ["jsonl, 1 worker, 10 s", 306, "306", ""]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "One trap comes with jsonl",
+    "It's under the video, with the script."
+  ],
+  "seconds": 23
+}

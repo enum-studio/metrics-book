@@ -9,7 +9,7 @@ cover: { text: "Continue? [y/N]", note: "A question nobody sees and nobody answe
 related: [blog/retry-timeout-duplicate-orders, blog/mcp-tool-response-too-large, blog/ai-agent-approval-what-was-approved]
 ---
 
-The agent runs your command and nothing comes back. No error, no output, until something times out. Often a program somewhere below your command has asked a question and is waiting for the answer. Start every child process with `stdin=DEVNULL`, and it fails at once instead.
+The agent runs your command and nothing comes back. No error, no output, until something times out. Often a program somewhere below your command has asked a question and is waiting for the answer. Start every child process with `stdin=DEVNULL`: the question then gets no answer at once, and most programs stop with an error instead of waiting.
 
 It happened to us while writing this post. An agent ran `npx astro check` on this site, with the output sent through `tail`, and got nothing for two minutes. Astro 7.5.3 was asking whether it may install a package. The same command with `/dev/null` as stdin ended at once, printed the question, and exited with 0, although it had checked nothing.
 

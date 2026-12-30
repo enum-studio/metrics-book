@@ -1,0 +1,109 @@
+{
+  "title": "Watch column lineage go from 10 s to 0.024 s",
+  "page": "/blog/sqlglot-column-lineage-slow/",
+  "made": "2026-12-30",
+  "about": "sqlglot's lineage() slows with the square of a table's width. One call for all columns with trim_selects=False takes 0.024 s for 200.",
+  "steps": [
+    "A script calls sqlglot's lineage once for each column. For 200 columns it takes 10.209 seconds.",
+    "Twice the columns costs about four times the time or more.",
+    "With trimming on, sqlglot copies the whole query 600 times.",
+    "One call for all columns with trim_selects=False takes 0.024 seconds."
+  ],
+  "note": "A made-up query, sqlglot 30.24.0 and Python 3.12, best of three on a Mac on 28 December 2026. The profile is a run with one prepared query.",
+  "still": {
+    "kind": "bars",
+    "title": "Lineage for 200 columns",
+    "bars": [
+      ["Before", 10.209, "10.209 s", "low"],
+      ["After", 0.024, "0.024 s"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "wide.py, shortened",
+      "beats": [
+        {
+          "cap": "One lineage call / for each column",
+          "lines": [
+            {
+              "code": "for i in range(200):"
+            },
+            {
+              "code": "    lineage(f\"c{i}\", sql, schema)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "A call per column",
+      "head": ["Columns", "Time"],
+      "beats": [
+        {
+          "cap": "Twice the columns takes / about four times as long",
+          "rows": [
+            ["50", "0.467 s"],
+            ["100", "2.354 s"],
+            ["200", "10.209 s"]
+          ],
+          "bad": ["10.209 s"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "cProfile, 200 columns",
+      "beats": [
+        {
+          "cap": "It copies the whole query / 600 times",
+          "lines": ["copy: called 600 times", "7.99 of 8.69 seconds"],
+          "bad": ["600"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix",
+      "beats": [
+        {
+          "cap": "Ask for all columns once, / and don't trim",
+          "lines": [
+            {
+              "code": "lineage(None, sql, schema,"
+            },
+            {
+              "code": "        dialect=\"duckdb\","
+            },
+            {
+              "code": "        trim_selects=False)"
+            }
+          ],
+          "mark": ["None", "trim_selects=False"]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "200 columns",
+      "beats": [
+        {
+          "cap": "Each change helps. Both: / 0.024 s",
+          "bars": [
+            ["Call per column", 10.209, "10.209 s", "low"],
+            ["No trimming", 7.536, "7.536 s", "low"],
+            ["One call", 3.002, "3.002 s", "soft"],
+            ["Both", 0.024, "0.024 s"]
+          ],
+          "hold": 0.8
+        }
+      ]
+    }
+  ],
+  "end": [
+    "When you can't use one call",
+    "That, and a safe cache, are under the video."
+  ],
+  "seconds": 28
+}
