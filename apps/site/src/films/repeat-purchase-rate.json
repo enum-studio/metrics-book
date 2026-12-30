@@ -1,0 +1,72 @@
+{
+  "title": "See why every buyer gets 90 days",
+  "page": "/glossary/repeat-purchase-rate/",
+  "made": "2026-12-30",
+  "about": "Repeat purchase rate is the share of new customers who buy again within a set time. Customers whose time isn't up have no rate yet, not 0%.",
+  "steps": [
+    "Give each new customer the same 90 days to buy again, so March and June can be compared.",
+    "Last month's customers haven't had their 90 days, so leave them out. They have no rate yet, not 0%.",
+    "In a demo shop, 35.1% of those who first ordered in 2025 bought again within 90 days, and 35.7% within 365.",
+    "The median time to the second order was 35 days."
+  ],
+  "note": "Our demo shop, a made-up fashion shop, read on 27 December 2026. The two rates don't cover quite the same customers.",
+  "still": {
+    "kind": "cards",
+    "cards": [["Bought again in 90 days", "35.1%"]]
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "lanes": ["March", "June", "Last month"],
+      "most": 9,
+      "title": "First order, then the window",
+      "beats": [
+        {
+          "cap": "Give every new customer / the same 90 days",
+          "blocks": [
+            ["March", 0, 3, "90 days"],
+            ["June", 3, 6, "90 days"]
+          ]
+        },
+        {
+          "cap": "Last month's buyers / haven't had theirs yet",
+          "blocks": [["Last month", 7, 9, "not yet", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "So leave them out. / Don't show a zero.",
+          "cards": [
+            ["Last month, wrong", "0%", "low"],
+            ["Last month, right", "no rate", "good"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["First ordered in 2025", ""],
+      "beats": [
+        {
+          "cap": "Who had their 90 days? / 35.1% bought again",
+          "rows": [["Within 90 days", "35.1%"]],
+          "mark": ["35.1%"]
+        },
+        {
+          "cap": "A whole year adds little, / so 90 days is enough",
+          "rows": [
+            ["Within 365 days", "35.7%"],
+            ["Median days to 2nd order", "35"]
+          ],
+          "hold": 0.5
+        }
+      ],
+      "title": "A made-up fashion shop"
+    }
+  ],
+  "end": ["Which window fits you?", "How to find yours is below."],
+  "seconds": 22
+}

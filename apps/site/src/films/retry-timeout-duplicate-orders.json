@@ -1,0 +1,97 @@
+{
+  "title": "Watch one click turn into three orders",
+  "page": "/blog/retry-timeout-duplicate-orders/",
+  "made": "2026-12-30",
+  "about": "A shop saves the order but answers late. The client times out and tries again, three times. With one key per click, it stays one order.",
+  "steps": [
+    "A toy shop saves an order at once and answers a second later.",
+    "The client gives up after 0.3 seconds, calls it failed and sends again, three tries in all.",
+    "Without a key the shop ends up with 3 orders.",
+    "With one key sent on every try, it has 1 order.",
+    "A timeout means the outcome is unknown, so look before you click again."
+  ],
+  "note": "A toy shop and client that run on one machine; the order is made up. The post has the code.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Clicks", "1"],
+      ["Orders", "3", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "lanes": ["Your app", "Shop"],
+      "most": 12,
+      "beats": [
+        {
+          "cap": "The shop saves the order, / but answers late",
+          "blocks": [
+            ["Your app", 0, 3, "Order", "soft"],
+            ["Shop", 0, 3, "1st"]
+          ]
+        },
+        {
+          "cap": "After 0.3 seconds the app / says \"failed\"",
+          "blocks": [["Your app", 3, 6, "Fail?", "low"]]
+        },
+        {
+          "cap": "So it sends again, / and again",
+          "blocks": [
+            ["Your app", 6, 9, "Retry", "soft"],
+            ["Shop", 6, 9, "2nd", "low"],
+            ["Your app", 9, 12, "Retry", "soft"],
+            ["Shop", 9, 12, "3rd", "low"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The toy, run",
+      "beats": [
+        {
+          "cap": "Make one key per click, / send it every try",
+          "lines": [
+            {
+              "code": "key = str(uuid.uuid4())"
+            },
+            {
+              "code": "order({\"Idempotency-Key\": key})"
+            }
+          ]
+        },
+        {
+          "cap": "Same three tries: / one order",
+          "lines": [
+            "gap",
+            "without a key: 3 orders",
+            {
+              "good": "with a key: 1 order"
+            }
+          ],
+          "bad": ["3 orders"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Came back", "You say"],
+      "beats": [
+        {
+          "cap": "No answer isn't \"no\". / Look before you retry.",
+          "rows": [
+            ["A refusal", "Not done"],
+            ["A timeout", "Unknown"]
+          ],
+          "bad": ["Unknown"]
+        }
+      ]
+    }
+  ],
+  "end": ["Four outcomes, not two", "When each is true is under the video."],
+  "seconds": 25
+}

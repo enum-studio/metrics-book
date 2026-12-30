@@ -1,0 +1,110 @@
+{
+  "title": "Watch a wrong unit test slip past SQLMesh",
+  "page": "/blog/dbt-core-fusion-sqlmesh/",
+  "made": "2026-12-30",
+  "about": "A unit test made wrong on purpose stops dbt Core. SQLMesh reads the same dbt project, never runs the test and builds the model.",
+  "steps": [
+    "A unit test in a small dbt project is made wrong on purpose. It expects 123456 where the answer is 10.",
+    "dbt Core stops at it, with FAIL 1 and ERROR=1.",
+    "SQLMesh reads the same dbt project. sqlmesh test exits with 0, and sqlmesh plan builds the seed and the model.",
+    "Once the project was rewritten in SQLMesh's own format, a broken unit test stopped the plan."
+  ],
+  "note": "Run with dbt Core 1.12.8 and SQLMesh 0.237.0 on four made-up orders. The test and the output are shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["dbt build", "FAIL 1", "low"],
+      ["sqlmesh test", "exit 0"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "A dbt unit test, shortened",
+      "beats": [
+        {
+          "cap": "This unit test is wrong / on purpose",
+          "lines": [
+            {
+              "code": "given:  paid 10, test 999"
+            },
+            {
+              "code": "expect: sales 123456"
+            }
+          ],
+          "bad": ["123456"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The dbt project",
+      "beats": [
+        {
+          "cap": "dbt Core stops at it",
+          "lines": [
+            {
+              "cmd": "dbt build"
+            },
+            {
+              "bad": "FAIL 1"
+            },
+            {
+              "bad": "ERROR=1"
+            }
+          ]
+        },
+        {
+          "cap": "SQLMesh reads the project / and says nothing",
+          "lines": [
+            "gap",
+            {
+              "cmd": "sqlmesh test"
+            },
+            "exit 0"
+          ],
+          "mark": ["exit 0"]
+        },
+        {
+          "cap": "Its plan builds the model / anyway",
+          "lines": [
+            {
+              "cmd": "sqlmesh plan"
+            },
+            {
+              "dim": "builds the seed and the model"
+            }
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Rewritten in SQLMesh's own format",
+      "beats": [
+        {
+          "cap": "In its own format, a broken / test stops the plan",
+          "lines": [
+            {
+              "cmd": "sqlmesh plan dev"
+            },
+            {
+              "good": "Cannot generate plan due to"
+            },
+            {
+              "good": "failing test(s)"
+            }
+          ],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Which dbt do you get?",
+    "Four names and two licences, under the video."
+  ],
+  "seconds": 27
+}

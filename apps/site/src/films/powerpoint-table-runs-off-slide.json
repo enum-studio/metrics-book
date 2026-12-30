@@ -1,0 +1,103 @@
+{
+  "title": "Watch a table run off the slide",
+  "page": "/blog/powerpoint-table-runs-off-slide/",
+  "made": "2026-12-30",
+  "about": "A generated PowerPoint file says the table is 418 pt tall. Wrapped text needs 1606 pt. Count the lines before you save, and pick a size that fits.",
+  "steps": [
+    "A script puts 18 products in a table 5.8 inches tall on one slide.",
+    "The file says the table is 418 pt tall, but its wrapped text needs 1606 pt, on a slide of 540 pt.",
+    "In LibreOffice the slide ends partway through the sixth product.",
+    "Counting the wrapped lines gives a size of 12.42 pt, and the table then ends at 507 of 540."
+  ],
+  "note": "Made-up products, built with python-pptx 1.0.2 and drawn with LibreOffice 26.8, not opened in PowerPoint. The commands and output are shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["File, in pt", "418"],
+      ["Text, in pt", "1606", "low"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "18 products in a table. / The file says it fits.",
+          "lines": [
+            {
+              "cmd": "python check.py naive.pptx"
+            },
+            {
+              "out": "file says 418 pt tall,"
+            }
+          ],
+          "mark": ["418"]
+        },
+        {
+          "cap": "Wrap the words, and the / text needs far more",
+          "lines": [
+            {
+              "out": "text needs 1606 pt,"
+            },
+            {
+              "out": "ends at 1696 of 540"
+            }
+          ],
+          "bad": ["1606", "1696"]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Height of the same 19 rows",
+      "beats": [
+        {
+          "cap": "Drawn in LibreOffice, it / ends at the sixth product",
+          "bars": [
+            ["Slide", 540, "540 pt", "soft"],
+            ["Needs", 1606, "1606 pt", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "So count the lines first, / and pick the size",
+          "lines": [
+            {
+              "cmd": "python fit.py"
+            },
+            {
+              "out": "12.42 pt"
+            }
+          ],
+          "mark": ["12.42 pt"]
+        },
+        {
+          "cap": "Now all 18 products / end on the slide",
+          "lines": [
+            "gap",
+            {
+              "cmd": "python check.py fitted.pptx"
+            },
+            {
+              "out": "file says 417 pt tall,"
+            },
+            {
+              "out": "text needs 417 pt,"
+            },
+            {
+              "good": "ends at 507 of 540"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["Run the example yourself", "The three scripts are in the post."],
+  "seconds": 28
+}

@@ -1,0 +1,77 @@
+{
+  "title": "Watch today make you look behind",
+  "page": "/glossary/month-to-date/",
+  "made": "2026-12-30",
+  "about": "Month to date goes wrong when today is in the plan but not in the sales. On 27 December a demo shop looked €20,193 behind, but was €3,558 behind.",
+  "steps": [
+    "On 27 December 2026 a demo shop showed it was €20,193 behind plan this month.",
+    "Its sales are loaded each night, so today had a plan and no sales yet.",
+    "Today's plan alone was €16,635 of that gap.",
+    "Compared to yesterday, on both sides, it was €3,558 behind.",
+    "Keep today's orders in the total, and write the date next to each comparison: to 26 Dec."
+  ],
+  "note": "Our demo shop on 27 December 2026. Its sales are loaded each night.",
+  "still": {
+    "kind": "bars",
+    "title": "Behind plan",
+    "bars": [
+      ["With today", 20193, "€20,193", "low"],
+      ["Without", 3558, "€3,558"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "27 December. This month's / sales look far behind",
+          "cards": [["Behind plan this month", "€20,193", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "lanes",
+      "lanes": ["Plan", "Sales"],
+      "most": 27,
+      "title": "Not to scale",
+      "beats": [
+        {
+          "cap": "The plan for today / is there from midnight",
+          "blocks": [
+            ["Plan", 0, 20, "1 to 26 Dec", "soft"],
+            ["Plan", 20, 27, "27th"]
+          ]
+        },
+        {
+          "cap": "Today's sales aren't / loaded until tonight",
+          "blocks": [
+            ["Sales", 0, 20, "1 to 26 Dec", "soft"],
+            ["Sales", 20, 27, "none yet", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Against plan", ""],
+      "beats": [
+        {
+          "cap": "That one day's plan / is most of the gap",
+          "rows": [
+            ["Behind, today counted", "€20,193"],
+            ["Today's plan alone", "-€16,635"]
+          ],
+          "bad": ["-€16,635"]
+        },
+        {
+          "cap": "Stop both sides at / yesterday: €3,558 behind",
+          "rows": [["= Behind, to 26 Dec", "€3,558"]],
+          "mark": ["€3,558"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Three more places it bites", "The first of the month is one."],
+  "seconds": 22
+}

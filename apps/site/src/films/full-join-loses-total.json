@@ -1,0 +1,107 @@
+{
+  "title": "Watch one row lose the ad spend total",
+  "page": "/blog/full-join-loses-total/",
+  "made": "2026-12-30",
+  "about": "Ad spend is one total of 100, copied onto every order. A full join adds one more order afterwards, and that row gets NULL, with no error.",
+  "steps": [
+    "Every order row should show the same ad spend total, 100.",
+    "Cross join the total to the sales, then full join the refunds. Order 4 is only known by the refunds.",
+    "Orders 1 to 3 show 100. Order 4 shows NULL, and there is no error.",
+    "Join the total last, after the full join, and all four rows show 100."
+  ],
+  "note": "The orders, refunds and ad spend are made up. The answer is DuckDB's, as the post shows it. The queries and column names are shortened.",
+  "still": {
+    "kind": "table",
+    "head": ["order_id", "ad_spend"],
+    "rows": [
+      ["1", "100"],
+      ["2", "100"],
+      ["3", "100"],
+      ["4", "NULL"]
+    ],
+    "bad": ["NULL"]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Every row should show 100",
+      "beats": [
+        {
+          "cap": "Put the ad total on sales, / then add the refunds",
+          "lines": [
+            {
+              "code": "from s"
+            },
+            {
+              "code": "cross join total"
+            },
+            {
+              "code": "full join r using (order_id)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "DuckDB answers",
+      "head": ["order", "sales", "ads", "refund"],
+      "beats": [
+        {
+          "cap": "Three rows / look right",
+          "rows": [
+            ["1", "100", "100", "NULL"],
+            ["2", "50", "100", "20"],
+            ["3", "80", "100", "NULL"]
+          ]
+        },
+        {
+          "cap": "Order 4 came last, / so it has no ad spend",
+          "rows": [["4", "NULL", "NULL", "30"]]
+        },
+        {
+          "cap": "No error, / no warning",
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix",
+      "beats": [
+        {
+          "cap": "Build the full list first, / join the total last",
+          "lines": [
+            {
+              "code": "from (s full join r using (order_id))"
+            },
+            {
+              "good": "cross join total"
+            }
+          ],
+          "mark": ["cross join total"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Total joined last",
+      "head": ["order_id", "ad_spend"],
+      "beats": [
+        {
+          "cap": "All four rows / show 100",
+          "rows": [
+            ["1", "100"],
+            ["2", "100"],
+            ["3", "100"],
+            ["4", "100"]
+          ],
+          "mark": ["100"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Dates hide it even better", "See how, under the video."],
+  "seconds": 27
+}

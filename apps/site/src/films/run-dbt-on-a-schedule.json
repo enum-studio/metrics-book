@@ -1,0 +1,96 @@
+{
+  "title": "Watch two dbt runs double the new rows",
+  "page": "/blog/run-dbt-on-a-schedule/",
+  "made": "2026-12-30",
+  "about": "Two dbt runs start one second apart. Both succeed and the table has 7 rows for 5 orders. A lock stops the second run.",
+  "steps": [
+    "An incremental model holds three orders. Two more arrive, and dbt run is started twice, one second apart.",
+    "Both runs read the same highest id before either had committed, so both add the two new orders.",
+    "Both exit 0. The table has 7 rows for 5 orders, with a total of 350 where the orders add up to 290.",
+    "With a lock, a second run prints that another run holds the lock, and does not start."
+  ],
+  "note": "Made-up orders on Postgres 18.6 with dbt Core 1.12.8, with a five second sleep in the model. The lock is shown with sleep in place of dbt, and the commands are shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Orders", "5"],
+      ["Rows", "7", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "lanes": ["Run 1", "Run 2"],
+      "title": "dbt run, twice, one second apart",
+      "most": 10,
+      "beats": [
+        {
+          "cap": "A second run starts before / the first is done",
+          "blocks": [
+            ["Run 1", 0, 5, "Read max(id)", "soft"],
+            ["Run 2", 1, 6, "Read max(id)", "soft"]
+          ]
+        },
+        {
+          "cap": "Both read the same max(id), / so both add the new orders",
+          "blocks": [
+            ["Run 1", 5, 9, "Add 2 orders"],
+            ["Run 2", 6, 10, "Add 2 again", "low"]
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "After two green runs",
+      "head": ["", "Should be", "Table has"],
+      "beats": [
+        {
+          "cap": "Both exit 0. / The numbers are wrong.",
+          "rows": [
+            ["Rows", "5", "7"],
+            ["Total", "290", "350"]
+          ],
+          "bad": ["7", "350"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Take a lock first. / Sleep stands in for dbt",
+          "lines": [
+            {
+              "cmd": "python3 once.py dbt.lock sleep 5 &"
+            }
+          ]
+        },
+        {
+          "cap": "Now the second run / doesn't start",
+          "lines": [
+            {
+              "cmd": "python3 once.py dbt.lock echo ran"
+            },
+            {
+              "good": "another run holds the lock,"
+            },
+            {
+              "good": "not starting"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Cron, systemd or Airflow?",
+    "What each does with a second run is below."
+  ],
+  "seconds": 26
+}

@@ -1,0 +1,97 @@
+{
+  "title": "See one report show two answers",
+  "page": "/glossary/row-level-security/",
+  "made": "2026-12-30",
+  "about": "Row-level security lets two people open the same report and each see only their own rows. Test exports, totals and AI agents too.",
+  "steps": [
+    "Two country managers open the same report, and each sees only their own country.",
+    "The rule belongs to the data, so there are no copies to open by mistake and no filter to remove.",
+    "The common mistake is to check only the report. Exports, scheduled emails, totals, saved answers and AI agents can leak.",
+    "Test as a person who may see one country: each try should give only that country, or a clear no."
+  ],
+  "note": "No figures: this shows how it works and the page's five-minute test.",
+  "still": {
+    "kind": "table",
+    "title": "One report",
+    "head": ["Who opens it", "Sees"],
+    "rows": [
+      ["Manager 1", "Country 1"],
+      ["Manager 2", "Country 2"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["Who opens it", "They see"],
+      "beats": [
+        {
+          "cap": "Two managers open / the same report",
+          "rows": [
+            ["Manager of country 1", "Country 1"],
+            ["Manager of country 2", "Country 2"]
+          ]
+        },
+        {
+          "cap": "The rule's on the data, / not in a filter"
+        }
+      ],
+      "title": "One report"
+    },
+    {
+      "kind": "code",
+      "title": "Where it can leak",
+      "beats": [
+        {
+          "cap": "Now check the ways around / the report. They can leak.",
+          "lines": [
+            {
+              "code": "Exports"
+            },
+            {
+              "code": "Scheduled emails"
+            },
+            {
+              "code": "Totals"
+            },
+            {
+              "code": "Saved answers"
+            },
+            {
+              "code": "AI agents"
+            }
+          ],
+          "bad": [
+            "Exports",
+            "Scheduled emails",
+            "Totals",
+            "Saved answers",
+            "AI agents"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Try", "You should get"],
+      "beats": [
+        {
+          "cap": "Test as someone who may / see only one country",
+          "rows": [
+            ["Open the report", "Theirs only"],
+            ["Export it", "Theirs only"]
+          ]
+        },
+        {
+          "cap": "Ask for more: you get / theirs, or a clear no",
+          "rows": [
+            ["Total, no filter", "Theirs, or no"],
+            ["Agent: other country", "Theirs, or no"]
+          ]
+        }
+      ],
+      "title": "The five-minute test"
+    }
+  ],
+  "end": ["Test it again later", "When, and why, is under the video."],
+  "seconds": 23
+}

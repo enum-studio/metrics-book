@@ -1,0 +1,73 @@
+{
+  "title": "See why a month looks so low",
+  "page": "/glossary/stock-turnover/",
+  "made": "2026-12-30",
+  "about": "Stock turnover is the cost of goods sold over average stock at cost. A demo shop had 2.27 for a year and 0.16 for October alone.",
+  "steps": [
+    "In 2025 a demo shop sold goods that had cost €1,350,623, with an average stock of €594,064 at cost.",
+    "Divide the first by the second: the stock turned over 2.27 times.",
+    "October 2026 alone gave 0.16. That isn't a crisis: times twelve, it's about 2.",
+    "Ask for the period of any turnover before you compare."
+  ],
+  "note": "Our demo shop, read on 27 December 2026.",
+  "still": {
+    "kind": "bars",
+    "title": "Stock turnover, one shop",
+    "bars": [
+      ["A year", 2.27, "2.27"],
+      ["A month", 0.16, "0.16", "low"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["The whole of 2025", ""],
+      "beats": [
+        {
+          "cap": "What the sold goods cost / and the stock you held",
+          "rows": [
+            ["Cost of goods sold", "€1,350,623"],
+            ["Average stock, at cost", "€594,064"]
+          ]
+        },
+        {
+          "cap": "The stock's value / sold 2.27 times",
+          "rows": [["= Stock turnover", "2.27"]],
+          "mark": ["2.27"]
+        }
+      ],
+      "title": "Cost on both sides"
+    },
+    {
+      "kind": "bars",
+      "title": "Stock turnover",
+      "beats": [
+        {
+          "cap": "Now one month: / October 2026",
+          "bars": [
+            ["2025", 2.27, "2.27"],
+            ["October 2026", 0.16, "0.16", "low"]
+          ]
+        },
+        {
+          "cap": "Not a crisis. A month / is just a short time."
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Times twelve, / it's about 2",
+          "cards": [["October, times twelve", "about 2", "good"]]
+        },
+        {
+          "cap": "So ask which period / before you compare",
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Average it over every day", "Why two days can fool you, below."],
+  "seconds": 22
+}
