@@ -7359,8 +7359,11 @@ DuckDB external access is not a sandbox against a malicious catalog.
   lowercase name with digits and single underscores, starting with a letter.
   Uppercase namespace collisions are refused, and `__` is forbidden in package
   names so one package cannot contain another package's environment namespace.
-- dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR` and
-  `DBT_SEND_ANONYMOUS_USAGE_STATS`, plus declared jobs `DBT_ENV_SECRET_*` names.
+- dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR`,
+  `DBT_SEND_ANONYMOUS_USAGE_STATS` and `PYTHON_DOTENV_DISABLED`, plus declared jobs
+  `DBT_ENV_SECRET_*` names. The last keeps dbt from loading a dotenv file of its
+  folder or a folder above it, which would add names this list leaves out. `mb check`
+  and the image's compile step set it too (`dbt_profile.NO_DOTENV`).
   DuckDB's profile attaches the lake by its configured path and needs no password.
   Only load's environment includes the declared dlt
   credentials and, as needed, `MARTS_URI`.

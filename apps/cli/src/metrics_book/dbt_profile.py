@@ -212,6 +212,11 @@ def stand_in_target(warehouse_type: str) -> Target:
 # connector otherwise probes cloud metadata endpoints as it loads.
 STAND_IN_ENVIRONMENT = {"SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "true"}
 
+# Every start of dbt sets this. dbt otherwise loads the nearest dotenv file of its
+# folder or any folder above it, when it is imported and again at each command, and
+# such a file would add variables that the start left out on purpose.
+NO_DOTENV = {"PYTHON_DOTENV_DISABLED": "1"}
+
 # The dbt packages that hold dbt's own macros and each adapter's.
 ADAPTER_PACKAGES = frozenset({"dbt", "dbt_duckdb", "dbt_bigquery", "dbt_snowflake"})
 

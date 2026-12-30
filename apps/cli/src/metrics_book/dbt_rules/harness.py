@@ -38,6 +38,7 @@ from metrics_book.dbt_packages import (
 from metrics_book.dbt_profile import (
     DEV_TARGET,
     DUCKDB_LOCK,
+    NO_DOTENV,
     Target,
     duckdb_target,
     write_profile,
@@ -441,6 +442,7 @@ def dev_harness(
                 "DBT_TARGET_PATH": str(state / "target"),
                 "DBT_LOG_PATH": str(state / "logs"),
                 "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+                **NO_DOTENV,
                 "PYTHONHASHSEED": "0",
                 "RUNTIME__DLTHUB_TELEMETRY": "false",
                 "MB_RUN_ID": run_id,
