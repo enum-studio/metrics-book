@@ -26,7 +26,7 @@ layout or the components.
 | The typeface, from a pinned list or licensed files in `brand/fonts/`; display, numbers and label type (case, tracking) | The type scale and spacing scale |
 | Corner radius for controls, cards, chips, nav items, buttons and text fields (0 to 32 px, or `pill` for chips, nav items, buttons and fields; a radius set wins over the app's round corners, and one left out keeps them: control and nav item 10 px, card 14 px, chip a pill, button and field the control's), card shadow (`none`, `soft`, `raised` or `tinted`), density (`compact` or `comfortable`), material (`solid` or `glass` on the floating layer) | The component set and its states |
 | Named component variants: the rail, page inset, KPI tiles, segmented controls, the selected rail item `soft` or `filled`, tooltips `raised` or `inverse`, section titles, the strip, charts and the sign-in page ("Component variants", below) | Which components exist and where they sit |
-| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a dark rail or the sign-in panel under light only |
+| Light and dark, or one mode only (`modes`), and the mode a person sees first (`default_mode`) | The contrast and colour-blind checks, in each mode offered, and in dark for a rail set to `dark` or the sign-in panel under light only |
 | Locale, currency and the first day of the week | Chart forms, legends and the one-axis rule |
 | A sign-in line and a support contact | Interface icons: Lucide at one stroke weight |
 | The image shown when a link is shared | The accessibility floors, which `mb check` enforces |
@@ -173,7 +173,7 @@ text, never CSS. Left out, each is today's look.
 
 | Key | Values (default first) | What changes |
 |---|---|---|
-| `rail.style` | `light`, `dark` | the rail in the palette's light or dark roles; its open team menu keeps the page's, so it is light on a dark rail |
+| `rail.style` | `brand`, `light`, `dark` | `brand`: a deep sidebar in the palette's `accent`, with a faint tint of it round the white pages ("The sidebar", below). `light` and `dark`: the rail in the palette's light or dark roles. Its open team menu keeps the page's, so it is light on a dark rail |
 | `rail.active` | `tint`, `pill` | `pill` fills the current row with `accent`, its text in `accent-ink`, as `nav_item.style: filled` does |
 | `rail.items` | `regular`, `large` | `large`: 15 px text in 44 px rows, 20 px icons, the team menu and the collapsed rail included; sub pages and catalog folders have 14 px text in 36 px rows |
 | `rail.logo_height` | 24, or 12 to 32 | the logo's height in px, in the menu and in the sign-in corner; a wordmark keeps its proportions. A stacked logo (your product name under your wordmark) works best at 28 to 32 |
@@ -199,6 +199,26 @@ text, never CSS. Left out, each is today's look.
 | `sign_in.image` | a JPEG, PNG or WebP directly under `brand/`, at most 1 MiB, 1200 x 800 to 4096 px a side | the panel's photo, filling it under a dark overlay |
 | `sign_in.video` | a silent MP4 (H.264) directly under `brand/`, at most 4 MiB and 30 s; only with `image` | a loop over the photo, which is its poster |
 | `sign_in.position` | `center` (default), `top`, `bottom`, `left`, `right`, or two whole percentages across then down, such as `30% 60%` | the photo's focal point, kept in view as the panel narrows |
+
+### The sidebar
+
+`rail.style: brand`, the default, draws the sidebar in a deep tone of the palette's
+`accent` (`palettes.md`, The sidebar in the brand's colour). `mb build` resolves it:
+`brand.json` holds `light` or `dark`, and `palette.css` the colours. A palette that names
+its own `sidebar` keeps it, and a light one makes the rail light.
+
+The sidebar shows the dark logo and mark, or the light files where there are no dark
+ones. Each must reach 3:1 on the sidebar's ground and on its glow, measured as on a
+surface. With one mode only, light, the palette's dark roles must also resolve and pass,
+as a mark the sidebar does not name takes them. Where either fails:
+
+- the project left the style out: the sidebar is light, as before, and `mb check` and
+  `mb brand check` warn with `brand.rail.logo` or `brand.rail.palette` and the fix;
+- the project set `brand` itself: the same code refuses.
+
+The core's own dark logo and mark take the sidebar's white in that image, wherever a
+dark ground shows them. The icons keep the accent tile. `mb brand show` gives what is
+set, whether the project set it, what is drawn and why.
 
 `fonts.headings` takes `regular` (default) or `large`: the app's page titles at
 34 px in place of 28 (from 640 px wide) and section titles at 19 px in place of
@@ -434,7 +454,7 @@ type scale, and in tables with tabular figures.
 - **The web app:** the logo top-left (the mark when the sidebar is
   collapsed), the name in the title, the favicons and the manifest. The SPA
   reads `brand.json` and `palette.css`, which the api serves (Phase 8).
-  A dark rail (`components.rail.style: dark`) keeps its dark colours when only
+  A dark rail (`components.rail.style: dark`, or `brand`) keeps its dark colours when only
   light is offered: `palette.css` holds the light roles on `:root` and the
   palette's dark roles on `.dark`, which the rail sets on itself, with no
   `prefers-color-scheme` block, so the app as a whole never turns dark. The api

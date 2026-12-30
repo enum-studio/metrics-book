@@ -81,6 +81,30 @@ the sidebar's own colours (docs/design/palettes.md). To set
 only the accent over a core palette, use `mb brand accent`. To go back to the
 core's colours, `mb brand palette bottle`.
 
+## The sidebar
+
+The app's sidebar is a deep version of the palette's `accent`, with a soft glow
+and white pages beside it. Nothing has to be set: its colours are derived in both
+modes, and every text on it holds 4.5:1 for any brand colour.
+`components.rail.style`:
+
+- `brand` (default): the brand's colour. A palette that names its own `sidebar`
+  keeps it.
+- `light`, `dark`: the palette's light or dark roles.
+
+```bash
+mb brand show --json   # "rail": what is set, by whom, what is drawn, and why
+printf 'components:\n  rail: {style: light}\n' > look.yml
+mb brand apply look.yml --dry-run --json
+```
+
+The sidebar shows `brand/logo-dark` and `brand/mark-dark`, or the light files
+where there are none. Where one would read under 3:1 on it (`brand.rail.logo`), or a
+light-only palette has no dark roles that pass (`brand.rail.palette`), the sidebar
+stays light and `mb check` and `mb brand check` warn with the fix. A project that
+sets `style: brand` itself is refused instead. Add the dark file with
+`mb brand logo <file> --dark <file>`.
+
 ## The selected rail item and tooltips
 
 Two look settings draw the brand's colours in a state, and both leave the app

@@ -605,7 +605,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "style": { "type": "string" },
+                "style": {
+                  "description": "The sidebar: brand (the default, a deep ground in the palette's accent), light or dark (the palette's roles of that mode).",
+                  "type": "string"
+                },
                 "active": { "type": "string" },
                 "items": { "type": "string" },
                 "logo_height": { "type": "integer" }

@@ -280,6 +280,8 @@ brand.media_metadata
 brand.modes
 brand.outside_project
 brand.radius
+brand.rail.logo
+brand.rail.palette
 brand.reset_part
 brand.shadow
 brand.sign_in_image_missing

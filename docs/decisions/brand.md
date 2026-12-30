@@ -20,6 +20,27 @@ Stops being right when an organisation needs a look of the shell or the sign-in 
 that the settings cannot express. Until then the answer to "can we change X" is a new
 setting in the spec.
 
+## The sidebar takes the brand's colour unless a project says otherwise
+
+**`components.rail.style` is `brand` by default: a deep sidebar made from the palette's
+`accent`, with white pages beside it.** A new project then looks like its owner's product
+after one brand colour, where a grey sidebar looked like everyone's. The colours are
+derived and never written into a palette file, so a changed accent changes the sidebar
+(`docs/design/palettes.md`, The sidebar in the brand's colour).
+
+- Existing projects get it at their next upgrade, since what a setting left out means is
+  the core's to choose. No project can fail for it: where its own logo or palette cannot
+  carry the colour, the sidebar stays light and `mb check` warns. Only a project that
+  writes `brand` itself is refused.
+- `mb build` resolves it, and `brand.json` holds `light` or `dark` as before. So the api,
+  the app and a project's own frontend know no third value.
+- The glow is drawn by the app's CSS from one colour. A palette file holds colours, never
+  a gradient.
+
+Stops being right when projects set `style: light` more often than they keep the default,
+or when a brand needs a sidebar in a colour that is not its accent and a palette's own
+`sidebar` does not give it.
+
 ## Icons are generated from the mark, never supplied
 
 **A project gives one square mark; `generate_icons` makes the favicon, the

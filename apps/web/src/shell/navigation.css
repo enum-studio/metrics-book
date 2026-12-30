@@ -3,6 +3,47 @@
   background-color: var(--mb-surface);
 }
 
+/* A sidebar in the brand's colour has a soft light in two corners (palette.css sets
+   its colour), none on a bar or on a panel beside the column, where it would end at
+   an edge. Unset, there is none. */
+.navigation-sidebar:not(.top-nav, .panel-column) {
+  background-image:
+    radial-gradient(
+      120% 38% at 0% 0%,
+      var(--mb-sidebar-glow, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      110% 40% at 100% 100%,
+      var(--mb-sidebar-glow, transparent),
+      transparent 70%
+    );
+}
+
+/* With forced colours the ground is the reader's own, so a logo drawn for a dark
+   ground brings that ground with it, and an icon takes the colour of its text. */
+@media (forced-colors: active) {
+  .look-rail.dark img {
+    background-color: var(--mb-surface);
+    forced-color-adjust: none;
+  }
+
+  .look-rail.dark svg {
+    color: inherit;
+  }
+}
+
+/* The ground the sheet lies on beside such a sidebar takes a faint tint of the brand
+   on a wide screen; on a phone the sheet is the screen. A screen that sits on the
+   page's colour itself, a dashboard or a page with no inset, keeps it all round. */
+@media screen and (min-width: 64rem) {
+  :root:not([data-page-inset="none"])
+    .look-rail
+    ~ .shell-screen:not(:has([data-dashboard-heading])) {
+    background-color: var(--mb-ground, transparent);
+  }
+}
+
 /* In dark mode, on a page with no inset, the phone's top bar, its Settings
    picker and the filters belong to the page: on `surface` they would read as one more card, or as the
    sidebar running on over the top. `:where` keeps the glass material's grounds. */
@@ -213,14 +254,21 @@
   padding-block: 1.375rem 0.5rem;
   padding-inline-start: var(--space-3);
   border-color: transparent;
-  background: color-mix(in srgb, var(--mb-ink) 6%, transparent);
+  background: var(
+    --mb-sidebar-field,
+    color-mix(in srgb, var(--mb-ink) 6%, transparent)
+  );
   color: var(--mb-ink);
   font-weight: 600;
   line-height: 1.25;
 }
 
 .navigation-sidebar .team-label + .select-control .select-input:hover {
-  background: color-mix(in srgb, var(--mb-ink) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--mb-ink) 10%,
+    var(--mb-sidebar-field, transparent)
+  );
 }
 
 .navigation-sidebar .team-switcher .select-input:open ~ .select-chevron {
@@ -485,6 +533,15 @@
    one; until then it keeps the rail's item radius, a pill included. */
 .navigation-sidebar:not([data-compact]) .nav-search {
   border-radius: var(--radius-nav-search);
+  background-color: var(--mb-sidebar-field, var(--mb-surface));
+}
+
+.navigation-sidebar:not([data-compact]) .nav-search:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--mb-ink) var(--mb-state-hover),
+    var(--mb-sidebar-field, transparent)
+  );
 }
 
 @media (pointer: coarse), (width < 640px) {

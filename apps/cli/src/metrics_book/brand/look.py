@@ -47,7 +47,7 @@ TRACKING_MAX = 0.2
 # Each component's keys that are a choice of words, with the choices.
 VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
     "rail": {
-        "style": ("light", "dark"),
+        "style": ("brand", "light", "dark"),
         "active": ("tint", "pill"),
         "items": ("regular", "large"),
     },
@@ -203,11 +203,11 @@ def modes_of(settings: Settings) -> tuple[str, ...]:
 
 def drawn_modes(settings: Settings) -> tuple[str, ...]:
     """The modes the screen draws in, in light then dark order: those the project
-    offers and, when it offers light only, dark too where its rail is dark or it
+    offers and, when it offers light only, dark too where it sets a dark rail or it
     sets the sign-in page's brand panel, which is drawn in the dark roles in both
     modes (api auth/access-parts.ts). Both keep the palette's dark roles
     (palette.css holds them under `.dark`), so they are checked as an offered
-    mode's are."""
+    mode's are. A rail in the brand's colour is resolved in brand/rail.py."""
     offered = modes_of(settings)
     if offered != ("light",):
         return offered

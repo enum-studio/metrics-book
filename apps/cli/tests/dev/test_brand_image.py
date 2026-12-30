@@ -8,6 +8,7 @@ import yaml
 from dev_support import FakeExecutor, set_brand
 
 from metrics_book.brand import BrandError
+from metrics_book.brand.edit import load, rail
 from metrics_book.brand.svg import clean_svg
 from metrics_book.dev.brand_image import STAGE, stage_brand
 from metrics_book.dev.images import build_images
@@ -59,7 +60,11 @@ def test_a_project_with_no_brand_is_baked_as_the_core_ships_it(acme: Path) -> No
     document = json.loads((folder / "brand.json").read_text())
     assert document["name"] == "Metrics Book"
     assert document["paths"]["mark"] == "/brand/mark.svg"
-    assert (folder / "palette.css").read_text() == stylesheet(resolve_project(acme)[1])
+    sidebar = rail(load(acme))
+    assert sidebar.style == document["components"]["rail"]["style"] == "dark"
+    assert (folder / "palette.css").read_text() == stylesheet(
+        resolve_project(acme)[1], derived=sidebar.derived, tint=sidebar.tint
+    )
 
 
 def test_brand_json_holds_the_settings_and_a_path_for_each_file(acme: Path) -> None:

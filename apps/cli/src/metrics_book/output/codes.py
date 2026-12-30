@@ -891,6 +891,10 @@ BRAND_SHADOW: Final = "brand.shadow"
 BRAND_DENSITY: Final = "brand.density"
 BRAND_MATERIAL: Final = "brand.material"
 BRAND_MATERIAL_OPAQUE: Final = "brand.material.opaque"
+# The sidebar in the brand's colour: refused where the project asks for it, a warning
+# where it is the default.
+BRAND_RAIL_LOGO: Final = "brand.rail.logo"
+BRAND_RAIL_PALETTE: Final = "brand.rail.palette"
 BRAND_COMPONENT: Final = "brand.component"
 BRAND_LOOK_KEY: Final = "brand.look_key"
 BRAND_SIGN_IN_IMAGE_MISSING: Final = "brand.sign_in_image_missing"

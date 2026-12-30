@@ -13,11 +13,13 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { handKey } from "../../pages/blocks/custom/bridge";
 import { useFrameLook } from "../../pages/blocks/custom/index";
+import type { FrameLook } from "../../pages/blocks/custom/look";
 import { withOwnFonts } from "../../reports/fonts";
 import { NewFolderPanel } from "../../saved/new-folder";
 import { brandImage } from "../brand";
@@ -35,6 +37,7 @@ import {
   type Pointed,
 } from "./mount";
 import { mountNav } from "../../reports/nav-host";
+import { coloursOf, lookIn } from "./column-look";
 import { noteStart } from "./hang";
 
 /** How long a script may take to draw something, counted while it can be seen. */
@@ -153,6 +156,34 @@ function EntryName({
 }
 
 /**
+ * The project's look in the colours of the column the frame stands in
+ * (column-look.ts), read again when either changes.
+ */
+function useColumnLook(
+  look: FrameLook | Error,
+  column: RefObject<HTMLElement | null>,
+  shown: Theme,
+  scheme: Theme,
+): FrameLook | Error {
+  // As text, so the same colours read twice are the same state.
+  const [colours, setColours] = useState("{}");
+  useLayoutEffect(() => {
+    if (column.current === null) return;
+    const style = getComputedStyle(column.current);
+    setColours(
+      JSON.stringify(coloursOf((name) => style.getPropertyValue(name))),
+    );
+  }, [column, shown, scheme]);
+  return useMemo(
+    () =>
+      look instanceof Error
+        ? look
+        : lookIn(look, scheme, JSON.parse(colours) as Record<string, string>),
+    [look, colours, scheme],
+  );
+}
+
+/**
  * A project's own drawing of the navigation, in its frame. `onFail` puts ours in
  * its place: the script threw, or drew nothing in time.
  */
@@ -183,7 +214,7 @@ export function NavFrame({
   const theme = useThemeChoice();
   // The person's own light or dark: mb.dark also says so for a dark navigation.
   const shown = useShownTheme();
-  const { brandError, look, fonts } = useFrameLook();
+  const { brandError, look: pageLook, fonts } = useFrameLook();
   const images = useQuery(imagesQuery(nav.brand)).data;
   const outer = useRef<HTMLIFrameElement>(null);
   const icons = useRef<HTMLSpanElement>(null);
@@ -194,6 +225,8 @@ export function NavFrame({
   const mounted = useRef<ReturnType<typeof mountNav>>(undefined);
   const told = useRef("");
   const scheme: Theme = mb.dark ? "dark" : "light";
+  const column = useRef<HTMLDivElement>(null);
+  const look = useColumnLook(pageLook, column, shown, scheme);
 
   const act = (asked: NavAct) => {
     setPointed(null);
@@ -389,7 +422,7 @@ export function NavFrame({
   });
 
   return (
-    <div className={`relative ${className}`} style={{ height }}>
+    <div ref={column} className={`relative ${className}`} style={{ height }}>
       <iframe
         ref={outer}
         src="/nav-frame"

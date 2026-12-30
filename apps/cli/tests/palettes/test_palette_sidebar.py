@@ -188,7 +188,8 @@ def test_the_sidebars_pairs_are_measured_on_its_own_ground(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("light", "components", "warned"),
     [
-        (NIGHT, {}, True),
+        # Left out, the rail follows the palette's own sidebar (brand.rail).
+        (NIGHT, {}, False),
         (NIGHT, {"rail": {"style": "light"}}, True),
         (NIGHT, {"rail": {"style": "dark"}}, False),
         (PAPER, {}, False),

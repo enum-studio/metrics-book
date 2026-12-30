@@ -1,0 +1,197 @@
+"""components.rail.style: brand by default, resolved to the light or dark the app knows,
+and light again where the brand's own files or palette cannot carry it."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from brand_support import STACK, make_project, run, svg
+
+from metrics_book.brand.__main__ import main as brand_main
+from metrics_book.brand.edit import Brand, load, rail
+from metrics_book.dev.brand_image import stage_brand
+from metrics_book.output import codes
+from metrics_book.palettes.resolve import CORE
+
+WHITE_LOGO = svg(30, 10, '<rect width="30" height="10" fill="#ffffff"/>')
+DARK_LOGO = svg(30, 10, '<rect width="30" height="10" fill="#1a1d21"/>')
+SIDEBAR = """\
+  sidebar:
+    surface: "{surface}"
+    surface-raised: "{surface}"
+    sunken: "{surface}"
+    ink: "{ink}"
+    ink-secondary: "{ink}"
+    ink-muted: "{ink}"
+    border: "{ink}"
+    input: "{ink}"
+    accent: "{ink}"
+    accent-ink: "{surface}"
+    accent-soft: "{surface}"
+    nav-highlight: "{surface}"
+    badge: "{ink}"
+    badge-ink: "{surface}"
+"""
+NAVY = SIDEBAR.format(surface="#022634", ink="#f5f0ea")
+PAPER = SIDEBAR.format(surface="#ffffff", ink="#111111")
+
+
+def brand_of(
+    tmp_path: Path,
+    look: str = "",
+    files: dict[str, bytes] | None = None,
+    palette: str = "",
+) -> Brand:
+    root = make_project(tmp_path, files or {})
+    text = STACK + ("palette: acme\n" if palette else "")
+    (root / "stack.yml").write_text(text + (f"brand:\n{look}" if look else ""))
+    if palette:
+        (root / "palettes").mkdir()
+        (root / "palettes/acme.yml").write_text(palette)
+    return load(root)
+
+
+def document(*arguments: str) -> dict[str, Any]:
+    details = json.loads(run(*arguments, "--json")[1])
+    return {**details, **details.get("details", {})}
+
+
+def style(name: str) -> str:
+    return f"  components: {{rail: {{style: {name}}}}}\n"
+
+
+def test_a_project_that_sets_nothing_gets_the_brands_sidebar(tmp_path: Path) -> None:
+    found = rail(brand_of(tmp_path))
+    assert (found.asked, found.own, found.style) == ("brand", False, "dark")
+    assert set(found.derived) == {"light", "dark"}
+    assert found.tint is not None and found.problem is None
+
+
+@pytest.mark.parametrize("name", ["light", "dark"])
+def test_a_style_the_project_sets_means_what_it_did(tmp_path: Path, name: str) -> None:
+    found = rail(brand_of(tmp_path, style(name)))
+    assert (found.style, found.derived, found.tint) == (name, {}, None)
+
+
+@pytest.mark.parametrize(("own", "drawn"), [(NAVY, "dark"), (PAPER, "light")])
+def test_a_palettes_own_sidebar_is_kept(tmp_path: Path, own: str, drawn: str) -> None:
+    palette = f"extends: bottle\nlight:\n{own}dark:\n{NAVY}"
+    found = rail(brand_of(tmp_path, palette=palette))
+    assert (found.style, found.derived) == (drawn, {})
+    assert (found.tint is not None) == (drawn == "dark")
+
+
+@pytest.mark.parametrize("modes", ["[light, dark]", "[light]", "[dark]"])
+def test_every_choice_of_modes_can_have_it(tmp_path: Path, modes: str) -> None:
+    found = rail(brand_of(tmp_path, f"  modes: {modes}\n"))
+    assert found.style == "dark"
+    assert (found.tint is None) == (modes == "[dark]")
+
+
+UNREADABLE = {"logo.svg": DARK_LOGO}
+
+
+def test_a_logo_that_would_vanish_keeps_the_sidebar_light_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Light only, as with dark mode this logo is refused on dark cards already.
+    brand = brand_of(tmp_path, "  modes: [light]\n", UNREADABLE)
+    assert (rail(brand).style, rail(brand).tint) == ("light", None)
+
+    assert brand_main([str(brand.root / "stack.yml")]) == 0
+    found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (line,) = [each for each in found if each["code"].startswith("brand.rail")]
+    assert line["severity"] == "warning"
+    assert line["code"] == codes.BRAND_RAIL_LOGO
+    assert line["file"] == "brand/logo.svg"
+    assert "drawn light" in line["what"]
+    assert "logo-dark.svg" in line["suggestion"]
+    assert "style: light" in line["suggestion"]
+
+
+def test_a_dark_variant_brings_the_brands_colour_back(tmp_path: Path) -> None:
+    files = {**UNREADABLE, "logo-dark.svg": WHITE_LOGO}
+    assert rail(brand_of(tmp_path, "  modes: [light]\n", files)).style == "dark"
+
+
+def test_a_logo_is_measured_on_the_glow_too(tmp_path: Path) -> None:
+    """It stands where the glow is strongest: 3.4:1 on the ground, 2.3:1 there."""
+    grey = svg(30, 10, '<rect width="30" height="10" fill="#7e7e7e"/>')
+    found = rail(brand_of(tmp_path, files={"logo.svg": grey}))
+    assert found.style == "light" and found.problem is not None
+    assert found.problem.field == "brand/logo.svg"
+
+
+def test_a_palette_with_no_dark_roles_keeps_the_sidebar_light(tmp_path: Path) -> None:
+    light = (CORE / "bottle.yml").read_text().split("\ndark:")[0] + "\n"
+    brand = brand_of(tmp_path, "  modes: [light]\n", palette=light)
+    found = rail(brand)
+    assert found.style == "light"
+    (warned,) = found.warnings()
+    assert warned.code == codes.BRAND_RAIL_PALETTE
+    assert found.refusals() == []
+
+
+def test_the_same_problem_is_refused_where_the_project_asks_for_brand(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    look = "  modes: [light]\n" + style("brand")
+    brand = brand_of(tmp_path, look, UNREADABLE)
+    assert rail(brand).warnings() == []
+    assert brand_main([str(brand.root / "stack.yml")]) == 1
+    assert codes.BRAND_RAIL_LOGO in capsys.readouterr().out
+
+
+def test_the_commands_refuse_warn_and_show(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = brand_of(tmp_path, "  modes: [light]\n").root
+    monkeypatch.chdir(root)
+    shown = document("brand", "show")["rail"]
+    assert (shown["value"], shown["source"], shown["drawn"], shown["why"]) == (
+        "brand",
+        "default",
+        "dark",
+        [],
+    )
+    assert set(shown["colours"]) == {"light", "dark"} and shown["ground"]
+
+    (root / "own.svg").write_bytes(DARK_LOGO)
+    (root / "look.yml").write_text("components: {rail: {style: brand}}\n")
+    warned = document("brand", "logo", "own.svg")
+    assert [w["code"] for w in warned["warnings"]] == [codes.BRAND_RAIL_LOGO]
+    assert document("brand", "show")["rail"]["drawn"] == "light"
+    checked = document("brand", "check")
+    assert codes.BRAND_RAIL_LOGO in [w["code"] for w in checked["warnings"]]
+    assert checked["refusals"] == []
+    before = (root / "stack.yml").read_text()
+    refused = document("brand", "apply", "look.yml")
+    assert [r["code"] for r in refused["refusals"]] == [codes.BRAND_RAIL_LOGO]
+    assert (root / "stack.yml").read_text() == before
+    assert "drawn light" in run("brand", "show")[1]
+
+
+def test_the_build_writes_light_or_dark_and_the_logo_in_the_sidebars_white(
+    tmp_path: Path,
+) -> None:
+    brand = brand_of(tmp_path)
+    folder = stage_brand(brand.root)
+    baked = json.loads((folder / "brand.json").read_text())
+    assert baked["components"]["rail"]["style"] == "dark"
+    css = (folder / "palette.css").read_text()
+    ground = rail(brand).derived["light"]["surface"]
+    assert f"--mb-surface: {ground};" in css
+    logo = (folder / "logo-dark.svg").read_text()
+    assert "#ffffff" in logo and ground in logo
+
+    (brand.root / "stack.yml").write_text(STACK + "brand:\n" + style("light"))
+    folder = stage_brand(brand.root)
+    baked = json.loads((folder / "brand.json").read_text())
+    assert baked["components"]["rail"]["style"] == "light"
+    assert "sidebar" not in (folder / "palette.css").read_text()
+    # A browser's tab shows the brand's tile, whatever the sidebar.
+    icons = {name: (folder / name).read_bytes() for name in ("favicon.svg",)}
+    (brand.root / "stack.yml").write_text(STACK)
+    folder = stage_brand(brand.root)
+    assert (folder / "favicon.svg").read_bytes() == icons["favicon.svg"]

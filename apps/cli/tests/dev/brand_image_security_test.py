@@ -174,6 +174,8 @@ def test_a_stylesheet_planted_in_the_brand_folder_is_ignored(acme: Path) -> None
     (acme / "brand/look.css").write_text("button.primary { opacity: 0; }\n")
     (acme / "brand/project.css").write_text(PLANTED)
     (acme / "brand/app.css").write_text(PLANTED)
+    # The palette's own colours alone, so the file can be compared whole.
+    set_brand(acme, components="{rail: {style: light}}")
 
     folder = stage_brand(acme)
 

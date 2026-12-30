@@ -37,6 +37,7 @@ from metrics_book.brand.rules import choice, nearest_name, verdict
 from metrics_book.brand.svg import MAX_BYTES as SVG_MAX_BYTES
 from metrics_book.brand.svg import check_svg, clean_svg, size_of
 from metrics_book.output import codes
+from metrics_book.output.refusal import Refusal
 from metrics_book.output.result import Check
 from metrics_book.palettes import Palette, panel
 from metrics_book.palettes.colour import contrast
@@ -253,6 +254,39 @@ def _contrast(
                 )
             )
     return checks
+
+
+def on_grounds(files: Mapping[str, bytes], grounds: list[str]) -> Refusal | None:
+    """The project's own mark or logo that does not read on a dark sidebar, held to the
+    same minimum as on a surface. grounds are the colours it can lie on; a file with a
+    problem of its own is left to its own check. The sidebar shows the dark file, or
+    the light one where there is none."""
+    for role in ("mark", "logo"):
+        names = [f"{role}{dark}{e}" for dark in ("-dark", "") for e in EXTENSIONS]
+        name = next((n for n in names if n in files), None)
+        if name is None or not all(check.passed for check in _file(name, files[name])):
+            continue
+        measured = [
+            (*(measure(name, files[name], ground) or (0.0, ground)), ground)
+            for ground in grounds
+        ]
+        ratio, colour, ground = min(measured)
+        if ratio >= CONTRAST_MIN:
+            continue
+        fix = (
+            _lighter(colour, ground)
+            if "-dark" in name
+            else f"add {BRAND_FOLDER}/{role}-dark.svg, drawn for that ground"
+        )
+        return Refusal(
+            codes.BRAND_RAIL_LOGO,
+            f"{BRAND_FOLDER}/{name}",
+            f"{ratio:.2f}:1",
+            f"at least {CONTRAST_MIN:g}:1 on {ground}, a colour of the sidebar in the "
+            "brand's colour",
+            f"{fix}, or set `components: {{ rail: {{ style: light }} }}`",
+        )
+    return None
 
 
 def _lighter(colour: str, surface: str) -> str:
