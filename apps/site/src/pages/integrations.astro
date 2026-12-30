@@ -256,7 +256,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   kind="open-source project"
                   name={item.name}
                   category="Open source"
-                  line={item.closed ? `${item.does} Its compiler and query runner are closed binaries.` : item.does}
+                  line={item.does}
                   href={`https://github.com/${item.repo}`}
                   by={{ name: item.by, licence: item.licence, href: item.licenceHref }}
                 />

@@ -161,6 +161,6 @@ ord_202312300013   2407375.8600
 
 It didn't refuse. It returned the total on each row with two warnings, `repeated_total` and `breakdown_not_applied`. An agent that skips warnings will still report nonsense. And only metrics asked for by name are checked: a sum the agent writes itself isn't.
 
-It's for a small team that wants the whole chain on one server. If you already have a warehouse and a BI tool and only need a metrics API, pick another. The same goes if you need the compiler open, since it's anfra's. And we've had to work around anfra: in 0.30.0, the version we use, some measure pairs give a wrong number with no warning ([issue 267](https://github.com/holistics/anfra/issues/267), closed on 30 December), so [our API refuses to send them together](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/shared-lists.ts). Query anfra some other way and that guard isn't there.
+It's for a small team that wants the whole chain on one server. If you already have a warehouse and a BI tool and only need a metrics API, pick another. And we've had to work around anfra: in 0.30.0, the version we use, some measure pairs give a wrong number with no warning ([issue 267](https://github.com/holistics/anfra/issues/267), closed on 30 December), so [our API refuses to send them together](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/shared-lists.ts). Query anfra some other way and that guard isn't there.
 
 Whichever you pick, put your own question 3 to it before your agent does.

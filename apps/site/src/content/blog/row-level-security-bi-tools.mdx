@@ -34,7 +34,7 @@ New to the idea? Start with [row-level security](/glossary/row-level-security/).
 | Metabase | Self-service with little setup | Not in the free edition | [Pro: $575 a month with 10 users, then $12 each](https://www.metabase.com/pricing) | [AGPL](https://github.com/metabase/metabase/blob/v0.66.3/LICENSE.txt), Pro is commercial |
 | Superset | Teams that run their own servers | SQL Lab isn't filtered by default | Free, plus your servers | Apache 2.0 |
 | Lightdash | dbt projects | Raw SQL isn't filtered | [Self-hosted free; Cloud Pro from $3,000 a month](https://www.lightdash.com/pricing) | [MIT](https://github.com/lightdash/lightdash/blob/main/LICENSE), with an enterprise folder |
-| Metrics Book | Agents that build and ask | New, and narrow | Free, plus your server | Apache 2.0, with [a closed engine part](https://metricsbook.io/docs/project/open-source/) |
+| Metrics Book | Agents that build and ask | New, and narrow | Free, plus your server | Apache 2.0 |
 
 Prices are list prices before tax. The $15 for Tableau is the starting price on Salesforce's page, which doesn't say what an edition with data policies costs.
 
@@ -88,7 +88,7 @@ If people lean on the SQL Runner, plan their roles. Raw SQL goes around the sema
 
 A rule is a few lines in the semantic model: a `permission` ties a field to a value an admin assigns to a person. The browser, the command line and the MCP server [go through one service](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/row_permissions.md) that adds it, and a person with no value is refused. It's for small teams that let coding agents build reports and ask questions, on one server.
 
-If you need a mature product, pick another: the first release was this month. A rule is a simple match (the row's value has to be one of the person's), and you add it to every dataset that shows that source. While a rule applies, ad hoc queries may only use a short list of functions, and a week-by-week comparison with last year isn't available. Part of the engine is closed source. It doesn't send scheduled report emails yet. Its alerts are [checked with each recipient's permissions](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/notifications.md). An admin can [impersonate](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/access-policies.md) a person, read only, to test.
+If you need a mature product, pick another: the first release was this month. A rule is a simple match (the row's value has to be one of the person's), and you add it to every dataset that shows that source. While a rule applies, ad hoc queries may only use a short list of functions, and a week-by-week comparison with last year isn't available. It doesn't send scheduled report emails yet. Its alerts are [checked with each recipient's permissions](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/notifications.md). An admin can [impersonate](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/docs/src/content/docs/guides/access-policies.md) a person, read only, to test.
 
 ## Test the files each person gets
 
