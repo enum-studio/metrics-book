@@ -27,4 +27,12 @@ const { id, title } = Astro.props;
     gap: var(--space-6);
     padding: clamp(1rem, 4vw, 3rem);
   }
+  /* A drawn result and the file under it read as one column. */
+  .big > :global(.figures),
+  .big > :global(.behind),
+  .big > :global(.months) {
+    width: 100%;
+    max-width: 44rem;
+    margin-inline: auto;
+  }
 </style>

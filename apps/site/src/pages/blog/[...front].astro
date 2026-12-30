@@ -1,22 +1,22 @@
 ---
 // The blog's front page, /blog/: the newest featured post wide, three more as
-// cards, then every post in src/content/blog/ by topic, newest first. Without a
+// cards, then every live post in src/content/blog/ by topic, newest first. Without a
 // post there is no such page.
-import { getCollection } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import PostCard from "../../components/article/PostCard.astro";
 import Thumb from "../../components/article/Thumb.astro";
 import { TOPICS } from "../../lib/articles";
+import { livePosts } from "../../lib/live";
 
 export const getStaticPaths = async () =>
-  (await getCollection("blog")).length > 0 ? [{ params: { front: undefined } }] : [];
+  (await livePosts()).length > 0 ? [{ params: { front: undefined } }] : [];
 
 const title = "Blog: data tools, DuckDB, metrics and AI agents | Metrics Book";
 const description =
   "Choose data and BI tools, and solve the problems that come with them. Every post has code you can run and what we measured.";
 // Of two posts from one day the featured one comes first, then by name.
-const posts = (await getCollection("blog")).sort(
+const posts = (await livePosts()).sort(
   (a, b) => b.data.published.getTime() - a.data.published.getTime() ||
     Number(b.data.featured) - Number(a.data.featured) ||
     a.id.localeCompare(b.id),

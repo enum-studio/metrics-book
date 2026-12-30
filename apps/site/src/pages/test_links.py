@@ -2,16 +2,17 @@
 
 A link written as [text]({expression}) in MDX is not evaluated: the
 expression lands in the href as text. This walks every built page, so that
-and any other broken internal link or anchor fails here.
+and any other broken internal link or anchor fails here. The pages are those of
+the last scheduled day, so a page to come is held to it before its day.
 """
 
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-SITE = Path(__file__).parents[2]
-DIST = SITE / "dist"
-PAGES = sorted(DIST.rglob("*.html"))
+from editions_support import DIST, last_pages, on_last_day
+
+PAGES = last_pages()
 SKIP = ("mailto:", "tel:", "data:", "javascript:")
 
 
@@ -40,7 +41,7 @@ def parse(page: Path) -> Page:
     return parsed
 
 
-PARSED = {page: parse(page) for page in PAGES}
+PARSED = {page: parse(file) for page, file in PAGES.items()}
 
 
 def target(page: Path, link: str) -> tuple[Path | None, str]:
@@ -51,9 +52,9 @@ def target(page: Path, link: str) -> tuple[Path | None, str]:
         return page, unquote(url.fragment)
     base = DIST if url.path.startswith("/") else page.parent
     path = (base / unquote(url.path).lstrip("/")).resolve()
-    if path.is_dir() or url.path.endswith("/"):
+    if on_last_day(path).is_dir() or url.path.endswith("/"):
         path = path / "index.html"
-    elif not path.exists() and path.with_suffix(".html").exists():
+    elif not on_last_day(path).exists() and path.with_suffix(".html").exists():
         path = path.with_suffix(".html")
     return path, unquote(url.fragment)
 
@@ -73,7 +74,7 @@ def test_every_internal_link_reaches_a_page_and_anchor() -> None:
             if path is None:
                 continue
             where = f"{page.relative_to(DIST)} -> {link}"
-            if not path.exists():
+            if not on_last_day(path).exists():
                 broken.append(f"missing {where}")
             elif fragment and path in PARSED and fragment not in PARSED[path].ids:
                 broken.append(f"no anchor {where}")

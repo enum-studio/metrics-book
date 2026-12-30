@@ -10,17 +10,18 @@
 // holds the page's files and wording.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -39,6 +40,31 @@ const tree = {
     { name: "Gross margin rate", note: "", follow: false, under: [] },
   ],
 };
+
+// The demo's fourth quarter to 15 December 2026, as its Goals page and
+// GET /api/v1/goals gave it on 30 December 2026.
+const pace = [
+  { label: "Net sales so far", value: "€975,181", bar: 73.6, target: 79.9, line: "92% of the €1,058,106 the plan expected by now", state: "Off track" },
+  { label: "Where the quarter lands", value: "€1,220,483", bar: 92.2, line: "If the pace holds, against a plan of €1,324,267" },
+] as const;
+
+const states = [
+  { label: "Gross margin rate", value: "60.1%", line: "At least 54.5%", state: "On track" },
+  { label: "Orders", value: "7,446", line: "94% of the plan by now", state: "At risk" },
+  { label: "Visits", value: "258,574", line: "92% of the target by now", state: "Off track" },
+] as const;
+
+const limits = [
+  { label: "Return rate, by value", value: "6.4%", line: "At most 20%", state: "On track" },
+  { label: "Delivered on time", value: "93.4%", line: "At least 93%", state: "On track" },
+  { label: "Complaint rate", value: "2.3%", line: "At most 2.5%", state: "On track" },
+] as const;
+
+// The marketing plan, to 29 December 2026.
+const marketing = [
+  { label: "New customers", value: "2,639", line: "95% of the plan by now", state: "At risk" },
+  { label: "Cost of a new customer", value: "€122.62", line: "At most €37.50", state: "Off track" },
+] as const;
 
 const plan = `title: 2026 plan
 objective: Grow contribution profit 12%
@@ -151,24 +177,36 @@ const faq = [
   <CardGrid id="features" title="Judge each number by where it should be today" columns={2}>
     <Fragment slot="intro">Each reader sees the goals they may see, from the same definitions as every other screen.</Fragment>
     <FeatureCard id="pace" title="Compare with where you should be by now">
-      The target to date is what the budget expected by today. The landing shows where the year ends if the pace holds.
+      The target to date is what the budget expected by today. The landing shows where the period ends if the pace holds.
+      <Figures slot="show" name="The sample shop, 1 October to 15 December 2026" rows={pace} />
     </FeatureCard>
     <FeatureCard id="status" title="Know which way is good for each number">
       Below 98% of pace a goal is at risk, and below 93% it is off track. Each plan sets those levels. Where less is better, such as returns, it reads the other way.
+      <Figures slot="show" name="Three goals in the same plan" rows={states} />
     </FeatureCard>
     <FeatureCard id="guardrails" title="Grow without paying for it in returns">
       Guardrails name what growth must not cost, such as returns, late deliveries and complaints. Levels hold a rate, such as conversion, at a set number.
-      <div class="card file" slot="show">
-        <p class="file-name">goals/2026.yml, shortened</p>
-        <pre tabindex="0" aria-label="goals/2026.yml guardrails and levels, shortened" set:html={hangingLines(guardrails)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="What the plan must keep" rows={limits} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">goals/2026.yml, shortened</p>
+            <pre tabindex="0" aria-label="goals/2026.yml guardrails and levels, shortened" set:html={hangingLines(guardrails)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="teams" title="Give each team its own plan">
       A team's plan starts from the number that team owns, and the page switches between plans.
-      <div class="card file" slot="show">
-        <p class="file-name">goals/2026/marketing.yml, shortened</p>
-        <pre tabindex="0" aria-label="goals/2026/marketing.yml, shortened" set:html={hangingLines(team)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Two goals in the marketing plan, to 29 December 2026" rows={marketing} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">goals/2026/marketing.yml, shortened</p>
+            <pre tabindex="0" aria-label="goals/2026/marketing.yml, shortened" set:html={hangingLines(team)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
   </CardGrid>
 
@@ -197,18 +235,7 @@ const faq = [
     <SmallFeature icon="lock" title="Keep hidden goals hidden">A goal you may not read is counted, never named.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Answers actual and plan" },
-      { name: "DuckDB", role: "Serves every project" },
-      { name: "dbt Core", role: "Spreads budgets over days" },
-      { name: "Claude Code", role: "Reads goals with get_goals" },
-      { name: "Codex", role: "Reads goals with get_goals" },
-      { name: "GitHub", role: "Reviews each plan change" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "DuckDB", "dbt Core", "Claude Code", "Codex", "GitHub"]} />
 
   <Faq items={faq} />
 

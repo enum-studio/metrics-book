@@ -24,11 +24,10 @@ import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "MCP connector: ask your agent for your team's numbers | Metrics Book";
@@ -203,17 +202,7 @@ const faq = [
     </FeatureRow>
   </FeatureRows>
 
-  <WorksWith
-    items={[
-      { name: "Claude Code", role: "Connects with one address" },
-      { name: "Codex", role: "Connects with one address" },
-      { name: "Cursor", role: "Connects with one address" },
-      { name: "anfra", role: "Compiles and runs each query" },
-      { name: "Cerbos", role: "Decides every request" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["Claude Code", "Codex", "Cursor", "anfra", "Cerbos"]} />
 
   <Faq items={faq} />
 

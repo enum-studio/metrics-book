@@ -1,7 +1,9 @@
 """Hold the built site to what search engines read, so none of it comes undone:
 compression and one address for each page (nginx.conf), schema.org data that
 parses, a title and one h1 of each page's own, sitemap dates that are real, the
-blog's feed and the shared pictures.
+blog's feed and the shared pictures. The pages are those of the last scheduled
+day, so a page to come is held to it before its day. The feed and the sitemap
+are today's.
 
 The released docs under /docs/<version>/ were built by their release, so they
 are left out.
@@ -13,8 +15,8 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
-SITE = Path(__file__).parents[2]
-DIST = SITE / "dist"
+from editions_support import DIST, SITE, is_live, last_pages, on_last_day
+
 NGINX = (SITE / "nginx.conf").read_text()
 ORIGIN = "https://metricsbook.io"
 VERSIONS = json.loads((SITE / "docs-versions.json").read_text())
@@ -64,9 +66,10 @@ def address(file: Path) -> str:
 
 
 PAGES = {
-    address(file): Head(file.read_text())
-    for file in DIST.rglob("index.html")
-    if not file.relative_to(DIST).as_posix().startswith(RELEASED)
+    address(page): Head(file.read_text())
+    for page, file in last_pages().items()
+    if page.name == "index.html"
+    and not page.relative_to(DIST).as_posix().startswith(RELEASED)
 }
 
 
@@ -98,6 +101,42 @@ def test_nginx_compresses_the_text_it_serves() -> None:
     assert not set(kinds.split()) & {"video/mp4", "image/png", "image/avif"}
     # A type written with its charset is not among gzip_types.
     assert not re.search(r'default_type\s+"[^"]*charset', NGINX)
+
+
+def place(name: str) -> str:
+    """What nginx.conf writes between the braces of one location."""
+    [body] = re.findall(
+        rf"^    location {re.escape(name)} {{\n(.*?)^    }}", NGINX, re.M | re.S
+    )
+    return body
+
+
+def test_a_page_goes_live_from_the_edition_and_every_other_from_today() -> None:
+    """The image is not built here, so this holds the lines that the routing of
+    scheduled pages stands on: without one of them a page answers 404 on its day."""
+    for name in ("/", "@new_folder", "~ ^/(docs/)?_astro/"):
+        assert "root $edition;" in place(name), name
+    assert "try_files $uri ${uri}index.html @today;" in place("/")
+    assert "try_files $uri $uri/ @new_folder;" in place("@today")
+    assert "try_files $uri @today_astro;" in place("~ ^/(docs/)?_astro/")
+    image = (SITE / "Dockerfile").read_text()
+    script = (SITE / "scripts/editions.mjs").read_text()
+    for made, name in (("dist", "TODAY"), ("editions", "EDITIONS")):
+        [folder] = re.findall(rf'^const {name} = "(.+)";$', script, re.M)
+        assert f"COPY --from=build /repo/apps/site/{made} {folder}\n" in image
+    assert "editions/editions.conf /etc/nginx/conf.d/editions.conf\n" in image
+    assert "\nENV TZ=UTC\n" in image
+
+
+def test_a_browser_asks_again_for_a_page_and_a_list() -> None:
+    """Without this a browser may show last week's blog list for hours."""
+    [rule] = re.findall(r'"~(\S+)" no-cache;', NGINX)
+    for kind in ("text/html", "text/xml", "text/plain", "text/markdown"):
+        assert re.search(rule, kind), kind
+    for kind in ("image/webp", "text/css", "video/mp4"):
+        assert not re.search(rule, kind), kind
+    headers = (SITE / "nginx-headers.inc").read_text()
+    assert "\nadd_header Cache-Control $ask_again;\n" in headers
 
 
 def test_an_index_file_is_sent_to_its_folder_and_never_off_the_site() -> None:
@@ -158,11 +197,11 @@ def test_the_sitemap_dates_posts_only_and_from_the_post() -> None:
         assert dated == days.get("updated", days["published"]), path
 
 
-def test_the_feed_lists_every_post_and_the_blog_links_it() -> None:
+def test_the_feed_lists_every_live_post_and_the_blog_links_it() -> None:
     channel = ET.parse(DIST / "blog/rss.xml").getroot().find("channel")
     assert channel is not None and channel.find(f"{ATOM}link") is not None
     links = [item.findtext("link", "") for item in channel.iter("item")]
-    posts = (SITE / "src/content/blog").glob("*.mdx")
+    posts = filter(is_live, (SITE / "src/content/blog").glob("*.mdx"))
     assert sorted(links) == sorted(f"{ORIGIN}/blog/{post.stem}/" for post in posts)
     blog = (DIST / "blog/index.html").read_text()
     assert 'type="application/rss+xml"' in blog
@@ -183,7 +222,7 @@ def test_every_shared_picture_is_there() -> None:
 def test_no_post_or_term_hangs_on_one_link() -> None:
     inward: dict[str, set[str]] = {path: set() for path in PAGES}
     for path in PAGES:
-        html = (DIST / path.lstrip("/") / "index.html").read_text()
+        html = on_last_day(DIST / path.lstrip("/") / "index.html").read_text()
         for to in re.findall(r'<a\b[^>]*?\shref="(/[^"#?]*)', html):
             if to in inward and to != path:
                 inward[to].add(path)

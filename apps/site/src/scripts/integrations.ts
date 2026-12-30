@@ -1,7 +1,8 @@
 // The integrations page's live filter. Without JavaScript the chips are plain
 // anchors to each group and the search box stays hidden; with it, a chip shows
 // one group, the search narrows every card by name, category and line, and a
-// polite live region says how many show. The URL's hash keeps the group.
+// polite live region says how many match. The URL's hash keeps the group. On a
+// phone a long category is folded until its button or a search opens it.
 import { matches } from "../lib/integrations";
 
 const root = document.querySelector<HTMLElement>("[data-integrations]");
@@ -40,9 +41,10 @@ if (root) {
     }
     // dltHub Context leads the full list; a search is after one card.
     if (context) context.hidden = query.trim() !== "";
+    root.toggleAttribute("data-searching", query.trim() !== "");
     if (empty) empty.hidden = shown > 0;
     if (count)
-      count.textContent = `${String(shown)} ${shown === 1 ? "integration" : "integrations"} shown`;
+      count.textContent = `${String(shown)} ${shown === 1 ? "integration" : "integrations"}`;
   };
 
   for (const chip of chips) {
@@ -55,6 +57,16 @@ if (root) {
         group === "all" ? location.pathname : `#${group}`,
       );
       apply();
+    });
+  }
+  root.setAttribute("data-fold", "");
+  for (const more of root.querySelectorAll<HTMLButtonElement>("[data-more]")) {
+    more.hidden = false;
+    more.addEventListener("click", () => {
+      const block = more.closest("[data-block]");
+      block?.setAttribute("data-open", "");
+      // The button goes, so the reader's place moves to the first card it showed.
+      block?.querySelector<HTMLElement>("li:nth-child(4) a.name")?.focus();
     });
   }
   input?.addEventListener("input", apply);

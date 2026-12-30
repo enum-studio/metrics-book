@@ -27,20 +27,20 @@ const implementation = [
 
 const faq = [
   {
-    q: "Is there a paid version?",
-    a: "No. Metrics Book is open source under Apache 2.0, with no paid tier and no feature gates. Every feature is in the code you run.",
+    q: "What is in the free version?",
+    a: "Every feature. Metrics Book is open source under Apache 2.0, with no paid tier and no feature gates.",
   },
   {
-    q: "Is there a hosted version?",
-    a: "No. Metrics Book runs on a server you own, with your data on it. The live demo is the one hosted copy, on sample data.",
+    q: "Where does it run?",
+    a: "On a server you own, with your data on it. The live demo is the one hosted copy, on sample data.",
   },
   {
     q: "What does it cost to run?",
-    a: `The server, and embeddings if you turn them on; search works without them. <a href="${LINKS.cost}">What it costs</a> prices one server against BigQuery and Snowflake.`,
+    a: `The server. Embeddings for search and Ask AI are off until you turn them on, and then an AI provider bills you for them. <a href="${LINKS.cost}">What it costs</a> prices one server against BigQuery and Snowflake.`,
   },
   {
-    q: "Do I need Enum Studio to use it?",
-    a: "No. Your agent sets it up from the docs and the sample project. Enum Studio is for teams that want it set up for them.",
+    q: "Can we set it up ourselves?",
+    a: "Yes. Your agent sets it up from the docs and the sample project. Enum Studio is for teams that want it set up for them.",
   },
   {
     q: "What do we keep after an implementation?",
@@ -71,11 +71,11 @@ const faq = [
           <div class="includes">
             <p class="list-head">Includes:</p>
             <ul class="steps">
-              <li>Every feature, with no paid tier and no feature gates</li>
+              <li>Every feature, for as many people as you like</li>
               <li>Runs on a server you own, with your data on it</li>
               <li>Your agent builds it, and mb check tests every change</li>
               <li>
-                <span>Costs only the server, and embeddings if you turn them on. <a href={LINKS.cost}>See what it costs</a></span>
+                <span>Costs only the server, plus an AI provider's bill if you turn on embeddings or Ask AI. <a href={LINKS.cost}>See what it costs</a></span>
               </li>
               {repository && <li><span>Every line of code <a href={repository}>on GitHub</a></span></li>}
             </ul>

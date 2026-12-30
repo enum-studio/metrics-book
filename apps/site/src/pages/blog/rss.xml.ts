@@ -1,13 +1,13 @@
-// The blog's feed, /blog/rss.xml: every post, newest first.
+// The blog's feed, /blog/rss.xml: every live post, newest first.
 import type { APIRoute } from "astro";
-import { getCollection } from "astro:content";
+import { livePosts } from "../../lib/live";
 import { LINKS } from "../../links";
 
 const xml = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export const GET: APIRoute = async ({ site }) => {
-  const posts = (await getCollection("blog")).sort(
+  const posts = (await livePosts()).sort(
     (a, b) =>
       b.data.published.getTime() - a.data.published.getTime() ||
       a.id.localeCompare(b.id),

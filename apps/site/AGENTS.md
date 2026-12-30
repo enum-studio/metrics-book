@@ -2,7 +2,9 @@
 
 The landing page of metricsbook.io, in Astro without Starlight. Its build
 also builds the docs for the public site and copies them to `dist/docs/`,
-so `dist/` is the whole site.
+so `dist/` is the whole site of the day it is built. `editions/` beside it holds
+what changes on each day to come on which a page goes live ("Schedule a page"
+below).
 
 `docs-versions.json` lists released docs archives by version, URL and
 SHA-256. The site build verifies each archive and installs it under
@@ -28,6 +30,13 @@ verified-sources commit with the pin. It imports dlt's private
 
 ## Rules here
 
+- A product page shows the result before the file behind it: a table, a chart or
+  rows of figures (`Months`, `NoteChart`, `Figures` in `components/product/`),
+  with figures read from the demo and the day they were read. The file or command
+  goes under it in `Behind.astro`, folded. Only a section written for whoever
+  sets it up opens on code. Say what the reader gets before what is refused.
+- Every product page ends with `Foundations.astro`, the same two lines, and its
+  questions. Say more about access and integrations on their own pages.
 - Every claim on the page traces to the spec's "Facts the copy relies on"
   table. A new claim adds its row. No invented numbers, quotes or logos.
 - Every number's sources fold under its section (`SourceFold.astro`).
@@ -79,6 +88,9 @@ verified-sources commit with the pin. It imports dlt's private
   what the page shows or links: no rating, review or person.
 - `sitemap.xml` dates blog posts only, by `updated` or `published`. The image
   build has no git history, so no other page has a true date.
+- Read posts and glossary words through `src/lib/live.ts`, never with
+  `getCollection`: a page scheduled for later must show in no list, feed or card
+  before its day. `src/lib/schedule.test.ts` holds that.
 - `/blog/rss.xml` is the blog's feed. A post and a glossary term link the ones
   before and after them under "Keep reading".
 - `nginx.conf` compresses text and sends `/x/index.html` to `/x/`.
@@ -95,7 +107,8 @@ stories and the pages under Tools have their parts in
 `docs/agents/site-page-types.md`.
 
 1. Add the file. Its name is its address: `src/content/glossary/net-sales.mdx`
-   is `/glossary/net-sales/`. A missing or misspelled part fails the build.
+   is `/glossary/net-sales/`. A missing or misspelled part fails the build. Its
+   `published` is the day it goes live: today, or a later one ("Schedule a page").
 2. The title, the description and the first lines hold the answer, in the words
    a reader or their agent would search for. Many agents read only those.
 3. Read every fact about another product on its own site that day, put the day
@@ -134,6 +147,44 @@ stories and the pages under Tools have their parts in
 14. Without a post `/blog/` isn't built and no menu may link it;
     `test_page_list.py` holds both.
 
+## Schedule a page
+
+A post or a glossary word goes live by itself at 06:00 UTC on the day in its
+`published`. Nobody builds or deploys on that day. Before it, the address
+answers 404 and no list, feed, sitemap or card names the page.
+
+1. Run `pnpm --filter @metrics-book/site schedule`. It lists each day to come with
+   its pages, names the next free day and marks a day with more than five posts.
+   With `pnpm --silent` and `--json` an agent can read it.
+2. Write the day in `published`, as in `published: 2027-03-01`. A day further ahead than `MAX_DAYS_AHEAD` in `src/lib/schedule.ts` fails
+   the build.
+3. Only `related` may name a page of a later day: its card waits until that page
+   is live. A link in the text, in `mixed` or in a component must lead to a page
+   that is live on the same day or before. The build refuses any other, and names
+   the page, the link and the day.
+4. Look at it before its day with
+   `MB_SITE_DAY=2027-03-01 pnpm --filter @metrics-book/site dev`. The variable
+   sets the site's day for the build and the schedule too.
+5. Merge main in, build with `pnpm --filter @metrics-book/site build` and run the
+   site's tests before you merge. GitHub's checks do not build the site, so a dead
+   link would stop the deploy instead, and the page would not come. After the
+   merge, check that the deploy went through.
+6. To move a page, change its day and merge again. The day it is merged on
+   doesn't matter: a page whose day has come goes live with that deploy, also
+   before 06:00.
+
+A scheduled page is unannounced, not secret: its file is in the public
+repository, and its film and shared picture are served from the day they merge.
+
+How it works: `scripts/editions.mjs` builds the site once more for each of those
+days and keeps the files that differ in `editions/<day>/`. nginx picks the folder
+by its clock from the map in `editions/editions.conf`, and takes any other file
+from today's site. The Python tests read the days from `editions/editions.json`,
+never from the clock, and check the site of the last scheduled day
+(`src/pages/editions_support.py`), so that a page fails when it is merged and
+not when its day comes. Why it is built this way: "Pages that go live on a later
+day" in `docs/decisions/release.md`.
+
 ## Make a film
 
 1. Pick one question a visitor has, and a page it belongs on. Tell it in four
@@ -145,10 +196,9 @@ stories and the pages under Tools have their parts in
 3. Add its pictures to `scripts/films/captures.py` and its shots to
    `scripts/films/shots.py`. Look at both cuts with `films.py --stills 2,8,14`
    before you render, then at one frame a second of the finished film.
-4. Draw its still in `scripts/films/stills.py`: one idea from the film, large
-   enough to read on a phone, no headline, and the bottom left corner free for
-   the play button. The headline above it on the page says what the visitor gets
-   to see.
+4. Add its still to `scripts/films/stills.json` and draw it with
+   `scripts/films/stills.py <film>`. It has the same `hook` and `art` as a
+   story's (point 4 below), with only figures and words that the film shows.
 5. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
    it in `src/pages/test_films.py`. In a post or a glossary word it is
    `<Film film="..." title="..." />` on a line of its own, under a sentence that
