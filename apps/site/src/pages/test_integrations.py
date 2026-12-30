@@ -205,7 +205,7 @@ def test_the_first_state_needs_no_script() -> None:
         + len(TOOLS)
     )
     count = re.search(r"data-count[^>]*>([^<]*)<", html)
-    assert count and count[1] == f"{total} integrations shown"
+    assert count and count[1] == f"{total} integrations"
     nav = html.split('aria-label="Integration groups"')[1].split("</nav>")[0]
     assert "aria-current" not in nav, "the script alone marks the chosen chip"
 
@@ -371,7 +371,7 @@ def test_the_filter_works_from_the_keyboard(phone: Page) -> None:
     assert phone.evaluate("location.hash") == "#warehouses"
     assert (
         phone.locator("[data-count]").text_content()
-        == f"{len(WAREHOUSES)} integrations shown"
+        == f"{len(WAREHOUSES)} integrations"
     )
     assert phone.locator('[data-filter="all"]').get_attribute("aria-current") is None
 
@@ -381,12 +381,31 @@ def test_the_filter_works_from_the_keyboard(phone: Page) -> None:
     phone.keyboard.type("shopify")
     assert visible_groups(phone) == ["sources"]
     assert phone.locator("[data-card]:visible").count() == 1
-    assert phone.locator("[data-count]").text_content() == "1 integration shown"
+    assert phone.locator("[data-count]").text_content() == "1 integration"
     assert not phone.locator("[data-context]").is_visible()
 
     phone.locator("#integration-search").fill("nothing by this name")
     assert visible_groups(phone) == []
     assert phone.locator("[data-empty]").is_visible()
+
+
+def test_a_long_category_is_folded_on_a_phone_until_opened(phone: Page) -> None:
+    more = phone.locator("[data-more]:visible")
+    folded = more.count()
+    assert folded > 0
+    block = phone.locator("[data-block]", has=phone.locator("[data-more]")).first
+    total = block.locator("[data-card]").count()
+    assert block.locator("[data-card]:visible").count() == 3
+    assert f"Show all {total}" in (more.first.text_content() or "")
+    more.first.focus()
+    phone.keyboard.press("Enter")
+    assert block.locator("[data-card]:visible").count() == total
+    assert more.count() == folded - 1
+    # The keyboard stays where the reader was, on the first card that appeared.
+    assert phone.evaluate(
+        "document.activeElement.closest('li') ==="
+        " document.activeElement.closest('ul').children[3]"
+    )
 
 
 def test_a_group_link_opens_on_its_group(browser: Browser, site: str) -> None:

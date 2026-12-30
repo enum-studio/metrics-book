@@ -1,0 +1,210 @@
+{
+  "check-a-number": {
+    "hook": "Check your agent's number",
+    "art": [
+      ["tile", "bot", 75, 95, 130, "good"],
+      ["text", "Claude Code", 170, 72, 36, "soft", "start"],
+      ["text", "€442,643", 170, 140, 72, "", "start"],
+      ["icon", "equal", 75, 230, 84, "warn"],
+      ["tile", "layout-dashboard", 75, 365, 130],
+      ["text", "The report", 170, 342, 36, "soft", "start"],
+      ["text", "€442,643.11", 170, 410, 72, "", "start"]
+    ]
+  },
+  "why-it-moved": {
+    "hook": "See what moved sales",
+    "art": [
+      ["text", "+56%", 0, 120, 150, "good", "start"],
+      ["icon", "trending-up", 35, 215, 64, "good"],
+      ["text", "More orders", 95, 232, 50, "", "start"],
+      ["icon", "trending-down", 35, 310, 64, "bad"],
+      ["text", "Smaller baskets", 95, 327, 50, "", "start"],
+      ["icon", "undo-2", 35, 405, 60, "bad"],
+      ["text", "Refunds", 95, 422, 50, "", "start"]
+    ]
+  },
+  "order-in-an-app": {
+    "hook": "Check it before it's sent",
+    "art": [
+      ["box", 40, 10, 560, 440, "", 26],
+      ["tile", "package", 120, 100, 96, "good"],
+      ["text", "40 units", 195, 120, 60, "ink", "start"],
+      ["text", "6,000 DKK", 80, 250, 88, "ink", "start"],
+      ["box", 80, 310, 300, 100, "good", 18],
+      ["text", "Confirm", 230, 377, 52, "ink"],
+      ["pointer", 345, 365, 96]
+    ]
+  },
+  "caught-by-a-check": {
+    "hook": "Catch a vague name early",
+    "art": [
+      ["box", 0, 10, 640, 120, "bad", 18],
+      ["mono", "net_sales_per_...", 30, 85, 48, "ink"],
+      ["icon", "circle-x", 575, 70, 80, "ink"],
+      ["text", "With VAT or without?", 90, 235, 46, "warn", "start"],
+      ["arrow", 40, 155, 40, 290],
+      ["box", 0, 315, 640, 120, "good", 18],
+      ["mono", "..._excl_vat", 30, 390, 52, "ink"],
+      ["icon", "circle-check", 575, 375, 80, "ink"]
+    ]
+  },
+  "where-a-miss-starts": {
+    "hook": "Fix the number that slips",
+    "art": [
+      ["text", "Profit", 0, 60, 54, "soft", "start"],
+      ["text", "77%", 640, 60, 60, "bad", "end"],
+      ["text", "Net sales", 50, 165, 54, "soft", "start"],
+      ["text", "91%", 640, 165, 60, "bad", "end"],
+      ["text", "Orders", 100, 270, 54, "soft", "start"],
+      ["text", "93%", 640, 270, 60, "warn", "end"],
+      ["box", 130, 320, 510, 120, "warn", 20],
+      ["text", "Visits", 160, 400, 60, "ink", "start"],
+      ["text", "92%", 610, 400, 66, "ink", "end"]
+    ]
+  },
+  "emails-stay-masked": {
+    "hook": "Keep every email private",
+    "art": [
+      ["tile", "mail", 85, 100, 150],
+      ["arrow", 190, 100, 300, 100],
+      ["tile", "shield", 400, 100, 150, "good"],
+      ["arrow", 400, 195, 400, 275],
+      ["box", 0, 300, 640, 140, "", 20],
+      ["mono", "h_6955e8982a96", 30, 387, 54, "ink"],
+      ["icon", "eye-off", 570, 370, 80, "ink"]
+    ]
+  },
+  "what-to-reorder": {
+    "hook": "Order just enough stock",
+    "art": [
+      ["text", "8 weeks of stock", 0, 50, 44, "soft", "start"],
+      ["text", "€100,487", 0, 140, 96, "bad", "start"],
+      ["strike", 0, 108, 420, 108, "bad"],
+      ["text", "4 weeks of stock", 0, 270, 44, "soft", "start"],
+      ["text", "€17,468", 0, 390, 130, "good", "start"],
+      ["tile", "boxes", 560, 75, 130, "bad"],
+      ["tile", "box", 560, 345, 130, "good"]
+    ]
+  },
+  "a-number-in-the-terminal": {
+    "hook": "Get it in one command",
+    "art": [
+      ["box", 0, 5, 640, 450, "", 24],
+      ["mono", "$ mb query", 40, 90, 56, "ink"],
+      ["text", "Denmark", 40, 200, 50, "ink", "start"],
+      ["text", "€201k", 600, 200, 58, "ink", "end"],
+      ["text", "Sweden", 40, 300, 50, "ink", "start"],
+      ["text", "€114k", 600, 300, 58, "ink", "end"],
+      ["text", "Germany", 40, 400, 50, "ink", "start"],
+      ["text", "€76.7k", 600, 400, 58, "ink", "end"]
+    ]
+  },
+  "a-project-in-three-commands": {
+    "hook": "Start from a working shop",
+    "art": [
+      ["tile", "terminal", 60, 60, 104],
+      ["mono", "mb init", 140, 78, 54],
+      ["tile", "blocks", 60, 190, 104],
+      ["mono", "mb templates", 140, 208, 54],
+      ["tile", "list-checks", 60, 320, 104, "good"],
+      ["mono", "mb check", 140, 338, 54],
+      ["text", "20 of 20 passed", 140, 430, 50, "good", "start"]
+    ]
+  },
+  "the-tour": {
+    "hook": "Go from question to action",
+    "art": [
+      ["tile", "message-square", 80, 130, 150],
+      ["arrow", 170, 130, 232, 130],
+      ["tile", "chart-column", 320, 130, 150, "good"],
+      ["arrow", 410, 130, 472, 130],
+      ["tile", "send", 560, 130, 150, "warn"],
+      ["text", "Ask", 80, 270, 50],
+      ["text", "See why", 320, 270, 50],
+      ["text", "Act", 560, 270, 50],
+      ["text", "+56%", 320, 390, 110, "good"]
+    ]
+  },
+  "connect-your-agent": {
+    "hook": "Ask your own agent",
+    "art": [
+      ["tile", "bot", 90, 110, 170, "good"],
+      ["arrow", 200, 85, 410, 85, "", -0.12],
+      ["arrow", 410, 140, 200, 140, "", -0.12],
+      ["tile", "chart-column", 520, 110, 170],
+      ["box", 0, 280, 640, 130, "", 20],
+      ["mono", "$ claude mcp add", 35, 362, 54, "ink"]
+    ]
+  },
+  "where-shoppers-leave": {
+    "hook": "Find the leak in checkout",
+    "art": [
+      ["tile", "smartphone", 80, 100, 150, "good"],
+      ["text", "Phone", 190, 75, 42, "soft", "start"],
+      ["text", "72.6%", 190, 160, 92, "good", "start"],
+      ["tile", "monitor", 80, 345, 150, "bad"],
+      ["text", "Computer", 190, 320, 42, "soft", "start"],
+      ["text", "44.8%", 190, 405, 92, "bad", "start"],
+      ["icon", "triangle-alert", 560, 375, 100, "warn"]
+    ]
+  },
+  "two-return-rates": {
+    "hook": "Know which rate you read",
+    "art": [
+      ["tile", "shirt", 120, 95, 170],
+      ["tile", "banknote", 520, 95, 170, "good"],
+      ["icon", "equal-not", 320, 95, 110, "warn"],
+      ["text", "7.4%", 120, 290, 92],
+      ["text", "6.3%", 520, 290, 92, "good"],
+      ["text", "of items", 120, 355, 44, "soft"],
+      ["text", "of money", 520, 355, 44, "soft"]
+    ]
+  },
+  "ask-for-a-change": {
+    "hook": "Keep key numbers steady",
+    "art": [
+      ["tile", "bot", 85, 110, 150],
+      ["arrow", 185, 110, 300, 110],
+      ["tile", "lock", 400, 110, 170, "warn"],
+      ["text", "10 pages use it", 0, 310, 72, "", "start"],
+      ["icon", "circle-check", 40, 395, 70, "good"],
+      ["text", "Nothing changed", 95, 413, 52, "good", "start"]
+    ]
+  },
+  "where-each-euro-goes": {
+    "hook": "Follow every euro",
+    "art": [
+      ["tile", "package", 55, 60, 100, "bad"],
+      ["text", "Goods", 130, 78, 50, "", "start"],
+      ["text", "40 cents", 640, 80, 60, "bad", "end"],
+      ["tile", "megaphone", 55, 200, 100, "warn"],
+      ["text", "Marketing", 130, 218, 50, "", "start"],
+      ["text", "27 cents", 640, 220, 60, "warn", "end"],
+      ["box", 0, 300, 640, 140, "good", 22],
+      ["text", "Left", 40, 390, 60, "ink", "start"],
+      ["text", "23 cents", 600, 392, 72, "ink", "end"]
+    ]
+  },
+  "what-ads-really-return": {
+    "hook": "Count orders, then judge ads",
+    "art": [
+      ["tile", "megaphone", 80, 95, 150, "bad"],
+      ["text", "Ads claim", 190, 70, 42, "soft", "start"],
+      ["text", "€174k", 190, 160, 100, "bad", "start"],
+      ["tile", "shopping-bag", 80, 345, 150, "good"],
+      ["text", "Orders show", 190, 320, 42, "soft", "start"],
+      ["text", "€108k", 190, 410, 100, "good", "start"]
+    ]
+  },
+  "ask-in-search": {
+    "hook": "Type it, get a chart",
+    "art": [
+      ["box", 0, 20, 640, 120, "", 60],
+      ["icon", "search", 65, 80, 60, "ink"],
+      ["text", "Coming back?", 115, 98, 52, "ink", "start"],
+      ["pointer", 560, 95, 90],
+      ["arrow", 320, 165, 320, 235],
+      ["icon", "chart-line", 320, 350, 220, "good"]
+    ]
+  }
+}

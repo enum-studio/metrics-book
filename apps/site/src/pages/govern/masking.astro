@@ -18,12 +18,11 @@ import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Masking: personal data stays masked | Metrics Book";
@@ -98,8 +97,8 @@ const exits = [
 
 const faq = [
   {
-    q: "Is anything masked in the browser?",
-    a: "No. Every mask is computed by the API before a result is kept, sent or stored. The real value never reaches a reader who may not see it.",
+    q: "Where is a value masked?",
+    a: "On your server. The API computes every mask before a result is kept, sent or stored, so the real value reaches only the readers who may see it.",
   },
   {
     q: "Can someone undo the hash by hashing guesses?",
@@ -123,7 +122,7 @@ const faq = [
 <Page title={title} description={description} path={LINKS.governMasking}>
   <ProductHero
     eyebrow="Masking"
-    title="Personal data stays masked for people who should not see it"
+    title="Show personal data only to the people you choose"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "See how the sample masks email", href: LINKS.maskingDocs }}
   >
@@ -137,11 +136,11 @@ const faq = [
   </ProductHero>
 
   <Film id="try" title="Try to get a customer's email address" film="emails-stay-masked">
-    An agent asks for ten. It gets codes, because the person it works for may not read them.
+    An agent asks for ten and gets codes, because your rules keep the addresses for others.
   </Film>
 
   <Lead id="example" title="Count your customers without reading their addresses">
-    In the live demo the email column is marked as personal, so a visitor can count customers but never reads an address.
+    In the live demo the email column is marked as personal, so a visitor can count customers and sees a code for each address.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is not marked personal, so it reads the same for everyone</Follow>
     <div class="card file" slot="show">
       <p class="file-name">The same customers, asked by someone without access to emails</p>
@@ -166,7 +165,7 @@ const faq = [
           <p class="file-name">access/policy_tags.yml, shortened</p>
           <pre tabindex="0" aria-label="access/policy_tags.yml, shortened" set:html={tag} />
         </div>
-        <p class="cap">The e-commerce template's one tag, an example to copy. No tag is built in.</p>
+        <p class="cap">The e-commerce template's one tag, an example to copy. Your project names its own.</p>
       </Fragment>
     </FeatureRow>
     <FeatureRow title="Tag a column and find its copies with one command" id="lineage">
@@ -201,7 +200,7 @@ const faq = [
         <p class="cap">Cerbos, the open-source policy engine that checks every request, decides who unmasks.</p>
       </Fragment>
     </FeatureRow>
-    <FeatureRow title="Stop anyone finding a person by trying values" id="plan">
+    <FeatureRow title="Keep people safe from guessing" id="plan">
       A filter, sort or join on a masked column is refused before any rows are fetched.
       <Fragment slot="show">
         <div class="card file">
@@ -230,23 +229,13 @@ const faq = [
   </FeatureRows>
 
   <CardGrid id="more" columns={4}>
-    <SmallFeature icon="server" title="Compute masks on the server">Nothing is hidden in the browser.</SmallFeature>
+    <SmallFeature icon="server" title="Compute masks on the server">The API sends the browser the masked value.</SmallFeature>
     <SmallFeature icon="lock" title="Stop guesses matching a hash">Each hash is keyed with your server's secret.</SmallFeature>
     <SmallFeature icon="rows" title="See masking in the audit log">The log keeps which tags each request showed.</SmallFeature>
     <SmallFeature icon="check" title="Show masking in the catalog">A field says "hashed for you" or "hidden for you".</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      "dbt Core",
-      "anfra",
-      { name: "Cerbos", role: "Decides who sees the real values" },
-      "DuckDB",
-      "Postgres",
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["dbt Core", "anfra", "Cerbos", "DuckDB", "Postgres"]} />
 
   <Faq items={faq} />
 

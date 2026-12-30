@@ -1,0 +1,138 @@
+---
+// A line of one metric with a note on it, as a trend in the app marks one: a dot on
+// the week or month that holds the note's days, and the note's words below. The line
+// is an SVG that stretches; every word is HTML, so it keeps its size on a phone.
+interface Props {
+  name: string;
+  /** Each point: its label, shown where `tick` is set, and its value. */
+  points: readonly { label: string; value: number; tick?: boolean }[];
+  /** The point the note sits on. */
+  at: number;
+  value: string;
+  when: string;
+  text: string;
+  source: string;
+}
+
+const { name, points, at, value, when, text, source } = Astro.props;
+const top = Math.max(...points.map((point) => point.value)) * 1.12;
+const x = (index: number) => (index / (points.length - 1)) * 100;
+const y = (amount: number) => 100 - (amount / top) * 100;
+const line = points.map((point, index) => `${x(index).toFixed(2)},${y(point.value).toFixed(2)}`).join(" ");
+const mark = { left: x(at), top: y(points[at]!.value) };
+---
+
+<figure class="card chart">
+  <figcaption class="name">{name}</figcaption>
+  <div class="plot" aria-hidden="true">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+      <polygon points={`0,100 ${line} 100,100`}></polygon>
+      <polyline points={line} vector-effect="non-scaling-stroke"></polyline>
+    </svg>
+    <span class="stem" style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}></span>
+    <span class="dot" style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}></span>
+    <span class:list={["amount", { left: mark.left > 80 }]} style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}>{value}</span>
+  </div>
+  <div class="ticks" aria-hidden="true">
+    {points.map((point, index) => point.tick && <span style={`left: ${x(index).toFixed(2)}%`} class:list={[{ first: index === 0, last: index === points.length - 1 }]}>{point.label}</span>)}
+  </div>
+  <p class="words"><b>{when}</b>{text}</p>
+  <p class="source">{source}</p>
+</figure>
+
+<style>
+  .chart {
+    margin: 0;
+    padding: var(--space-4) var(--space-5);
+  }
+  .name,
+  .source {
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+  .plot {
+    position: relative;
+    height: 180px;
+    margin-top: var(--space-4);
+    border-bottom: 1px solid var(--line-strong);
+  }
+  svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  polyline {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+  }
+  polygon {
+    fill: var(--accent-soft);
+  }
+  .stem {
+    position: absolute;
+    bottom: 0;
+    border-left: 1.5px dashed var(--accent);
+  }
+  .dot {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    border: 3px solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+    transform: translate(-50%, -50%);
+  }
+  /* Beside the dashed line and under the dot, clear of the metric's own line. */
+  .amount {
+    position: absolute;
+    padding: 14px 0 0 9px;
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .amount.left {
+    padding: 14px 9px 0 0;
+    transform: translateX(-100%);
+  }
+  .ticks {
+    position: relative;
+    height: 26px;
+    padding-top: 6px;
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  .ticks span {
+    position: absolute;
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+  .ticks .first {
+    transform: none;
+  }
+  .ticks .last {
+    transform: translateX(-100%);
+  }
+  .words {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--accent-soft);
+    font-size: var(--type-ui);
+    line-height: 1.5;
+    color: var(--ink);
+  }
+  .words b {
+    display: block;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .source {
+    margin: var(--space-3) 0 0;
+  }
+</style>

@@ -9,14 +9,15 @@
 // guard rails and questions. Every claim traces to the code, as on the item
 // pages (test_product_pages.py).
 import Closing from "../../components/Closing.astro";
+import Behind from "../../components/product/Behind.astro";
+import Figures from "../../components/product/Figures.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import Page from "../../components/Page.astro";
 import Faq from "../../components/product/Faq.astro";
 import Film from "../../components/product/Film.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -39,6 +40,11 @@ const sides = [
   ["Budget", "set by Finance, which owns the budget"],
   ["Variance", "actual against budget, for each period"],
   ["Why it moved", "a note from the person who knows"],
+] as const;
+
+const owners = [
+  { label: "Owns the number", value: "Commercial" },
+  { label: "Sets its budget", value: "Finance" },
 ] as const;
 
 const items = [
@@ -71,7 +77,7 @@ const faq = [
   },
   {
     q: "Can I try it in the demo?",
-    a: "Setting a budget or writing a note needs a sign-in, and the demo is open with none. The pages for each show the files that set them up.",
+    a: "Setting a budget or writing a note needs a sign-in, and the demo is open with none. The pages for each show what a reader gets and the files behind it.",
   },
 ];
 ---
@@ -113,24 +119,16 @@ const faq = [
 
   <Lead id="owners" title="Let the right team set each budget">
     Commercial owns net sales, and Finance sets its budget. One tag on the metric says so, and the change to it is reviewed like code.
-    <div class="card file" slot="show">
-      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
-      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
-    </div>
+    <Figures slot="show" name="Net sales in the sample project" rows={owners} />
+    <Behind slot="show" label="See the tag behind it">
+      <div class="card file">
+        <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+        <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+      </div>
+    </Behind>
   </Lead>
 
-  <WorksWith
-    items={[
-      { name: "Postgres", role: "Stores budgets and notes, with versions" },
-      { name: "Cerbos", role: "Decides who may write each" },
-      { name: "DuckDB", role: "Serves the plan" },
-      { name: "dbt Core", role: "Spreads a budget over its days" },
-      { name: "anfra", role: "Serves the plan beside the actual" },
-      { name: "Claude Code", role: "Reads the plan and the notes" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["Postgres", "Cerbos", "DuckDB", "dbt Core", "anfra", "Claude Code"]} />
 
   <Faq items={faq} />
 

@@ -9,17 +9,18 @@
 // files and wording).
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -32,6 +33,39 @@ const netSales = "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat".rep
   "/",
   "/<wbr />",
 );
+
+// The demo's guide on 30 December 2026: 1 October to 29 December.
+const sum = [
+  { sign: "", label: "Net sales before refunds", value: "€1,257,771" },
+  { sign: "less", label: "Refunds", value: "€75,328" },
+  { sign: "makes", label: "Net sales", value: "€1,182,444" },
+] as const;
+
+const euro = [
+  { label: "Net sales", value: "€1,182,444", bar: 100 },
+  { label: "Goods", value: "-€474,614", bar: 40.1, from: 59.9, less: true },
+  { label: "Orders and returns, less shipping income", value: "-€119,973", bar: 10.1, from: 49.7, less: true },
+  { label: "Marketing", value: "-€323,585", bar: 27.4, from: 22.3, less: true },
+  { label: "Contribution profit", value: "€264,273", bar: 22.3 },
+] as const;
+
+const moved = [
+  { label: "Net sales before refunds", value: "+1.5%" },
+  { label: "Higher average order value", value: "+1.4 points", bar: 87 },
+  { label: "More orders", value: "+0.2 points", bar: 13 },
+] as const;
+
+const areas = [
+  { label: "Sales", line: "Are we selling more, and what do price cuts and refunds take back?" },
+  { label: "Profit", line: "Does selling earn money after goods, delivery, returns and marketing?" },
+  { label: "Marketing", line: "What does marketing cost, and does it bring customers who pay it back?" },
+] as const;
+
+const cautions = [
+  { label: "Recent weeks read high", line: "Net sales is not final until refunds arrive, so wait before you judge the latest weeks." },
+  { label: "Open returns move recent months", line: "Contribution profit counts returns that may still come." },
+  { label: "Orders are not all sales", line: "Orders leaves out cancelled and test orders, but an order of only gift cards still counts." },
+] as const;
 
 const guide = `page: How the shop makes money
 kind: <b>guide</b>
@@ -134,42 +168,86 @@ const faq = [
   <Lead id="file" title="Explain a number right where it shows">
     The text says how to read a number, and the block beside it shows that number today. Your agent writes the guide from the metrics' own definitions.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is a link in the text and a line in the sum</Follow>
-    <div class="card file" slot="show">
-      <p class="file-name">pages/guides/how-the-shop-makes-money.yml, shortened</p>
-      <pre tabindex="0" aria-label="pages/guides/how-the-shop-makes-money.yml, shortened" set:html={hangingLines(guide)} />
+    <div class="card page" slot="show">
+      <h3>Orders and order value move sales</h3>
+      <p>
+        <u>Net sales</u> are what customers paid, less discounts and refunds. Net sales before refunds comes from two things
+        you can act on: how many orders arrive and how much each is worth.
+      </p>
+      <dl>
+        {
+          sum.map((part) => (
+            <div class:list={[{ total: part.sign === "makes" }]}>
+              <dt>
+                {part.sign === "less" && <i aria-label="less">&minus;</i>}
+                {part.sign === "makes" && <i aria-label="makes">=</i>}
+                {part.label}
+              </dt>
+              <dd>{part.value}</dd>
+            </div>
+          ))
+        }
+      </dl>
+      <p class="cap">From the guide in the demo's sample shop, 1 October to 29 December 2026.</p>
     </div>
-    <p class="cap" slot="show">The guide in the picture above, as your agent wrote it. The text is yours to review, and the numbers fill in when a reader opens it.</p>
+    <Behind slot="show" label="See the file your agent writes">
+      <div class="card file">
+        <p class="file-name">pages/guides/how-the-shop-makes-money.yml, shortened</p>
+        <pre tabindex="0" aria-label="pages/guides/how-the-shop-makes-money.yml, shortened" set:html={hangingLines(guide)} />
+      </div>
+      <p class="cap">The text is yours to review, and the numbers fill in when a reader opens it.</p>
+    </Behind>
   </Lead>
 
   <CardGrid id="features" title="Answer the questions a new person asks" columns={2}>
     <Fragment slot="intro">Each block reads the metric definitions, so the explanation and the number agree.</Fragment>
     <FeatureCard id="bridge" title="Show where each euro goes">
       A bridge splits a metric into the lines of its sum, each with its share of the start.
-      <div class="card file" slot="show">
-        <p class="file-name">The same guide, shortened</p>
-        <pre tabindex="0" aria-label="The bridge section of the guide, shortened" set:html={hangingLines(bridge)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Where each euro went, 1 October to 29 December 2026" rows={euro} note="The guide itself lists each cost on its own line." />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">The same guide, shortened</p>
+            <pre tabindex="0" aria-label="The bridge section of the guide, shortened" set:html={hangingLines(bridge)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="drivers" title="Explain why a number moved">
       The drivers block writes one paragraph on why a metric moved, with each part's share of the change.
-      <div class="card file" slot="show">
-        <p class="file-name">The same guide, shortened</p>
-        <pre tabindex="0" aria-label="The What moves sales section of the guide, shortened" set:html={hangingLines(drivers)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Against the same days last year" rows={moved} note="Rounded, so the parts can add up to a little more." />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">The same guide, shortened</p>
+            <pre tabindex="0" aria-label="The What moves sales section of the guide, shortened" set:html={hangingLines(drivers)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="areas" title="Introduce each part of the business">
       The areas block shows one card per area with the question it answers. The sample shop has eight.
-      <div class="card file" slot="show">
-        <p class="file-name">semantic/areas/sales.yml</p>
-        <pre tabindex="0" aria-label="semantic/areas/sales.yml" set:html={hangingLines(area)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Three of the eight, each with its question" rows={areas} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">semantic/areas/sales.yml</p>
+            <pre tabindex="0" aria-label="semantic/areas/sales.yml" set:html={hangingLines(area)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="care" title="Flag what to read with care">
       The sample guide ends with three cautions, such as recent weeks reading high until refunds arrive. Each metric named in the text links to its catalog entry.
-      <div class="card file" slot="show">
-        <p class="file-name">The same guide, shortened</p>
-        <pre tabindex="0" aria-label="The Read recent weeks with care section of the guide, shortened" set:html={hangingLines(care)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Read these with care" rows={cautions} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">The same guide, shortened</p>
+            <pre tabindex="0" aria-label="The Read recent weeks with care section of the guide, shortened" set:html={hangingLines(care)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
   </CardGrid>
 
@@ -180,20 +258,61 @@ const faq = [
     <SmallFeature icon="download" title="Share a guide as a file">A guide leaves as Markdown, PDF or PowerPoint.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Answers every number" },
-      { name: "DuckDB", role: "Serves every project" },
-      { name: "dbt Core", role: "Builds the models it reads" },
-      { name: "Claude Code", role: "Writes guides from definitions" },
-      { name: "Codex", role: "Writes guides from definitions" },
-      { name: "GitHub", role: "Reviews each change" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "DuckDB", "dbt Core", "Claude Code", "Codex", "GitHub"]} />
 
   <Faq items={faq} />
 
   <Closing />
 </Page>
+
+<style>
+  .page {
+    width: 100%;
+    max-width: 44rem;
+    margin-inline: auto;
+    padding: clamp(1.25rem, 3vw, 2rem);
+  }
+  .page > p {
+    margin: var(--space-2) 0 0;
+    text-wrap: pretty;
+  }
+  .page u {
+    text-decoration-color: var(--accent);
+    text-underline-offset: 3px;
+  }
+  .page .cap {
+    margin-top: var(--space-4);
+  }
+  dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin: var(--space-5) 0 0;
+  }
+  dl div {
+    flex: 1 1 11rem;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-card);
+    background: var(--raised);
+  }
+  dl .total {
+    background: var(--accent-soft);
+  }
+  dt {
+    font-size: var(--type-meta);
+    color: var(--ink-2);
+  }
+  dt i {
+    margin-right: 6px;
+    font-style: normal;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  dd {
+    margin: 2px 0 0;
+    font-size: var(--type-heading);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+</style>

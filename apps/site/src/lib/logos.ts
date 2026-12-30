@@ -106,8 +106,9 @@ export const BRAND: Record<string, string | undefined> = {
 /** The page behind a logo in each theme: --surface in packages/tokens/tokens.css. */
 export const SURFACE = { light: "#ffffff", dark: "#191e22" } as const;
 
-/** A brand colour must stand this far off the page, or the logo takes the ink. */
-export const MIN_CONTRAST = 2;
+/** A brand colour must stand this far off the page, or the logo takes the ink. The
+ * dark page asks for more: a deep blue or red there reads as a shadow at 3.5. */
+export const MIN_CONTRAST = { light: 2, dark: 4 } as const;
 
 function luminance(hex: string): number {
   const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
@@ -132,7 +133,9 @@ export function logoColour(name: string): string | undefined {
   const brand = file === undefined ? undefined : BRAND[file];
   if (brand === undefined) return undefined;
   const shown = (theme: keyof typeof SURFACE) =>
-    contrast(brand, SURFACE[theme]) >= MIN_CONTRAST ? brand : "currentColor";
+    contrast(brand, SURFACE[theme]) >= MIN_CONTRAST[theme]
+      ? brand
+      : "currentColor";
   const [light, dark] = [shown("light"), shown("dark")];
   if (light === "currentColor" && dark === "currentColor") return undefined;
   return `light-dark(${light}, ${dark})`;
