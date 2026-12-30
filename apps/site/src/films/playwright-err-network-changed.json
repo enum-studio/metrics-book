@@ -1,5 +1,5 @@
 {
-  "title": "Watch a page load without its styles, with no error",
+  "title": "Keep your Playwright pages loading whole",
   "page": "/blog/playwright-err-network-changed/",
   "made": "2026-12-30",
   "about": "Starting a Docker container can make Chromium cancel waiting requests. goto reports success and the page is half loaded. Stop the cause, don't retry.",
@@ -12,10 +12,16 @@
   ],
   "note": "Run on 29 December 2026 with Playwright 1.66.1 and its Chromium 161. The last result is from a small C library that the post describes, for test images only.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Broken pages", "28", "low"],
-      ["goto errors", "0", "dark"]
+    "hook": "Load your whole page",
+    "art": [
+      ["box", 0, 0, 640, 350],
+      ["box", 0, 0, 640, 56, "ink", 18],
+      ["box", 26, 80, 588, 70, "good", 12],
+      ["box", 26, 166, 286, 62, "soft", 12],
+      ["box", 328, 166, 286, 62, "soft", 12],
+      ["outline", 29, 246, 582, 86],
+      ["text", "no styles", 320, 306, 56, "bad"],
+      ["mono", "goto: 200", 320, 438, 68, "good", "middle"]
     ]
   },
   "scenes": [
@@ -24,7 +30,7 @@
       "title": "A test server",
       "beats": [
         {
-          "cap": "A browser test runs. / Docker changes a network.",
+          "cap": "Your test runs while / Docker changes a network",
           "lines": [
             {
               "cmd": "docker network connect churn my-browser"
@@ -51,7 +57,7 @@
       "head": ["What happened", "Count"],
       "beats": [
         {
-          "cap": "Yet goto never / threw an error",
+          "cap": "Your goto call still / reports no error",
           "rows": [
             ["Pages loaded", "84"],
             ["goto errors", "0"]
@@ -74,7 +80,7 @@
       "head": ["Fix", "How"],
       "beats": [
         {
-          "cap": "Don't retry. Keep Docker / away from the browser.",
+          "cap": "Keep Docker away / from your browser",
           "rows": [
             ["Order", "services first"],
             ["Isolate", "own container"]
@@ -98,6 +104,6 @@
       ]
     }
   ],
-  "end": ["How to spot and stop it", "Both ways are under the video."],
+  "end": ["Stop the cause", "Spot it and stop it with the steps below."],
   "seconds": 26
 }

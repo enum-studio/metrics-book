@@ -1,5 +1,5 @@
 {
-  "title": "See why the Parquet files aren't the table",
+  "title": "Read your lake table through its format",
   "page": "/blog/ducklake-iceberg-or-parquet/",
   "made": "2026-12-30",
   "about": "DuckLake, Iceberg and Delta Lake all store Parquet, but reading the files yourself gives the wrong rows with no error. Ask the format instead.",
@@ -12,14 +12,17 @@
   ],
   "note": "Made-up orders, run on a Mac on 28 December 2026 with DuckDB 1.5.6 and 2.0.1, deltalake 1.7.0 and pyiceberg 0.12.0.",
   "still": {
-    "kind": "table",
-    "title": "Same orders, two counts",
-    "head": ["Read", "Rows"],
-    "rows": [
-      ["The table", "100,997"],
-      ["Its files", "201,997"]
-    ],
-    "bad": ["201,997"]
+    "hook": "Get your true row count",
+    "art": [
+      ["icon", "table", 150, 110, 180],
+      ["text", "the table", 150, 252, 48],
+      ["text", "100,997", 150, 336, 68, "good"],
+      ["icon", "folder", 490, 110, 180, "warn"],
+      ["text", "its files", 490, 252, 48],
+      ["text", "201,997", 490, 336, 68, "bad"],
+      ["ring", 490, 312, 142, 46],
+      ["text", "Delta, Iceberg", 320, 445, 46, "soft"]
+    ]
   },
   "scenes": [
     {
@@ -28,7 +31,7 @@
       "head": ["Format", "Rows", "Paid"],
       "beats": [
         {
-          "cap": "One job, three formats, / the same right answer",
+          "cap": "Run one job in all three, / and the answer is the same",
           "rows": [
             ["DuckLake", "100,997", "5"],
             ["Delta Lake", "100,997", "5"],
@@ -43,7 +46,7 @@
       "head": ["Folder", "Rows", "Paid"],
       "beats": [
         {
-          "cap": "Now read their files / with read_parquet",
+          "cap": "Now point read_parquet / at their folders yourself",
           "rows": [
             ["Delta Lake", "201,997", "5"],
             ["Iceberg", "201,997", "5"]
@@ -51,10 +54,10 @@
           "bad": ["201,997"]
         },
         {
-          "cap": "Old versions are counted / too, with no error"
+          "cap": "You get old rows too, / counted a second time"
         },
         {
-          "cap": "DuckLake's files / miss the changes",
+          "cap": "DuckLake's files leave out / your newest changes",
           "rows": [["DuckLake, unflushed", "101,000", "0"]],
           "bad": ["101,000"],
           "hold": 0.6
@@ -67,7 +70,7 @@
       "head": ["Format", "Kept by"],
       "beats": [
         {
-          "cap": "That's where they differ. / Ask it, not the folder.",
+          "cap": "So ask your table. / It knows which files count.",
           "rows": [
             ["DuckLake", "SQL database"],
             ["Delta Lake", "A log of files"],
@@ -79,6 +82,9 @@
       ]
     }
   ],
-  "end": ["Which one fits your team?", "The post compares all four."],
+  "end": [
+    "Pick a format with care",
+    "The post compares all four for your team."
+  ],
   "seconds": 23
 }

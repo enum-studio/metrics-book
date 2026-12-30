@@ -771,9 +771,60 @@ body {
   background: #dcefe4;
 }
 /* The still before play: the bottom left corner stays free for its button. */
+.film.held {
+  background: #1f3d30;
+}
+.film.held .hook {
+  position: absolute;
+  color: #fff;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  text-wrap: balance;
+}
+.tall.held .hook {
+  inset: 44px 44px auto;
+  height: 170px;
+  font-size: 80px;
+}
+.wide.held .hook {
+  inset: 60px auto auto 64px;
+  width: 480px;
+  height: 520px;
+  font-size: 88px;
+}
 .film.held .win {
-  top: 56px;
-  height: calc(100% - 56px - 172px);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+.film.held .win.bare {
+  overflow: visible;
+  box-shadow: none;
+}
+.art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  font-family: var(--font-text);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.art .typed {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+.tall.held .win {
+  left: 44px;
+  top: 220px;
+  width: 632px;
+  height: 372px;
+}
+.wide.held .win {
+  left: 588px;
+  top: 60px;
+  width: 628px;
+  height: 680px;
 }
 .end h2 {
   max-width: 88%;

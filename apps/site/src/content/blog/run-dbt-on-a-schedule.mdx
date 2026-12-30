@@ -1,14 +1,27 @@
 ---
-title: "How to run dbt on a schedule: cron, systemd, Airflow and others"
-description: "Cron starts dbt on time but won't stop a second run, report a failed one or catch up a missed one. What cron, systemd, Dagster, Airflow, Prefect and CI do."
-headline: "What should start your dbt runs, and what stops two at once?"
+title: "How to run dbt on a schedule with cron, Airflow or Dagster"
+description: "Use cron or a systemd timer with a lock and an outside check for one dbt project. See what Dagster, Airflow, Prefect and CI do with overlaps and missed runs."
+headline: "How to run dbt on a schedule with cron, Airflow or Dagster"
+lede: "Pick a scheduler for dbt and keep two runs from overlapping."
 topic: Choosing tools
 published: 2026-12-30
-cover: { text: "7 rows, 5 orders", note: "Two dbt runs at once, both green" }
 related: [blog/dbt-state-modified-misses, blog/daily-limit-two-clicks, blog/dbt-core-fusion-sqlmesh]
 ---
 
-For one dbt project on one server, cron or a systemd timer is enough, if you add three things: a lock so that two runs can't overlap, a check outside the server that notices when no run succeeds, and a plan for runs missed while the machine was off. An orchestrator doesn't give you the first for free. By default Airflow, Dagster and Prefect will all start a second run beside the first.
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You want dbt to run on its own. For one project on one server, cron or a systemd timer is enough, if you add three things: a lock to keep two runs apart, a check outside the server that notices when runs stop succeeding, and a plan for runs skipped while the machine was off.
+
+An orchestrator needs its own limit of one run at a time. By default Airflow, Dagster and Prefect will all start a second run beside the first.
+
+<Flow
+  caption="What your timer starts on one server."
+  steps={[
+    { icon: "lock", name: "Take a lock", note: "one run at a time" },
+    { icon: "terminal", name: "Run dbt", note: "the lock goes when it ends" },
+    { icon: "bell", name: "Ping outside", note: "only on success", look: "good" },
+  ]}
+/>
 
 | Option | Best for | Second run while one is going | Run missed while off | Memory at rest |
 |---|---|---|---|---|
@@ -20,9 +33,9 @@ For one dbt project on one server, cron or a systemd timer is enough, if you add
 | Airflow | Many pipelines, a team | Started, up to 16 runs | Runs the latest | 1.4 GB |
 | CI (GitHub Actions) | A cloud warehouse | Your `concurrency` rule | Can be delayed or dropped | None of yours |
 
-## Two runs at once can double your rows
+## Stop two runs from overlapping
 
-Take an incremental model that appends new orders, with a five second sleep so the runs have time to meet:
+Take an incremental model that appends your new orders, with a five second sleep so the runs have time to meet:
 
 ```sql
 {{ config(materialized='incremental') }}
@@ -32,11 +45,13 @@ where id > (select max(id) from {{ this }})
 {% endif %}
 ```
 
-We built it with three orders, added two and started `dbt run` twice, one second apart, on Postgres 18.6 with dbt Core 1.12.8 (we didn't try dbt v2). Both runs exited 0. The table had **7 rows for 5 orders**, and its total was 350 where the orders add up to 290. Both had read the same `max(id)` before either had committed.
+We built it with three orders, added two and started `dbt run` twice, one second apart, on Postgres 18.6 with dbt Core 1.12.8 (we didn't try dbt v2).
 
-With `unique_key='id'` our two runs came out right, because the second one deleted what the first had just written. That depended on the timing, so don't lean on it.
+Both runs exited 0. The table had **7 rows for 5 orders**, and its total was 350 where the orders add up to 290. Both had read the same `max(id)` before either had committed.
 
-On DuckDB you get the opposite: the second run can't open the file, stops with `Could not set lock on file` and exits 2. Your data is fine, but the run is lost.
+With `unique_key='id'` our two runs came out right, because the second one deleted what the first had just written. That depended on the timing, so take the lock anyway.
+
+On DuckDB you get the opposite: the second run can't open the file, stops with `Could not set lock on file` and exits 2. Your data is fine, but that run is gone.
 
 On Linux, [`flock`](https://man7.org/linux/man-pages/man1/flock.1.html) is the fix:
 
@@ -44,7 +59,9 @@ On Linux, [`flock`](https://man7.org/linux/man-pages/man1/flock.1.html) is the f
 */15 * * * * cd /srv/shop && flock -n /srv/shop/dbt.lock timeout 1h /srv/venv/bin/dbt build >> "$HOME/dbt.log" 2>&1
 ```
 
-`-n` gives up at once if the lock is taken. Use `-w 600` to wait up to ten minutes. `timeout 1h` stops a hung run, which would otherwise hold the lock for good. Keep the lock file in a folder owned by the user the job runs as: in `/tmp`, a file that you made by hand can lock out the job's user. We didn't run this line, since it needs Linux. If you're on a machine without `flock`, this does the same. Save it as `once.py`:
+`-n` gives up at once if the lock is taken. Use `-w 600` to wait up to ten minutes. `timeout 1h` stops a hung run, which would otherwise hold the lock for good.
+
+Keep the lock file in a folder owned by the user your job runs as: in `/tmp`, a file that you made by hand can lock out the job's user. We didn't run this line, since it needs Linux. If your machine lacks `flock`, this does the same. Save it as `once.py`:
 
 ```python
 import fcntl, os, sys
@@ -65,21 +82,25 @@ python3 once.py /tmp/dbt.lock sleep 5 & sleep 1
 python3 once.py /tmp/dbt.lock echo ran
 ```
 
-The second line prints `another run holds the lock, not starting` and exits 1. Run it again after five seconds and it prints `ran`. The command keeps the lock itself, so it's released when dbt ends, however it ends. Either lock covers one machine. It doesn't stop a colleague running dbt from a laptop against the same warehouse.
+The second line prints `another run holds the lock, not starting` and exits 1. Run it again after five seconds and you see `ran`.
 
-## A failed or missed run that nobody sees
+The command keeps the lock itself, so it's released when dbt ends, however it ends. Either lock covers one machine. A colleague running dbt from a laptop against the same warehouse still gets through.
 
-Cron mails a job's output to the crontab's owner, or to [`MAILTO`](https://man7.org/linux/man-pages/man5/crontab.5.html). That helps only if the server can send mail, and the line above sends everything to a log. Cron also runs with far less set up than your shell, so give the full path to dbt. Neither cron nor systemd reads your shell's profile, so variables that your `profiles.yml` asks for with `env_var()` aren't there. Put them in a file only that user can read, and load it in the job (`EnvironmentFile=` in a systemd service).
+## Notice when a run fails or is missed
 
-Check for success instead: have the job report success, and let something elsewhere complain when the report doesn't come. Add this to the end of the line, with the address a monitoring service gives you:
+Cron mails a job's output to the crontab's owner, or to [`MAILTO`](https://man7.org/linux/man-pages/man5/crontab.5.html). That helps only if your server can send mail, and the line above sends everything to a log.
+
+Cron also runs with far less set up than your shell, so give the full path to dbt. Cron and systemd both skip your shell's profile, so variables that your `profiles.yml` asks for with `env_var()` are absent. Put them in a file only that user can read, and load it in the job (`EnvironmentFile=` in a systemd service).
+
+Check for success instead: have your job report success, and let something elsewhere warn your team when the report is late. Add this to the end of the line, with the address a monitoring service gives you:
 
 ```text
 && curl -fsS -m 10 -o /dev/null https://example.com/ping/dbt
 ```
 
-A failed run, a hung one, a skipped one, a broken crontab and a server that's off all look the same from outside: no ping. Set the deadline a bit longer than your interval plus the slowest run.
+A failed run, a hung one, a skipped one, a broken crontab and a server that's off all look the same from outside: the ping is absent. Set your deadline a bit longer than the interval plus the slowest run.
 
-For missed runs, plain cron does nothing: a time that passed while the machine was down is gone. On a Linux server, a systemd timer handles this and the overlap:
+With plain cron, a time that passed while your machine was down is gone. On a Linux server, a systemd timer handles this and the overlap:
 
 ```ini
 # dbt.service
@@ -99,40 +120,56 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-These are two files in `/etc/systemd/system/`, started with `systemctl enable --now dbt.timer`. Add `User=` to the service so dbt doesn't run as root and finds that user's `~/.dbt/profiles.yml`. `ExecStartPost` runs only if dbt succeeded. We didn't run these either. The [manual](https://man7.org/linux/man-pages/man5/systemd.timer.5.html) says that a unit still running when the timer fires is left running, not started again, and that `Persistent=true` runs a missed calendar time when the timer is next activated.
+These are two files in `/etc/systemd/system/`, started with `systemctl enable --now dbt.timer`. Add `User=` to the service so dbt stays off root and finds that user's `~/.dbt/profiles.yml`.
 
-Check which time zone your scheduler uses before you promise numbers at seven. A server is often on UTC. Keep daily jobs out of the hours that summer time skips or repeats.
+`ExecStartPost` runs only if dbt succeeded. We didn't run these either. The [manual](https://man7.org/linux/man-pages/man5/systemd.timer.5.html) says that a unit still running when the timer fires is left running, not started again, and that `Persistent=true` runs a missed calendar time when the timer is next activated.
 
-In a container there's usually no systemd and no cron. supercronic reads a crontab, logs to the console and, unless you pass `-overlapping`, won't start a job that's still running. We gave it a three second job every second and it logged `not starting: job is still running`. It doesn't catch up either.
+Check which time zone your scheduler uses before you promise your team numbers at seven. A server is often on UTC. Keep daily jobs out of the hours that summer time skips or repeats.
 
-## The orchestrators: Prefect, Dagster and Airflow
+In a container you usually lack both systemd and cron. supercronic reads a crontab, logs to the console and, unless you pass `-overlapping`, won't start a job that's still running. We gave it a three second job every second and it logged `not starting: job is still running`. Like plain cron, it doesn't run what it missed.
 
-Each gives you a web page with run history, retries and alerts, and runs as services that need their own upkeep. We started each in its quickest local mode with one scheduled job and added up the memory of all its processes on a Mac. That counts shared memory more than once, and a production setup with Postgres looks different, so read it as an order of size.
+## Set one run at a time in orchestrators
 
-**Prefect** (3.9.9, a server and a `serve` process). Pass `global_limit=1` to `serve`, or `concurrency_limit=1` to `deploy`; [new runs then queue](https://www.prefect.io/docs/v3/concepts/deployments), or you can cancel them. Missed runs need care. We killed a `serve` process with a one minute schedule and brought it back three minutes later: all three missed runs started in the same second. With dbt that's the overlap again. A clean stop is different, because `serve` then pauses its schedules unless you pass `pause_on_shutdown=False`. Who it isn't for: teams that want their dbt models drawn as the pipeline.
+Each gives your team a web page with run history, retries and alerts, and runs as services that need their own upkeep.
 
-**Dagster** (1.13.35, `dagster dev`). It can show each dbt model as an asset. Its run queue allows 10 runs by default, so set `max_concurrent_runs: 1` or a pool for dbt. Set `DAGSTER_HOME` too, or `dagster dev` forgets its runs and schedules when it stops. For a plain schedule, its scheduler looks only at the latest missed time. Who it isn't for: a small server that's short of memory.
+We started each in its quickest local mode with one scheduled job and added up the memory of all its processes on a Mac. That counts shared memory more than once, and a production setup with Postgres looks different, so read it as an order of size.
 
-**Airflow** (3.4.1, `airflow standalone`). The one most data engineers have met. Set `max_active_runs=1` on the DAG, since the default is 16. `catchup` is off by default, which [runs the most recent missed time](https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/dag-run.html) and not the ones before. Who it isn't for: one dbt project.
+**Prefect** (3.9.9, a server and a `serve` process). Pass `global_limit=1` to `serve`, or `concurrency_limit=1` to `deploy`; [new runs then queue](https://www.prefect.io/docs/v3/concepts/deployments), or you can cancel them.
 
-None of them can tell you that it's down itself, so keep the outside check.
+Take care with runs that were due while it was down. We killed a `serve` process with a one minute schedule and brought it back three minutes later: all three overdue runs started in the same second. With dbt that's the overlap again.
 
-## CI as the scheduler
+A clean stop is different, because `serve` then pauses its schedules unless you pass `pause_on_shutdown=False`. If you want your dbt models drawn as the pipeline, look at Dagster.
 
-A scheduled workflow costs you no server. It suits a cloud warehouse, since a runner is thrown away after the job and takes a local DuckDB file with it. Add a `concurrency` group so runs don't overlap. GitHub's [documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) says scheduled runs can be delayed, and dropped when load is high enough. The shortest interval is five minutes, they run only on the default branch, and in a public repository they're switched off after 60 days without activity. Don't use it when the numbers must be there at seven.
+**Dagster** (1.13.35, `dagster dev`). It can show each of your dbt models as an asset. Its run queue allows 10 runs by default, so set `max_concurrent_runs: 1` or a pool for dbt.
 
-## What we run
+Set `DAGSTER_HOME` too, or `dagster dev` forgets its runs and schedules when it stops. For a plain schedule, its scheduler looks only at the latest missed time. If your server is short of memory, pick a lighter option.
 
-Our open-source data stack, Metrics Book, runs supercronic, and a crontab line there [only writes a request into Postgres](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/schedule.py). A worker takes one request at a time and holds a [Postgres advisory lock](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/lock.py) while it builds, so a slow build makes the next one wait, not double. A scheduled request that has waited too long is skipped, and an alert fires when a job's deadline passes without success.
+**Airflow** (3.4.1, `airflow standalone`). The one most data engineers have met. Set `max_active_runs=1` on the DAG, since the default is 16.
 
-## Which to choose
+`catchup` is off by default, which [runs only the most recent missed time](https://airflow.apache.org/docs/apache-airflow/3.4.1/core-concepts/dag-run.html). For just one dbt project, it's more than you need.
+
+Keep your outside check, so you hear about it when the scheduler itself is down.
+
+## Use CI for a daily cloud build
+
+A scheduled workflow costs you no server. It suits a cloud warehouse, since a runner is thrown away after the job and takes a local DuckDB file with it. Add a `concurrency` group to keep runs apart.
+
+GitHub's [documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) says scheduled runs can be delayed, and dropped when load is high enough. The shortest interval is five minutes, they run only on the default branch, and in a public repository they're switched off after 60 days without activity. Skip it when your numbers must be there at seven.
+
+## See what we run ourselves
+
+Our open-source data stack, Metrics Book, runs supercronic, and a crontab line there [only writes a request into Postgres](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/schedule.py).
+
+A worker takes one request at a time and holds a [Postgres advisory lock](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/lock.py) while it builds, so a slow build makes the next one wait, not double. A scheduled request that has waited too long is skipped, and your team gets an alert when a job's deadline passes without success.
+
+## Choose the scheduler for your team
 
 - Choose cron with `flock` and a success ping for one project on a server you already have.
-- Choose a systemd timer if that server runs systemd and missed runs matter.
+- Choose a systemd timer if that server runs systemd and a run missed while it was off should still happen.
 - Choose supercronic if dbt runs in a container.
 - Choose Prefect if you have other Python jobs and want a UI without much to learn.
 - Choose Dagster if you want to see and rerun single models.
 - Choose Airflow if your team runs it already or has many pipelines that depend on each other.
 - Choose CI for a daily build on a cloud warehouse where an hour's delay is fine.
 
-Whatever starts dbt, try the overlap once, against a dev target and never production. Make the job slow, and let the scheduler start it while it's still running. Running `dbt build` twice by hand tests only a lock that's part of the command, as with `flock`.
+Whatever starts your dbt, try the overlap once, against a dev target and never production. Make the job slow, and let the scheduler start it while it's still running. Running `dbt build` twice by hand tests only a lock that's part of the command, as with `flock`.

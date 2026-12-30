@@ -1,18 +1,18 @@
 ---
-title: "ClickHouse vs DuckDB vs Postgres for dashboards on one server"
+title: "ClickHouse vs DuckDB vs Postgres for dashboards on 30 million rows"
 description: "The same 30 million order lines and five dashboard questions through all three: query times, size on disk, ten people at once and updating one row."
-headline: "Thirty million order lines, five questions, three databases"
+headline: "ClickHouse vs DuckDB vs Postgres for dashboards on 30 million rows"
+lede: "Pick a database for your dashboards from times we measured."
 topic: Choosing tools
 published: 2026-12-30
-cover: { text: "0.2 s or 20 s?", note: "One page of five questions, on 30 million rows" }
 related: [blog/duckdb-tables-or-parquet-views, blog/postgres-jit-slow-query, blog/share-duckdb-with-a-team]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-For dashboards over tens of millions of rows on one server, use a column store: DuckDB if one program can own the data, ClickHouse if many programs write to it all day. Keep Postgres for your app's records. In our test a page of five questions took about 0.2 seconds in DuckDB and in ClickHouse's engine, and 20 seconds in plain Postgres. With three summary tables made for those questions, Postgres got to about 0.2 seconds too. So the real question is whether you know what people will ask.
+You're building dashboards over tens of millions of rows on one server. Use a column store: DuckDB if one program can own your data, ClickHouse if many programs write to it all day. Keep Postgres for your app's records. In our test a page of five questions took about 0.2 seconds in DuckDB and in ClickHouse's engine, and 20 seconds in plain Postgres.
 
-Most of Postgres's 20 seconds went into two questions that count distinct values. Without those two, the gap is much smaller. We serve dashboards from DuckDB and keep state in Postgres in our open-source data stack, Metrics Book.
+With three summary tables made for those questions, Postgres got to about 0.2 seconds too. So ask yourself whether you know what your team will ask. Most of Postgres's 20 seconds went into two questions that count distinct values. Without those two, the gap is much smaller. We serve dashboards from DuckDB and keep state in Postgres in our open-source data stack, Metrics Book.
 
 | Database | Best for | Watch out for | Price | Licence |
 |---|---|---|---|---|
@@ -20,15 +20,15 @@ Most of Postgres's 20 seconds went into two questions that count distinct values
 | DuckDB | Reports from data loaded in batches | One process owns the file | Free, plus your server | MIT |
 | ClickHouse | A steady stream of new rows, many users | A server to run and tune | Free, plus your server | Apache 2.0 |
 
-## What we ran
+## Know what we ran
 
 We made 30 million order lines, two years of a made-up shop with 50 stores, 5,000 products and up to a million customers. All three got the same rows and gave the same answers to all five questions.
 
 The versions were Postgres 18.6, DuckDB 1.5.6 (the one we use) and 2.0.1, and ClickHouse 26.12 inside [chDB](https://github.com/chdb-io/chdb) 4.6.0. chDB is ClickHouse's engine running in your Python process. It isn't the ClickHouse server, so read its numbers as the engine's.
 
-The machine was an Apple Silicon Mac with 18 cores and 64 GB, shared with other work. DuckDB and chDB got 4 threads and 4 GB. Postgres got 1 GB of shared buffers, 64 MB of `work_mem` and up to 3 parallel workers per query. The data fit in memory, and each question had run once before we timed it. Don't expect these times on a small virtual server. Look at the gaps.
+The machine was an Apple Silicon Mac with 18 cores and 64 GB, shared with other work. DuckDB and chDB got 4 threads and 4 GB. Postgres got 1 GB of shared buffers, 64 MB of `work_mem` and up to 3 parallel workers per query. The data fit in memory, and each question had run once before we timed it. Don't expect these times on your small virtual server. Look at the gaps.
 
-## Query times
+## Compare your query times
 
 The middle of five runs, in milliseconds.
 
@@ -64,15 +64,15 @@ drop table bench_lines;
 
 On 18.6 and on 19.0 with default settings, the first query sorted all 3 million rows in one process, spilled 63 MB to disk and took about 2.1 seconds. The second, which removes duplicates first and counts after, took under 1 second.
 
-## Summary tables made Postgres fast
+## Add summary tables to speed up Postgres
 
 We built a materialized view with sales and quantity by day, store and category, 730,000 rows from 30 million. The sales-by-day question then took 1.9 ms and the store question 10 ms. Refreshing all of it took 2.2 seconds.
 
-That one doesn't help the distinct counts, because you can't add up customers from daily rows. Two smaller ones do. Orders add up across days, as long as an order has one date, so one row per day with `count(distinct order_id)` answered sales and orders by month in under 1 ms. For customers, a view of distinct month and customer pairs took 150 ms instead of 11 seconds. They took 4 and 15 seconds to build. Each is made for a question you know in advance, and is only as fresh as its last refresh.
+That one doesn't help the distinct counts, because you can't add up customers from daily rows. Two smaller ones do. Orders add up across days, as long as an order has one date, so one row per day with `count(distinct order_id)` answered sales and orders by month in under 1 ms. For customers, a view of distinct month and customer pairs took 150 ms instead of 11 seconds. They took 4 and 15 seconds to build. Make each for a question you know in advance. It's only as fresh as its last refresh.
 
-Without summaries, less helped. Counting customers in two steps brought that question from 11 to 4 seconds, and an index that matches the count to 3. The two-step trick made the orders question slower, 11 seconds, and an index brought it to 5.5. More memory and more workers didn't help either one.
+Without summaries, you gain less. Counting customers in two steps brought that question from 11 to 4 seconds, and an index that matches the count to 3. The two-step trick made the orders question slower, 11 seconds, and an index brought it to 5.5. More memory and more workers didn't help either one.
 
-## Loading and size on disk
+## Load your rows and check disk use
 
 DuckDB loaded the rows from a Parquet file in 1.3 seconds and chDB in 2.6. Postgres took 35 seconds to copy them from CSV, build a primary key and a date index, and analyze.
 
@@ -86,7 +86,7 @@ DuckDB loaded the rows from a Parquet file in 1.3 seconds and chDB in 2.6. Postg
   ]}
 />
 
-## Ten people at once
+## Time ten people asking at once
 
 Each of ten threads asked all five questions, one after another. The number is the median time until a person had all five answers. Postgres ran without the summary tables here.
 
@@ -98,7 +98,7 @@ Each of ten threads asked all five questions, one after another. The number is t
 
 DuckDB's ten shared its 4 threads. chDB's 4 is a limit for each query, and Postgres runs a process for each connection, so both could use more cores. Postgres still came last. All three answered everyone without an error.
 
-## Updating one row
+## Check how you'll update one row
 
 Here ClickHouse comes last. We changed one amount, seven times, and took the middle time.
 
@@ -109,9 +109,9 @@ Here ClickHouse comes last. We changed one amount, seven times, and took the mid
 | ClickHouse `alter table ... update`, waiting for it | 121 ms |
 | ClickHouse lightweight `update` | 26 ms |
 
-ClickHouse's [lightweight update is still beta](https://clickhouse.com/docs/sql-reference/statements/update), and the table must be created for it. We tried to switch the setting on for our existing table and ClickHouse refused, so we had to copy the rows into a new one. DuckDB updates fast. Its limit is that only one process can write.
+ClickHouse's [lightweight update is still beta](https://clickhouse.com/docs/sql-reference/statements/update), and your table must be created for it. We tried to switch the setting on for our existing table and ClickHouse refused, so we had to copy the rows into a new one. DuckDB updates fast. Its limit is that only one process can write.
 
-## Try it yourself
+## Run the test on your laptop
 
 Save this as `shop.py`. It needs [uv](https://docs.astral.sh/uv/), and runs DuckDB and chDB on 3 million rows.
 
@@ -152,17 +152,17 @@ uv run --no-project --with duckdb==1.5.6 --with chdb==4.6.0 python shop.py
 
 When ClickHouse guesses a table's columns from a Parquet file it makes them nullable, and then refuses to sort by one. The `schema_inference_make_columns_nullable = 0` setting is the way out. On our Mac every answer came back within 20 ms. Change the DuckDB version to 2.0.1 to compare.
 
-## Postgres, DuckDB and ClickHouse, one at a time
+## Match each database to your work
 
 **Postgres** is a row store: it reads whole rows even when a question needs two columns. It's for the data your app owns, and for reports on a few million rows. It isn't for breakdowns nobody planned for, over tens of millions of rows.
 
-**DuckDB** is a library that reads by column. It's for reports on data you load on a schedule. It isn't for several programs writing one file: [one process can read and write it](https://duckdb.org/docs/2.0/connect/concurrency.html), or several can only read. DuckDB's own answer is its Quack protocol, which we didn't test. Our post on [sharing a DuckDB file](/blog/share-duckdb-with-a-team/) covers the choices.
+**DuckDB** is a library that reads by column. It's for reports on data you load on a schedule. It isn't for several programs writing one file: [one process can read and write it](https://duckdb.org/docs/2.0/connect/concurrency.html), or several can only read. DuckDB's own answer is its Quack protocol, which we didn't test. Our post on [sharing a DuckDB file](/blog/share-duckdb-with-a-team/) covers your choices.
 
-**ClickHouse** is a column database server. It's for events that arrive all day and dashboards with many users. It isn't for a team that wants one less thing to run, or a very small machine: its docs recommend [32 GB of memory or more](https://clickhouse.com/docs/operations/tips), and expect tuning under 16 GB.
+**ClickHouse** is a column database server. It's for events that arrive all day and dashboards with many users. Skip it if your team wants one less thing to run, or you have a very small machine: its docs recommend [32 GB of memory or more](https://clickhouse.com/docs/operations/tips), and expect tuning under 16 GB.
 
-Two ways to stay in Postgres, which we only read about. [pg_duckdb](https://github.com/duckdb/pg_duckdb) (MIT) runs your queries with DuckDB's engine inside Postgres. [TimescaleDB](https://www.tigerdata.com/docs/about/latest/timescaledb-editions) has a column store and summaries that refresh only what changed, both in its Community edition under the Timescale License, which you may not sell as a service.
+You have two ways to stay in Postgres, which we only read about. [pg_duckdb](https://github.com/duckdb/pg_duckdb) (MIT) runs your queries with DuckDB's engine inside Postgres. [TimescaleDB](https://www.tigerdata.com/docs/about/latest/timescaledb-editions) has a column store and summaries that refresh only what changed, both in its Community edition under the Timescale License, which you may not sell as a service.
 
-## Which one, then
+## Pick your database
 
 - **Choose Postgres** if your questions filter to a small slice, or a summary table can answer them.
 - **Choose DuckDB** if data arrives in batches and one program can own the file.

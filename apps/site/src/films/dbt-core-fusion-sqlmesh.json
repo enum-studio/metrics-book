@@ -1,5 +1,5 @@
 {
-  "title": "Watch a wrong unit test slip past SQLMesh",
+  "title": "Check your unit tests before you switch dbt tools",
   "page": "/blog/dbt-core-fusion-sqlmesh/",
   "made": "2026-12-30",
   "about": "A unit test made wrong on purpose stops dbt Core. SQLMesh reads the same dbt project, never runs the test and builds the model.",
@@ -11,12 +11,21 @@
   ],
   "note": "Run with dbt Core 1.12.8 and SQLMesh 0.237.0 on four made-up orders. The test and the output are shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["dbt build", "FAIL 1", "low"],
-      ["sqlmesh test", "exit 0"]
-    ],
-    "sign": "!="
+    "hook": "Pick the dbt you want",
+    "art": [
+      ["box", 40, 0, 560, 110, "ink"],
+      ["mono", "pip install ?", 320, 76, 52, "", "middle"],
+      ["arrow", 220, 122, 165, 190],
+      ["arrow", 420, 122, 475, 190],
+      ["box", 10, 206, 300, 244, "good"],
+      ["text", "dbt-core", 160, 290, 60, "ink"],
+      ["text", "v1", 160, 362, 60, "ink"],
+      ["text", "Apache 2.0", 160, 424, 44, "ink"],
+      ["box", 330, 206, 300, 244, "warn"],
+      ["text", "dbt", 480, 290, 60, "ink"],
+      ["text", "v2", 480, 362, 60, "ink"],
+      ["text", "proprietary", 480, 424, 44, "ink"]
+    ]
   },
   "scenes": [
     {
@@ -24,7 +33,7 @@
       "title": "A dbt unit test, shortened",
       "beats": [
         {
-          "cap": "This unit test is wrong / on purpose",
+          "cap": "You make a unit test expect / the number 123456",
           "lines": [
             {
               "code": "given:  paid 10, test 999"
@@ -42,7 +51,7 @@
       "title": "The dbt project",
       "beats": [
         {
-          "cap": "dbt Core stops at it",
+          "cap": "dbt Core stops at it, / so you see it at once",
           "lines": [
             {
               "cmd": "dbt build"
@@ -56,7 +65,7 @@
           ]
         },
         {
-          "cap": "SQLMesh reads the project / and says nothing",
+          "cap": "Your SQLMesh test run / ends with exit 0",
           "lines": [
             "gap",
             {
@@ -67,7 +76,7 @@
           "mark": ["exit 0"]
         },
         {
-          "cap": "Its plan builds the model / anyway",
+          "cap": "and its plan builds / your model anyway",
           "lines": [
             {
               "cmd": "sqlmesh plan"
@@ -85,7 +94,7 @@
       "title": "Rewritten in SQLMesh's own format",
       "beats": [
         {
-          "cap": "In its own format, a broken / test stops the plan",
+          "cap": "Rewrite it for SQLMesh, / and the plan stops for it",
           "lines": [
             {
               "cmd": "sqlmesh plan dev"
@@ -102,9 +111,6 @@
       ]
     }
   ],
-  "end": [
-    "Which dbt do you get?",
-    "Four names and two licences, under the video."
-  ],
+  "end": ["Pick your dbt", "Four names and two licences, under the video."],
   "seconds": 27
 }

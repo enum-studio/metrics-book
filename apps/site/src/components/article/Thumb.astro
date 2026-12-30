@@ -1,0 +1,33 @@
+---
+// The still of the film a page opens with, as a picture on a card that links to
+// the page. The card's own words say what it is, so the picture has none.
+import { film, storyOf } from "../../lib/films";
+
+interface Props {
+  path: string;
+  lazy?: boolean;
+}
+const { path, lazy = true } = Astro.props;
+const story = storyOf(path);
+---
+
+{
+  story && (
+    <img
+      src={film(`${story}-wide.webp`)}
+      width="1280"
+      height="800"
+      alt=""
+      loading={lazy ? "lazy" : "eager"}
+      decoding="async"
+    />
+  )
+}
+
+<style>
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+</style>

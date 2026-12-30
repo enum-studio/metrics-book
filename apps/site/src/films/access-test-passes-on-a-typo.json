@@ -1,5 +1,5 @@
 {
-  "title": "Watch a misspelled role pass an access test",
+  "title": "See your access test pass on a typo",
   "page": "/blog/access-test-passes-on-a-typo/",
   "made": "2026-12-30",
   "about": "An access test that expects denied stays green when the role is misspelled. Test the allowed case one step away, so the denial proves the rule.",
@@ -11,20 +11,19 @@
   ],
   "note": "A made-up shop, run with Cerbos 0.58.0. The test files are shortened.",
   "still": {
-    "kind": "code",
-    "title": "A test that passes",
-    "lines": [
-      {
-        "code": "roles: [suport]"
-      },
-      {
-        "code": "expect: EFFECT_DENY"
-      },
-      {
-        "good": "OK"
-      }
-    ],
-    "bad": ["suport"]
+    "hook": "Prove each denial works",
+    "art": [
+      ["text", "refund limit", 320, 56, 50, "soft"],
+      ["box", 0, 100, 290, 250, "good", 26],
+      ["text", "1,000", 145, 210, 80, "ink"],
+      ["icon", "check", 145, 285, 100, "ink"],
+      ["box", 350, 100, 290, 250, "bad", 26],
+      ["text", "1,001", 495, 210, 80, "ink"],
+      ["icon", "x", 495, 285, 100, "ink"],
+      ["strike", 320, 86, 320, 368, "warn"],
+      ["text", "allowed", 145, 424, 52, "good"],
+      ["text", "denied", 495, 424, 52, "bad"]
+    ]
   },
   "scenes": [
     {
@@ -32,7 +31,7 @@
       "title": "refund_test.yaml",
       "beats": [
         {
-          "cap": "Support can't refund / over 1,000. A test says so.",
+          "cap": "Your test expects a denial / for a big refund",
           "lines": [
             {
               "dim": "# Support can't refund more than 1,000"
@@ -49,7 +48,7 @@
           ]
         },
         {
-          "cap": "But the role is misspelled, / so of course it's denied",
+          "cap": "With a misspelled role, / you get one for free",
           "bad": ["suport"]
         }
       ]
@@ -59,7 +58,7 @@
       "title": "refund.yaml",
       "beats": [
         {
-          "cap": "Delete the limit / from the rule",
+          "cap": "Delete your amount limit / from the rule",
           "lines": [
             {
               "code": "- expr: R.attr.country == P.attr.market"
@@ -71,7 +70,7 @@
           "cross": ["- expr: R.attr.amount <= 1000"]
         },
         {
-          "cap": "All three tests / still pass",
+          "cap": "All three of your tests / still pass",
           "lines": [
             "gap",
             {
@@ -90,7 +89,7 @@
       "head": ["Anna refunds", "Expected"],
       "beats": [
         {
-          "cap": "Allow it at the limit, / deny it one step past",
+          "cap": "So allow it at the limit, / deny it one step past",
           "rows": [
             ["1,000", "allowed"],
             ["1,001", "denied"]
@@ -105,7 +104,7 @@
       "head": ["Limit in the rule", "The test"],
       "beats": [
         {
-          "cap": "Now a changed limit / turns the test red",
+          "cap": "Now your test turns red / when the limit moves",
           "rows": [
             ["10,000", "fails"],
             ["999", "fails"]
@@ -116,9 +115,6 @@
       ]
     }
   ],
-  "end": [
-    "Make the denial prove it",
-    "The policies to run are under the video."
-  ],
+  "end": ["Make your denials count", "The post has policies to run."],
   "seconds": 30
 }

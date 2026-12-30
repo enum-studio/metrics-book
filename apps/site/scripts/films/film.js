@@ -7,7 +7,6 @@ const ease = (from, to, t) => {
 };
 const mix = (a, b, x) => a + (b - a) * x;
 const film = document.querySelector(".film");
-if (FILM.still) film.classList.add("held");
 const add = (parent, name, html = "") => {
   const node = document.createElement("div");
   node.className = name;
@@ -15,6 +14,10 @@ const add = (parent, name, html = "") => {
   parent.append(node);
   return node;
 };
+if (FILM.still) {
+  film.classList.add("held");
+  add(film, "hook", FILM.hook);
+}
 const show = (node, from, to, t, fade) => {
   const seen =
     (from <= 0 ? 1 : ease(from, from + fade, t)) * (1 - ease(to, to + fade, t));

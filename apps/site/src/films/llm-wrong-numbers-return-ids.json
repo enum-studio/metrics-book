@@ -1,5 +1,5 @@
 {
-  "title": "See a model answer with ids, not numbers",
+  "title": "Get your figures from your own query",
   "page": "/blog/llm-wrong-numbers-return-ids/",
   "made": "2026-12-30",
   "about": "A model that writes the sentence can write any number in it. Give it ids and names without figures, and let your program check the ids and fetch the numbers.",
@@ -11,15 +11,16 @@
   ],
   "note": "The 46% sentence is a made-up example. The ids and output are from the post's sample with a stand-in for the model, on Python 3.13 and 3.15. Shortened.",
   "still": {
-    "kind": "code",
-    "title": "The model's whole reply",
-    "lines": [
-      {
-        "code": "metrics: m1, m2"
-      },
-      {
-        "code": "by: f1"
-      }
+    "hook": "Get figures from your query",
+    "art": [
+      ["tile", "bot", 80, 100, 140, "soft"],
+      ["box", 190, 40, 430, 122, "", 30],
+      ["mono", "m3 m4 f7", 405, 122, 60, "ink", "middle"],
+      ["arrow", 405, 178, 405, 262, "warn"],
+      ["tile", "database", 405, 364, 170, "good"],
+      ["text", "your", 160, 348, 52, "good", "middle"],
+      ["text", "figures", 160, 408, 52, "good", "middle"],
+      ["arrow", 308, 370, 260, 370, "good"]
     ]
   },
   "scenes": [
@@ -28,7 +29,7 @@
       "title": "A made-up reply",
       "beats": [
         {
-          "cap": "A model that writes text / can write any number",
+          "cap": "A model writing your text / can write any number",
           "lines": [
             {
               "ask": "which categories make most margin?"
@@ -47,7 +48,7 @@
       "head": ["Id", "Name"],
       "beats": [
         {
-          "cap": "So give it ids and names, / and no figures",
+          "cap": "So give it ids and names, / and keep your figures",
           "rows": [
             ["m1", "Gross profit"],
             ["m2", "Gross margin rate"],
@@ -85,7 +86,7 @@
           ]
         },
         {
-          "cap": "An id that isn't there / is refused",
+          "cap": "An id you never listed / is refused",
           "lines": [
             "gap",
             {
@@ -100,6 +101,9 @@
       ]
     }
   ],
-  "end": ["It can still pick wrong", "What was measured is below."],
+  "end": [
+    "Figures from your query",
+    "The model can still pick wrong. See what we measured."
+  ],
   "seconds": 26
 }

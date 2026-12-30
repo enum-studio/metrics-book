@@ -1,5 +1,5 @@
 {
-  "title": "Watch two clicks break a daily limit",
+  "title": "Keep your daily limit when two people click",
   "page": "/blog/daily-limit-two-clicks/",
   "made": "2026-12-30",
   "about": "Two people refund 600 each against a daily limit of 1,000. Both get through, until each click writes its amount down before it asks.",
@@ -11,12 +11,18 @@
   ],
   "note": "Ana, Ben and the amounts are made up. The post has the code that plays the two clicks.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["The limit", "1,000"],
-      ["Paid out", "1,200", "low"]
-    ],
-    "sign": "!="
+    "hook": "Reserve before you ask",
+    "art": [
+      ["box", 20, 262, 250, 178, "good", 14],
+      ["text", "600", 145, 372, 72, "ink"],
+      ["box", 20, 76, 250, 178, "bad", 14],
+      ["text", "600", 145, 232, 72, "ink"],
+      ["strike", 0, 140, 330, 140, "warn"],
+      ["text", "limit", 480, 120, 56, "warn"],
+      ["text", "1,000", 480, 196, 80, "warn"],
+      ["tile", "user", 400, 370, 120, "good"],
+      ["tile", "user", 550, 370, 120, "bad"]
+    ]
   },
   "scenes": [
     {
@@ -26,14 +32,14 @@
       "most": 10,
       "beats": [
         {
-          "cap": "Two people refund 600 / at the same moment",
+          "cap": "You and a colleague each / refund 600 at once",
           "blocks": [
             ["Ana's click", 0, 4, "Used today? 0", "soft"],
             ["Ben's click", 1, 5, "Used today? 0", "soft"]
           ]
         },
         {
-          "cap": "Both saw an empty day, / so both get through",
+          "cap": "You both see an empty day, / so both get through",
           "blocks": [
             ["Ana's click", 4, 8, "Pay 600"],
             ["Ben's click", 5, 9, "Pay 600: 1,200", "low"]
@@ -46,7 +52,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Write it down first, / then ask",
+          "cap": "So write your amount down / first, then ask",
           "steps": [
             ["Reserve", "write 600 as pending"],
             ["Ask", "with a total that includes it"],
@@ -62,14 +68,14 @@
       "most": 10,
       "beats": [
         {
-          "cap": "Now each click / sees the other",
+          "cap": "Now your click counts / the other one",
           "blocks": [
             ["Ana's click", 0, 4, "Total: 600", "soft"],
             ["Ben's click", 1, 5, "Total: 1,200", "soft"]
           ]
         },
         {
-          "cap": "One is paid, / one is refused",
+          "cap": "Your limit holds: / one paid, one refused",
           "blocks": [
             ["Ana's click", 4, 8, "Paid"],
             ["Ben's click", 5, 9, "Refused", "low"]
@@ -78,6 +84,6 @@
       ]
     }
   ],
-  "end": ["Four designs you can run", "The code is in the post."],
+  "end": ["Keep your limit", "See four designs you can run, in the post."],
   "seconds": 21
 }

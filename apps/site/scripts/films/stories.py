@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from art import draw as drawing
+
 HERE = Path(__file__).resolve().parent
 STORIES = HERE.parents[1] / "src/films"
 Scene = dict[str, Any]
@@ -313,12 +315,27 @@ def shot(name: str, cut: str) -> Scene:
 
 
 def still(name: str, cut: str) -> Scene:
-    """One scene of its own, all of it shown, without a caption."""
+    """One scene of its own, all of it shown, under the line that says why to look."""
     scene = {**read(name)["still"]}
+    hook = html.escape(scene.pop("hook", ""), quote=False)
+    if art := scene.get("art"):
+        window = {"from": 0, "to": 900, "html": drawing(art), "look": "bare"}
+        return held(window, hook)
     keys = ("lines", "rows", "bars", "cards", "steps", "blocks", "mark", "bad", "cross")
     beat = {"cap": "", **{key: scene.pop(key) for key in keys if key in scene}}
     scene["beats"] = [beat]
     draw, look = KINDS[scene["kind"]]
     body = draw(scene, Clock(0.0), name, cut)
     window = {"from": 0, "to": 900, "html": body, "look": look}
-    return {"ends": 999, "end": "", "captions": [], "windows": [window], "still": True}
+    return held(window, hook)
+
+
+def held(window: Scene, hook: str) -> Scene:
+    return {
+        "ends": 999,
+        "end": "",
+        "captions": [],
+        "windows": [window],
+        "still": True,
+        "hook": hook,
+    }

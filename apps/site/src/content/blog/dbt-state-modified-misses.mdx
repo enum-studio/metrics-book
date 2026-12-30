@@ -1,22 +1,36 @@
 ---
-title: "What dbt state:modified misses, checked case by case"
-description: "In our test, state:modified+ skipped models after a changed var, env_var, hook or macro override, and after some macro edits. What it catches, what it doesn't, and what to do in CI."
-headline: "What dbt's state:modified misses: vars, hooks and some macros"
+title: "What dbt state:modified misses in CI"
+description: "Build everything when shared files change, and use state:modified+ for the rest. In our test it skipped a changed var, env_var and hook."
+headline: "What dbt state:modified misses in CI"
+lede: "Spot the changes your selector skips, and set up CI so your models stay current."
 topic: DuckDB and dbt
 published: 2026-12-29
-cover: { text: "state:modified+", note: "Which changes it sees" }
 related: [blog/duckdb-tables-or-parquet-views, blog/full-join-loses-total, blog/drizzle-migration-skipped]
 ---
 
-`dbt build --select state:modified+` can skip a model whose result has changed. A new value in `vars` is the best known case. In our test it wasn't the only one: a macro passed to another macro, a removed override and a changed `on-run-start` hook were skipped too, the first of them on dbt 1.12 only.
+import Flow from "../../components/article/drawings/Flow.astro";
 
-The simplest safe rule is to build everything when a file that acts on many models has changed, and to use the selector for the rest. dbt's docs name some of these misses, and we found more.
+You want CI to build only what your pull request changed. Build everything when a file that acts on many models has changed, and use `state:modified+` for the rest.
 
-dbt compares your project with the `manifest.json` of an earlier run and picks what differs. The `+` adds everything built on top of those. The question is what "differs" covers. We needed to know, because a deploy of Metrics Book builds only what changed. So we changed one thing at a time in a small dbt-duckdb project and asked `dbt ls` what it saw.
+Here's why. `dbt build --select state:modified+` can skip a model whose result has changed. A new value in `vars` is the best known case. In our test, a removed override and a changed `on-run-start` hook were skipped too. So was a macro passed to another macro, on dbt 1.12 only. dbt's docs name some of these misses, and we found more.
 
-## Two of the misses, to run yourself
+dbt compares your project with the `manifest.json` of an earlier run and picks what differs. The `+` adds everything built on top of those. The question is what "differs" covers.
 
-This makes three models, saves the manifest, then edits a macro and a var:
+<Flow
+  caption="What your selector does. A change the comparison can't see gets no build."
+  steps={[
+    { icon: "file-text", name: "Old manifest", note: "from an earlier run" },
+    { icon: "search", name: "Compare", note: "with your project" },
+    { icon: "list-checks", name: "Pick", note: "what differs" },
+    { icon: "layers", name: "Build", note: "those, and on top" },
+  ]}
+/>
+
+We needed to know, because a deploy of Metrics Book builds only what changed. So we changed one thing at a time in a small dbt-duckdb project and asked `dbt ls` what it saw.
+
+## Run two of the misses yourself
+
+This makes three models, saves your manifest, then edits a macro and a var:
 
 ```bash
 dbt() { uvx --from dbt-core==1.12.6 --with dbt-duckdb==1.11.0 dbt "$@"; }
@@ -45,11 +59,11 @@ All three models now build something else. dbt-core 1.12.6 lists one of them:
 direct
 ```
 
-`passed` calls `apply`, and dbt records that. It doesn't record that `clean` was inside the call, so an edit to `clean` passes it by.
+`passed` calls `apply`, and dbt records that. It leaves out that `clean` was inside the call, so an edit to `clean` passes it by.
 
 Change the first line to `dbt() { uvx --from dbt==2.0.20 dbt "$@"; }` and start in a new folder. dbt 2.0.20 lists `direct` and `passed`. It still doesn't list `uses_var`.
 
-## What it caught and what it missed
+## Check your change in the table
 
 Each line is one change to a built project, on its own, followed by `dbt ls --select state:modified`. "1.12" means dbt-core 1.12.6 with dbt-duckdb 1.11.0, and dbt-core 1.12.8 with dbt-duckdb 1.12.0. Both gave the same answers. "2.0" means dbt 2.0.20.
 
@@ -76,25 +90,25 @@ Each line is one change to a built project, on its own, followed by `dbt ls --se
 | A seed under 1 MiB | Caught | Caught |
 | A seed over 1 MiB, by default | **Missed** | **Missed** |
 
-The missed override in 2.0 isn't a matter of dbt ignoring the override. A full build with the file in place did use it. Only the comparison stayed silent.
+dbt 2.0 does use the override it missed here: a full build with the file in place did. Only the comparison stayed silent.
 
-And some changes that people worry about:
+And some changes you might worry about:
 
 - **A comment added to a macro** selects every model that calls it. That's a false alarm, but a safe one.
-- **A changed `description`** selects nothing unless `persist_docs` is on, and tags alone selected nothing either.
+- **A changed `description`** selects models only when `persist_docs` is on. Tags alone selected none.
 - **A changed `meta`** under a model's `config:` in a YAML file did select the model, in all three versions, although the docs say it doesn't count.
 
-## What dbt's own docs tell you
+## Read what dbt's docs promise
 
-Read the [caveats page](https://docs.getdbt.com/reference/node-selection/state-comparison-caveats) before you trust the selector. It says that dbt can't follow a `var` or `env_var` to the models that use it, that seeds over 1 MiB are compared by path, and that `tags` and `meta` don't count. It also says a changed macro marks everything that depends on it. The catch is in what "depends on" means: the list dbt wrote down while parsing. A macro that reaches a model as an argument, or only while the model runs, may not be on it. A new `generate_schema_name` is covered too: the [methods page](https://docs.getdbt.com/reference/node-selection/methods#state) says relation changes are compared irrespective of those macros.
+Read the [caveats page](https://docs.getdbt.com/reference/node-selection/state-comparison-caveats) before you trust the selector. It says that dbt can't follow a `var` or `env_var` to the models that use it, that seeds over 1 MiB are compared by path, and that `tags` and `meta` don't count. It also says a changed macro marks everything that depends on it. For you, the catch is in what "depends on" means: the list dbt wrote down while parsing. A macro that reaches a model as an argument, or only while the model runs, may not be on it. A new `generate_schema_name` is covered too: the [methods page](https://docs.getdbt.com/reference/node-selection/methods#state) says relation changes are compared irrespective of those macros.
 
 The docs add that a var is likely to count if it changes a configuration. In our test it didn't. dbt 1.12 compares a config as you wrote it, `var('kind')`, and that text stays the same when the value changes. This comes from the flag [`state_modified_compare_more_unrendered_values`](https://docs.getdbt.com/reference/global-configs/behavior-flags/state_modified_compare_more_unrendered_values), which is on by default in 1.12. With it set to `false`, the model was selected. The flag is there to stop false alarms between environments, and dbt 2.0 removed the choice.
 
 You may also find `state_modified_compare_vars` in the source of 1.12. It's off by default, and turning it on changed nothing in our test.
 
-## What to do in CI
+## Build everything when shared files change
 
-When a file that acts on many models has changed, build everything:
+Put this in your CI job:
 
 ```bash
 # BUILT_SHA is the commit whose run built prod-state. Run this in the dbt folder.
@@ -105,11 +119,13 @@ else dbt build
 fi
 ```
 
-Compare with that commit and not with `origin/main`: on `main` itself, that comparison is empty after every merge. If the commit is missing from a shallow clone, git fails and this builds everything. Add your own `macro-paths` and local packages to the list. And if CI builds into an empty schema, add `--defer`, so that unselected parents are read from production.
+Compare with that commit and not with `origin/main`: on `main` itself, that comparison is empty after every merge. If the commit is missing from a shallow clone, git fails and this builds everything.
+
+Add your own `macro-paths` and local packages to the list. And if CI builds into an empty schema, add `--defer`, so that unselected parents are read from production.
 
 That covers every macro case in the table, `vars`, hooks and `quoting`. It costs you a full build for a comment in a macro. If macros change in most of your pull requests, this gives you little, and you'll want something finer.
 
-It doesn't cover the rest, so handle these yourself:
+Handle the rest yourself:
 
 - **`env_var()` and `--vars`.** The values live outside git. Build everything when your CI or scheduler changes one.
 - **Large seeds.** Pass `--maximum-seed-size-mib 0` to the run that writes the manifest and to the one that compares. dbt then compares their contents.
@@ -117,12 +133,12 @@ It doesn't cover the rest, so handle these yourself:
 - **YAML that code reads.** If a model loops over `model.columns` or `graph`, add it to the selection by name.
 - **Incremental models.** A selected model runs its new SQL, but the old rows stay. Rebuild it with `--full-refresh` when they have to change too.
 
-And always use the manifest of the run that **built the data you have**. If a later parse or a failed build has written a newer manifest, a change can look as if it's already live.
+And always use the manifest of the run that **built the data you have**. If a later parse or a failed build has written a newer manifest, your change can look as if it's already live.
 
-## What we do instead, and when not to
+## Choose between our way and full builds
 
-We couldn't accept skipped models in a deploy that runs by itself, so our runner keeps the comparison per node. It compares each model with the macros, sources and variables it was built from, and counts any word in its code that names a macro as a call. That can build a model once too often, which we accept. A changed override of one of dbt's own macros stops the run and asks for a full build. It doesn't see a changed `env_var()` either. You can read it in [`dbt_select.py`](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/dbt_select.py) and [`baseline.py`](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/baseline.py).
+Our deploy runs by itself, and every changed model has to be built. So our runner keeps the comparison per node. It compares each model with the macros, sources and variables it was built from, and counts any word in its code that names a macro as a call. That can build a model once too often, which we accept. A changed override of one of dbt's own macros stops the run and asks for a full build. It doesn't see a changed `env_var()` either. You can read it in [`dbt_select.py`](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/dbt_select.py) and [`baseline.py`](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/baseline.py).
 
-It's a lot of code to own. If a full build takes a few minutes, skip slim CI and build it all.
+It's a lot of code to own. If your full build takes a few minutes, skip slim CI and build it all.
 
 We haven't tried Python models, microbatch models, dbt packages that change version, or other warehouses. The misses come from how dbt compares manifests, so we'd expect most of them elsewhere, but run your own cases before you count on it.

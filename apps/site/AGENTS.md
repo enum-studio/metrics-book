@@ -89,6 +89,11 @@ verified-sources commit with the pin. It imports dlt's private
 
 ## Write a comparison, a post or a glossary term
 
+Read `docs/agents/site-writing-style.md` first: how a title, a line, a heading
+and a film's caption sound here, with before and after. Product news, customer
+stories and the pages under Tools have their parts in
+`docs/agents/site-page-types.md`.
+
 1. Add the file. Its name is its address: `src/content/glossary/net-sales.mdx`
    is `/glossary/net-sales/`. A missing or misspelled part fails the build.
 2. The title, the description and the first lines hold the answer, in the words
@@ -119,12 +124,13 @@ verified-sources commit with the pin. It imports dlt's private
 11. Run every code sample of a post before it goes in, on the newest version of
     the tool too, and write down both versions. Say so when a newer one has
     fixed the problem.
-12. A drawing in a post is a component in `components/article/drawings/`: bars,
-    days, lanes or two programs talking. It shows one idea and reads without
-    colour. Use one of these before you draw a new kind.
+12. Every post has a drawing, a component in `components/article/drawings/`:
+    steps with icons (`Flow`), bars, days, lanes or two programs talking. It shows
+    one idea and reads without colour. Use one of these before you draw a new kind.
 13. Draw the page's shared picture: `uv run python
-    apps/cli/scripts/site_social.py` writes it to `public/og/`. Run it again
-    when a headline or a cover changes. Without one the page shows `og.png`.
+    apps/cli/scripts/site_social.py` writes it to `public/og/`, from the still
+    of the page's film or else from its headline. Run it again when either
+    changes. Without one the page shows `og.png`.
 14. Without a post `/blog/` isn't built and no menu may link it;
     `test_page_list.py` holds both.
 
@@ -164,7 +170,9 @@ no screen, only its commands, tables and numbers. One file makes it,
 `src/films/<slug>.json`, and the page shows it without a line in the text.
 
 1. Find the one surprise the page is about and tell only that, in 4 to 7
-   captions and 14 to 32 seconds. The first beat is already the action, and the
+   captions and 14 to 32 seconds. The captions follow
+   `docs/agents/site-writing-style.md`: the reader's situation, why, what to do,
+   what they get. The first beat is already the action, and the
    last one shows the fix working. An example to copy:
    `src/films/daily-limit-two-clicks.json`.
 2. Every number and output is the page's own. Say in `note` where it was run or
@@ -174,8 +182,13 @@ no screen, only its commands, tables and numbers. One file makes it,
    each function in `scripts/films/stories.py` says what goes in. Pick what fits
    this story, so that two films in a row don't look the same. Nobody sets a
    time: a beat stays as long as it takes to read.
-4. `still` is the thumbnail: one idea, two or three things, never the page's
-   headline again.
+4. `still` is the thumbnail, on the page and on every card that links to it. Its
+   `hook` is a line of three to five words that starts with a verb and adds to
+   the page's headline instead of repeating it. Its `art` is one idea in three to
+   seven large pieces: icons, tiles, words, arrows and one mark for where to
+   look. `scripts/films/art.py` says what a piece takes. A stranger should get it
+   in a second at the size of a phone. The icons are Lucide's (ISC license),
+   copied into `scripts/films/icons.json`.
 5. Draw it: `films.py <empty folder> <slug> --stills 3,9,15` to look, then
    without `--stills`, then `stills.py <slug>`. Both refuse a text that doesn't
    fit. Look at both cuts before you commit. A story is one H.264 file a cut,

@@ -11,15 +11,18 @@
   ],
   "note": "A made-up example of three stores and seven sales, run as SQL in the post. Columns are left out and the queries shortened.",
   "still": {
-    "kind": "table",
-    "title": "Customers",
-    "head": ["store", "customers"],
-    "rows": [
-      ["North", "2"],
-      ["South", "2"],
-      ["= Total", "3"]
-    ],
-    "mark": ["3"]
+    "hook": "Count each customer once",
+    "art": [
+      ["circle", 215, 215, 185, ""],
+      ["circle", 425, 215, 185, "good"],
+      ["icon", "user", 120, 225, 130],
+      ["icon", "user", 320, 225, 130, "warn"],
+      ["icon", "user", 520, 225, 130, "good"],
+      ["text", "North", 135, 140, 44],
+      ["text", "South", 505, 140, 44, "good"],
+      ["text", "in both stores", 320, 452, 46, "warn"],
+      ["arrow", 320, 408, 320, 316, "warn"]
+    ]
   },
   "scenes": [
     {
@@ -28,19 +31,19 @@
       "head": ["store", "sales", "customers"],
       "beats": [
         {
-          "cap": "Two stores, / 2 customers each",
+          "cap": "Your two stores show / 2 customers each",
           "rows": [
             ["North", "120", "2"],
             ["South", "210", "2"]
           ]
         },
         {
-          "cap": "The total says 3, / not 4",
+          "cap": "And your total row / says 3",
           "rows": [["= Total", "330", "3 "]],
           "mark": ["3 "]
         },
         {
-          "cap": "That's right: / Ann bought in both",
+          "cap": "That's right, since / Ann bought in both",
           "hold": 0.3
         }
       ]
@@ -49,7 +52,7 @@
       "kind": "cards",
       "beats": [
         {
-          "cap": "But this total counts / a store you can't see",
+          "cap": "But this total counts / a store outside your rows",
           "cards": [
             ["Rows shown", "330"],
             ["Total of all", "1,030", "low"]
@@ -64,7 +67,7 @@
       "title": "The fix",
       "beats": [
         {
-          "cap": "Give the rows and the total / the same condition",
+          "cap": "Give your rows and total / the same condition",
           "lines": [
             {
               "code": "where store in (... opened this year)"
@@ -76,7 +79,7 @@
           "mark": ["where"]
         },
         {
-          "cap": "Now the total covers / what you see",
+          "cap": "Now your total covers / what you see",
           "lines": [
             "gap",
             {
@@ -88,6 +91,6 @@
       ]
     }
   ],
-  "end": ["Averages and shares too", "What each total should be is below."],
+  "end": ["Totals you can explain", "Check yours with one query below."],
   "seconds": 24
 }

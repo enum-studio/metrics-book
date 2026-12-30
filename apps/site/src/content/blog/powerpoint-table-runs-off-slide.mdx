@@ -1,20 +1,22 @@
 ---
-title: "Generated PowerPoint tables run off the slide: how to make them fit"
-description: "The file holds the row heights you asked for. PowerPoint grows a row when text wraps, so work out the wrapped lines yourself. A python-pptx example to run."
-headline: "Generated PowerPoint tables run off the slide"
+title: "How to make python-pptx tables fit the slide"
+description: "Count the wrapped lines before you save, then pick a text size and column widths that fit the slide. A python-pptx example you can run."
+headline: "How to make python-pptx tables fit the slide"
+lede: "Size your python-pptx tables to end on their slide, before you send the deck."
 topic: Tests and tools
 published: 2026-12-29
-cover: { text: "418 pt, or 1,606?", note: "What the file says, and what gets drawn" }
 related: [blog/shorten-large-numbers-in-a-table, blog/total-row-doesnt-add-up, compare/power-bi]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-The table's height in your file is only what you asked for. When text wraps, PowerPoint makes the row taller and moves nothing else, so the table runs over whatever sits below it, or off the slide. The fix is to work out the wrapped lines before you save, and to pick a text size and column widths that fit.
+You build a deck with python-pptx, and you want each table to stay on its slide. Work out the wrapped lines before you save, and pick a text size and column widths that fit.
+
+The table's height in your file is only what you asked for. When text wraps, PowerPoint makes the row taller and moves nothing else, so the table runs over whatever sits below it, or off the slide.
 
 Our own PowerPoint export hit this. Below is the same idea, small enough to run, with [python-pptx](https://python-pptx.readthedocs.io/en/latest/api/table.html) 1.0.2, the newest release today. We drew the slides with LibreOffice, and haven't opened this sample in PowerPoint itself, so do that once with your own template.
 
-## The file says the table fits
+## See why the file looks right
 
 Save this as `naive.py` and run it with `pip install python-pptx==1.0.2 pillow`. It puts 18 products in a place 5.8 inches tall.
 
@@ -41,9 +43,9 @@ deck.save("naive.pptx")
 
 Now open `naive.pptx` as a zip and read `ppt/slides/slide1.xml`. The frame is 5.8 inches, or 418 points, and each of the 19 rows has a nineteenth of it. Everything adds up.
 
-Rendered, it doesn't. In LibreOffice 26.8 the slide ends partway through the sixth product, and the other twelve aren't on it at all. No cell has a size, so the text is drawn at the default 18 points.
+Render it, and you see something else. In LibreOffice 26.8 the slide ends partway through the sixth product, and the other twelve fall below it. With no size set on any cell, the text is drawn at the default 18 points.
 
-python-pptx can't warn you, because it has no renderer. In [a long open issue](https://github.com/scanny/python-pptx/issues/480), one user found that PowerPoint showed their table taller on opening, and that the numbers in the file only changed once they saved it there. The library's maintainer advises estimating the text size yourself. `text_frame.fit_text()` won't do it: the maintainer says [not to call it on a table cell](https://github.com/scanny/python-pptx/issues/701).
+python-pptx has no renderer, so it can't warn you. In [a long open issue](https://github.com/scanny/python-pptx/issues/480), one user found that PowerPoint showed their table taller on opening, and that the numbers in the file only changed once they saved it there. The library's maintainer advises estimating the text size yourself. Leave `text_frame.fit_text()` out of this: the maintainer says [not to call it on a table cell](https://github.com/scanny/python-pptx/issues/701).
 
 <Bars
   caption="Height of the same 19 rows. The slide is 540 points tall, and the table starts 90 points down."
@@ -55,9 +57,9 @@ python-pptx can't warn you, because it has no renderer. In [a long open issue](h
   ]}
 />
 
-## Measure what the file will need
+## Measure the height your text needs
 
-So check the file the way a renderer would: for each cell, wrap the words with a real font, count the lines, and add up the rows. Save this as `check.py`:
+So check your file the way a renderer would: for each cell, wrap the words with a real font, count the lines, and add up the rows. Save this as `check.py`:
 
 ```python
 import sys
@@ -108,11 +110,11 @@ python check.py naive.pptx /System/Library/Fonts/Supplemental/Arial.ttf
 file says 418 pt tall, text needs 1606 pt, ends at 1696 of 540
 ```
 
-It exits with an error when the table ends past the slide, so you can keep it as a test in your build. It needs no PowerPoint and no screenshot. It reads one text size per cell, the first.
+It exits with an error when the table ends past the slide, so you can keep it as a test in your build. You can run it without PowerPoint or a screenshot. It reads one text size per cell, the first.
 
-## Estimate the lines while you write
+## Count the lines as you export
 
-The export itself can't count on a font file: the reader's computer draws the deck, maybe with another font. So give each character a generous width, about the widest of Inter, Arial, Verdana and Georgia, and count 1.2 times the size for a line. The widths below are for Latin letters. Ours also counts Chinese and Japanese characters and symbols as wide as an m. These blocks, in order, make `fit.py`:
+Your export can't count on a font file: the reader's computer draws the deck, maybe with another font. So give each character a generous width, about the widest of Inter, Arial, Verdana and Georgia, and count 1.2 times the size for a line. The widths below are for Latin letters. Ours also counts Chinese and Japanese characters and symbols as wide as an m. These blocks, in order, make `fit.py`:
 
 ```python
 import math
@@ -147,9 +149,9 @@ def lines(text, room):
     return count
 ```
 
-## Share the width, then search for the size
+## Share the width, then size the text
 
-Equal columns waste room: here two hold a few characters and one holds sentences. Give each column what its longest text needs. If that's more than the slide has, cap the widest ones at a common width and leave the narrow ones alone.
+Equal columns waste your room: here two hold a few characters and one holds sentences. Give each column what its longest text needs. If that's more than the slide has, cap the widest ones at a common width and leave the narrow ones alone.
 
 Then halve your way to the largest size at which all rows fit. We stop at 16 points.
 
@@ -183,9 +185,9 @@ def best():
     return size, *layout(size)
 ```
 
-## Write every number into the file
+## Write every setting into the file
 
-Set everything the estimate assumed, or the drawing won't match it: column widths, row heights, margins, an exact line height, and the size on every run. A size on the paragraph alone is only a default, so set both.
+To get the drawing you estimated, set everything the estimate assumed: column widths, row heights, margins, an exact line height, and the size on every run. A size on the paragraph alone is only a default, so set both.
 
 ```python
 size, widths, heights = best()
@@ -220,11 +222,11 @@ file says 417 pt tall, text needs 417 pt, ends at 507 of 540
 
 (417 and not 418 is rounding.) LibreOffice draws it with all 18 products and the table ending where the file says.
 
-## When to split the table instead
+## Split your longest tables across slides
 
 The estimate is rough on the safe side. In the rendered slide, some rows got room for two lines and used one. That's the price of not knowing the font: some empty space, and text a bit smaller than it could be.
 
-Shrinking also stops being a fix. The same script with more rows gives:
+Shrinking also has a limit. The same script with more rows gives:
 
 | Rows | Text size |
 |---|---|
@@ -233,6 +235,6 @@ Shrinking also stops being a fix. The same script with more rows gives:
 | 40 | 8.02 pt |
 | 80 | 4.29 pt |
 
-Nobody reads 8 points from the back of a room. If your tables are long, set a smallest size and start a new slide with the header repeated. We chose one section to a slide, so a long table of ours gets very small text, and [our note on the decision](https://github.com/enum-studio/metrics-book/blob/v0.8.0/docs/decisions/pages.md#a-powerpoint-table-fits-its-place-on-the-slide) says it stops being right when a section may run over several slides.
+Your audience can't read 8 points from the back of a room. If your tables are long, set a smallest size and start a new slide with the header repeated. We chose one section to a slide, so a long table of ours gets very small text, and [our note on the decision](https://github.com/enum-studio/metrics-book/blob/v0.8.0/docs/decisions/pages.md#a-powerpoint-table-fits-its-place-on-the-slide) says it stops being right when a section may run over several slides.
 
 The same estimate shrinks titles and number tiles to their boxes. The whole of ours is [one file](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/page_powerpoint_table.py), which also handles bold headers, merged lines under a table and words wider than a cell.

@@ -4,6 +4,7 @@
 // beside it by name, round in a ring: no page hangs on what others name.
 import { getCollection } from "astro:content";
 import { nextPages } from "../../lib/articles";
+import Thumb from "./Thumb.astro";
 
 interface Props {
   related: string[];
@@ -42,9 +43,12 @@ const beside = [
         pages.map((page) => (
           <li>
             <a class="panel" href={page.href}>
-              <span>{page.kind}</span>
-              <b>{page.title}</b>
-              <small>{page.text}</small>
+              <Thumb path={page.href} />
+              <span class="words">
+                <span>{page.kind}</span>
+                <b>{page.title}</b>
+                <small>{page.text}</small>
+              </span>
             </a>
           </li>
         ))
@@ -80,11 +84,16 @@ const beside = [
     display: flex;
     flex-direction: column;
     height: 100%;
-    padding: var(--space-6);
+    overflow: hidden;
     color: inherit;
     text-decoration: none;
   }
-  span {
+  .words {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-6);
+  }
+  .words span {
     font-size: var(--type-meta);
     font-weight: 500;
     color: var(--accent);

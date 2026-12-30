@@ -1,5 +1,5 @@
 {
-  "title": "See why a month looks so low",
+  "title": "See how fast your stock sells",
   "page": "/glossary/stock-turnover/",
   "made": "2026-12-30",
   "about": "Stock turnover is the cost of goods sold over average stock at cost. A demo shop had 2.27 for a year and 0.16 for October alone.",
@@ -11,11 +11,14 @@
   ],
   "note": "Our demo shop, read on 27 December 2026.",
   "still": {
-    "kind": "bars",
-    "title": "Stock turnover, one shop",
-    "bars": [
-      ["A year", 2.27, "2.27"],
-      ["A month", 0.16, "0.16", "low"]
+    "hook": "See how fast stock sells",
+    "art": [
+      ["icon", "refresh-cw", 195, 230, 390, "good"],
+      ["tile", "package", 195, 230, 150],
+      ["text", "2.27", 525, 215, 104, "good", "middle"],
+      ["text", "times", 525, 285, 58, "", "middle"],
+      ["box", 430, 320, 190, 86, "soft", 43],
+      ["text", "a year", 525, 380, 48, "ink", "middle"]
     ]
   },
   "scenes": [
@@ -24,14 +27,14 @@
       "head": ["The whole of 2025", ""],
       "beats": [
         {
-          "cap": "What the sold goods cost / and the stock you held",
+          "cap": "Take what your sold goods / cost, and your stock",
           "rows": [
             ["Cost of goods sold", "€1,350,623"],
             ["Average stock, at cost", "€594,064"]
           ]
         },
         {
-          "cap": "The stock's value / sold 2.27 times",
+          "cap": "Divide: you sold your / stock's value 2.27 times",
           "rows": [["= Stock turnover", "2.27"]],
           "mark": ["2.27"]
         }
@@ -43,14 +46,14 @@
       "title": "Stock turnover",
       "beats": [
         {
-          "cap": "Now one month: / October 2026",
+          "cap": "Now you look at one month: / October 2026",
           "bars": [
             ["2025", 2.27, "2.27"],
             ["October 2026", 0.16, "0.16", "low"]
           ]
         },
         {
-          "cap": "Not a crisis. A month / is just a short time."
+          "cap": "No crisis: a month / is just a short time"
         }
       ]
     },
@@ -68,6 +71,6 @@
       ]
     }
   ],
-  "end": ["Average it over every day", "Why two days can fool you, below."],
+  "end": ["Compare your turnover fairly", "Why to count every day is below."],
   "seconds": 22
 }

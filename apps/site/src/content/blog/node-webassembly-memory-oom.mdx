@@ -1,18 +1,18 @@
 ---
-title: "Node.js killed by a tiny WebAssembly parser: 19 MB to 627 MB"
-description: "Parse one short SQL query 300 times in Node and memory jumps from 19 to 627 MB. The JavaScript heap is fine. V8 is compiling in the background. A test and a two-flag fix."
-headline: "300 tiny SQL queries, 600 MB of memory, and no leak"
+title: "Why a tiny WebAssembly parser uses 627 MB in Node.js"
+description: "In our test with one SQL parser, two V8 flags cut Node's peak memory from 627 MB to 31. Here's the test, the fix and how to keep it."
+headline: "Why a tiny WebAssembly parser uses 627 MB in Node.js"
+lede: "Find out why your Node process gets killed, and keep its memory low."
 topic: Postgres and Node.js
 published: 2026-12-28
-cover: { text: "19 to 627 MB", note: "One small parser, 300 short queries" }
 related: [blog/duckdb-memory-limit-oom-killed, blog/full-join-loses-total, glossary/semantic-layer]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-Our API runs in a container with 512 MB. A few dozen queries that needed one extra check were enough to get it killed by the kernel.
+Your Node process gets killed for memory shortly after a small WebAssembly feature runs. Two V8 flags keep its peak low.
 
-The extra check parses a piece of SQL. It takes a fraction of a millisecond, on a string of a few hundred characters. A second or so later, the process is at more than 600 MB.
+Our API runs in a container with 512 MB. A few dozen queries that needed one extra check were enough to get it killed by the kernel. The check parses a few hundred characters of SQL in a fraction of a millisecond. A second or so later, the process is at more than 600 MB.
 
 <Bars
   caption="Peak memory of a Node process that parses one short query 300 times. Node 24.20.0 on a Mac, 28 December 2026."
@@ -24,9 +24,9 @@ The extra check parses a piece of SQL. It takes a fraction of a millisecond, on 
   ]}
 />
 
-## Fifteen lines that show it
+## Run fifteen lines that show it
 
-The parser is `libpg-query`, which is Postgres' own parser compiled to WebAssembly. Run `npm install libpg-query@18.2.5` and save this as `probe.mjs`:
+You can see it yourself. The parser is `libpg-query`, which is Postgres' own parser compiled to WebAssembly. Run `npm install libpg-query@18.2.5` and save this as `probe.mjs`:
 
 ```js
 import { setFlagsFromString } from "node:v8";
@@ -52,52 +52,52 @@ console.log(`before ${before} MB, peak ${peak} MB`);
 
 Run `node probe.mjs`, then `node probe.mjs small`.
 
-Notice the loop at the end. It does nothing for two seconds, and that's when the memory goes. The parsing is already over.
+Notice the loop at the end. It only waits for two seconds, and that's when your memory goes. The parsing is already over.
 
-## It isn't a leak
+## Look past the JavaScript heap
 
-The JavaScript heap stays small the whole time. A heap snapshot won't show you anything either, because this memory belongs to V8's own compiler.
+Your JavaScript heap stays small the whole time, so this isn't a leak. A heap snapshot looks normal too, because this memory belongs to V8's own compiler.
 
 V8, the engine inside Node, [compiles WebAssembly twice](https://v8.dev/docs/wasm-compilation-pipeline). The first compiler, Liftoff, is quick and simple. It makes code you can run at once. If a function is called often, V8 decides it's worth more effort and gives it to the second one, TurboFan, on a background thread.
 
-TurboFan builds several models of a function in memory and improves them step by step. For an ordinary function that's nothing. But this parser has one very large function at its heart. Compiling that one function took 0.6 to 1 GB in our tests.
+TurboFan builds several models of a function in memory and improves them step by step. For an ordinary function that's cheap. But this parser has one very large function at its heart. Compiling that one function took 0.6 to 1 GB in our tests.
 
-A few dozen parses were enough to set it off. So the container didn't die at startup or under load. It died a second after a few dozen queries.
+A few dozen parses were enough to set it off. So our container died a second after a few dozen queries, long after startup and without heavy load.
 
-## The fix, and where it has to stand
+## Set two flags before the parser loads
 
 ```js
 import { setFlagsFromString } from "node:v8";
 setFlagsFromString("--no-wasm-tier-up --no-wasm-dynamic-tiering");
 ```
 
-This tells V8 to stay with the first compiler. You need both flags. With only one of them, the peak was still over 600 MB. Two other things can go wrong:
+This tells V8 to stay with the first compiler. You need both flags. With only one of them, the peak was still over 600 MB. Watch two other things:
 
-**It has to run before the module is compiled.** With `import` at the top of a file, the parser may be compiled before your line runs. Put the two lines in a [file of their own](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/semantic/wasm-tiering.ts) and import that file first, everywhere the parser is used.
+**Run it before the module is compiled.** With `import` at the top of a file, the parser may be compiled before your line runs. Put the two lines in a [file of their own](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/semantic/wasm-tiering.ts) and import that file first, everywhere the parser is used.
 
-**It can't go in `NODE_OPTIONS`.** We tried, since that's where container settings usually live. Node answers `--no-wasm-tier-up is not allowed in NODE_OPTIONS` and stops. On the command line it's allowed: `node --no-wasm-tier-up --no-wasm-dynamic-tiering app.js`.
+**Keep it out of `NODE_OPTIONS`.** We tried, since that's where container settings usually live. Node answers `--no-wasm-tier-up is not allowed in NODE_OPTIONS` and stops. On the command line it's allowed: `node --no-wasm-tier-up --no-wasm-dynamic-tiering app.js`.
 
-## What it costs
+## Weigh what the flags cost you
 
 The second compiler exists for a reason. In our test a warm parse took 0.018 ms with it and about 0.025 without. We parse a query once and then spend many milliseconds running it, so we can live with that.
 
-If WebAssembly does your heavy work, such as resizing images or running a model, don't do this. You'd slow down the thing you use it for. Give the container more memory instead, about 1 GB on top of what it needs.
+If WebAssembly does your heavy work, such as resizing images or running a model, leave both flags off. You'd slow down the thing you use it for. Give your container more memory instead, about 1 GB on top of what it needs.
 
 The flags also count for the whole process. If you have two WebAssembly modules and one of them must be fast, move the parser to a process of its own.
 
-## Keep it fixed
+## Keep your fix with a test
 
-A flag like this gets lost. Someone tidies the imports, and three months later the container dies again.
+A flag like this gets lost. Someone on your team tidies the imports, and three months later the container dies again.
 
-So we have a test that starts a new Node process, parses 300 queries, waits, and reads the peak. If it grows past what we allow, the test fails. It has to be a process of its own, since memory used by other tests would hide it.
+So we have a test that starts a new Node process, parses 300 queries, waits, and reads the peak. If it grows past what we allow, the test flags it. It has to be a process of its own, since memory used by other tests would hide it.
 
-## Is this what's killing yours?
+## Check whether this is your problem
 
-It may be, if these are true:
+It may be, if these are true of your process:
 
-- The process is killed from outside. There's no JavaScript error about the heap.
+- It's killed from outside, without a JavaScript error about the heap.
 - `process.memoryUsage()` shows `rss` far above `heapTotal`.
-- It happens a second or so after a feature is used for the first time, not at startup.
+- It happens a second or so after a feature is first used, not at startup.
 - Somewhere in `node_modules` there's a `.wasm` file. Parsers, image tools, PDF tools and embedded databases often have one.
 
 Other things look the same from outside, such as large buffers or a native add-on. So let the flags decide: start Node with both and use the feature again. If the peak is gone, you've found it.

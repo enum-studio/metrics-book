@@ -1,5 +1,5 @@
 {
-  "title": "See a city's street map fit in a Postgres table",
+  "title": "Serve your own city's street map",
   "page": "/blog/street-map-tiles-in-postgres/",
   "made": "2026-12-30",
   "about": "Central Lisbon's street tiles are 10.5 MB inside a 140 GB world file. Keep them in Postgres and serve them yourself, with no map service or API key.",
@@ -12,8 +12,24 @@
   ],
   "note": "Protomaps build of OpenStreetMap, sized on 28 December 2026. Drawing was tried with a 15 tile file on Postgres 18.6. Output shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [["Lisbon's streets", "10.5 MB", "good"]]
+    "hook": "Fit Lisbon in 10.5 MB",
+    "art": [
+      ["box", 0, 10, 146, 146, "soft", 12],
+      ["box", 0, 164, 146, 146, "soft", 12],
+      ["box", 0, 318, 146, 146, "soft", 12],
+      ["box", 154, 10, 146, 146, "soft", 12],
+      ["box", 154, 164, 146, 146, "soft", 12],
+      ["box", 154, 318, 146, 146, "soft", 12],
+      ["box", 308, 10, 146, 146, "soft", 12],
+      ["box", 308, 164, 146, 146, "soft", 12],
+      ["box", 308, 318, 146, 146, "soft", 12],
+      ["strike", 0, 120, 454, 330, ""],
+      ["strike", 90, 10, 250, 464, ""],
+      ["strike", 0, 385, 454, 190, ""],
+      ["icon", "map-pin", 227, 185, 150, "warn"],
+      ["arrow", 472, 230, 520, 230],
+      ["tile", "database", 582, 230, 112, "good"]
+    ]
   },
   "scenes": [
     {
@@ -21,7 +37,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "Ask the planet file / about one city",
+          "cap": "Ask the planet file / how big your city is",
           "lines": [
             {
               "cmd": "python cut.py"
@@ -29,7 +45,7 @@
           ]
         },
         {
-          "cap": "A few hundred tiles, / and 8 requests",
+          "cap": "8 requests tell you: / 280 tiles, 10.5 MB",
           "lines": [
             "zoom 14:  56 tiles, 2.4 MB",
             "zoom 15: 196 tiles, 6.0 MB",
@@ -47,7 +63,7 @@
       "head": ["version", "z", "x", "y"],
       "beats": [
         {
-          "cap": "A tile's address is / the table's key",
+          "cap": "Each tile's address is / your table's key",
           "rows": [["v1", "14", "7775", "6278"]]
         }
       ]
@@ -57,7 +73,7 @@
       "title": "serve.py",
       "beats": [
         {
-          "cap": "Serving one is / reading one row",
+          "cap": "To serve one, you read / one row",
           "lines": [
             {
               "code": "select data from map_tile"
@@ -76,7 +92,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Your server, your map. / No API key.",
+          "cap": "Now you serve the map / yourself, with no API key",
           "steps": [
             ["Postgres", "holds the tiles"],
             ["Your server", "sends each as stored"],
@@ -86,6 +102,6 @@
       ]
     }
   ],
-  "end": ["Run it for your city", "The scripts are under the video."],
+  "end": ["Run it for your city", "Get the scripts in the post."],
   "seconds": 27
 }

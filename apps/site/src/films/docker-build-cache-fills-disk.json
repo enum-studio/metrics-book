@@ -1,5 +1,5 @@
 {
-  "title": "See why a Docker prune leaves the disk full",
+  "title": "Get disk space back from Docker's build cache",
   "page": "/blog/docker-build-cache-fills-disk/",
   "made": "2026-12-30",
   "about": "Docker 29 may fill 80% of a disk with build cache, and image layers count as cache no prune can free. Remove old images first, then cap the cache.",
@@ -11,13 +11,14 @@
   ],
   "note": "Measured on the author's test servers, Docker 29; the 46 of 72 GB is from 1 December 2026, with the containerd image store. The prune commands weren't run as this list. The config is shortened.",
   "still": {
-    "kind": "code",
-    "title": "Docker's default",
-    "lines": [
-      "disk:   503 GB",
-      {
-        "bad": "cache:  375 GB"
-      }
+    "hook": "Get your disk space back",
+    "art": [
+      ["box", 0, 40, 640, 210, "soft"],
+      ["box", 16, 56, 488, 178, "warn"],
+      ["text", "cache", 260, 172, 88, "ink"],
+      ["icon", "hard-drive", 572, 145, 84, "ink"],
+      ["text", "375 GB", 320, 360, 112, "warn"],
+      ["text", "allowed on 503 GB", 320, 440, 56]
     ]
   },
   "scenes": [
@@ -27,7 +28,7 @@
       "most": 503,
       "beats": [
         {
-          "cap": "By default, build cache / may take 80% of the disk",
+          "cap": "Your build cache may take / 80% of your disk",
           "bars": [
             ["Disk", 503, "503 GB", "soft"],
             ["Cache", 375, "375 GB", "low"]
@@ -45,7 +46,7 @@
           "bars": [["All cache", 72, "72 GB", "soft"]]
         },
         {
-          "cap": "These are image layers. / No cache prune frees them.",
+          "cap": "Part of it is images. / Remove them to free it.",
           "bars": [["Belongs to images", 46, "46 GB", "low"]],
           "hold": 0.6
         }
@@ -56,7 +57,7 @@
       "title": "Terminal",
       "beats": [
         {
-          "cap": "So remove old images first, / then prune",
+          "cap": "So you remove old images / first, then prune",
           "lines": [
             {
               "cmd": "docker container prune"
@@ -101,8 +102,8 @@
     }
   ],
   "end": [
-    "Check what each command removes",
-    "Read the steps under the video first."
+    "Check before you prune",
+    "The steps below say what each command removes."
   ],
   "seconds": 27
 }

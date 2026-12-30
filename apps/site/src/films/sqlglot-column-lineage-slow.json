@@ -1,5 +1,5 @@
 {
-  "title": "Watch column lineage go from 10 s to 0.024 s",
+  "title": "Cut column lineage from 10 s to 0.024 s",
   "page": "/blog/sqlglot-column-lineage-slow/",
   "made": "2026-12-30",
   "about": "sqlglot's lineage() slows with the square of a table's width. One call for all columns with trim_selects=False takes 0.024 s for 200.",
@@ -11,11 +11,22 @@
   ],
   "note": "A made-up query, sqlglot 30.24.0 and Python 3.12, best of three on a Mac on 28 December 2026. The profile is a run with one prepared query.",
   "still": {
-    "kind": "bars",
-    "title": "Lineage for 200 columns",
-    "bars": [
-      ["Before", 10.209, "10.209 s", "low"],
-      ["After", 0.024, "0.024 s"]
+    "hook": "Trace 200 columns at once",
+    "art": [
+      ["box", 20, 0, 64, 210, "", 12],
+      ["box", 96, 0, 64, 210, "soft", 12],
+      ["box", 172, 0, 64, 210, "", 12],
+      ["box", 248, 0, 64, 210, "soft", 12],
+      ["box", 324, 0, 64, 210, "", 12],
+      ["box", 400, 0, 64, 210, "soft", 12],
+      ["box", 476, 0, 64, 210, "", 12],
+      ["box", 552, 0, 64, 210, "soft", 12],
+      ["ring", 320, 105, 316, 104],
+      ["text", "1 call", 320, 296, 68, "warn"],
+      ["text", "10.2 s", 122, 420, 66, "bad"],
+      ["strike", 16, 398, 230, 392],
+      ["arrow", 262, 398, 348, 398],
+      ["text", "0.024 s", 500, 428, 82, "good"]
     ]
   },
   "scenes": [
@@ -24,7 +35,7 @@
       "title": "wide.py, shortened",
       "beats": [
         {
-          "cap": "One lineage call / for each column",
+          "cap": "You call lineage once / for each of your columns",
           "lines": [
             {
               "code": "for i in range(200):"
@@ -42,7 +53,7 @@
       "head": ["Columns", "Time"],
       "beats": [
         {
-          "cap": "Twice the columns takes / about four times as long",
+          "cap": "Twice your columns takes / about four times as long",
           "rows": [
             ["50", "0.467 s"],
             ["100", "2.354 s"],
@@ -57,7 +68,7 @@
       "title": "cProfile, 200 columns",
       "beats": [
         {
-          "cap": "It copies the whole query / 600 times",
+          "cap": "Your query gets copied / 600 times",
           "lines": ["copy: called 600 times", "7.99 of 8.69 seconds"],
           "bad": ["600"]
         }
@@ -68,7 +79,7 @@
       "title": "The fix",
       "beats": [
         {
-          "cap": "Ask for all columns once, / and don't trim",
+          "cap": "Ask for them all at once, / and turn trimming off",
           "lines": [
             {
               "code": "lineage(None, sql, schema,"
@@ -89,7 +100,7 @@
       "title": "200 columns",
       "beats": [
         {
-          "cap": "Each change helps. Both: / 0.024 s",
+          "cap": "Each change helps you. / Both: 0.024 s",
           "bars": [
             ["Call per column", 10.209, "10.209 s", "low"],
             ["No trimming", 7.536, "7.536 s", "low"],
@@ -102,8 +113,8 @@
     }
   ],
   "end": [
-    "When you can't use one call",
-    "That, and a safe cache, are under the video."
+    "Trace wide tables fast",
+    "One column at a time, and a safe cache, too."
   ],
   "seconds": 28
 }

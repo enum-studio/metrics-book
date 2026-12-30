@@ -1,5 +1,5 @@
 {
-  "title": "Watch one click turn into three orders",
+  "title": "Retry a timed-out request and keep one order",
   "page": "/blog/retry-timeout-duplicate-orders/",
   "made": "2026-12-30",
   "about": "A shop saves the order but answers late. The client times out and tries again, three times. With one key per click, it stays one order.",
@@ -12,12 +12,18 @@
   ],
   "note": "A toy shop and client that run on one machine; the order is made up. The post has the code.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Clicks", "1"],
-      ["Orders", "3", "low"]
-    ],
-    "sign": "!="
+    "hook": "Keep one click to one order",
+    "art": [
+      ["box", 0, 170, 270, 112, "good"],
+      ["text", "Send", 135, 244, 56, "ink"],
+      ["pointer", 196, 246, 104],
+      ["arrow", 292, 206, 440, 86, "", -14],
+      ["arrow", 300, 228, 440, 230],
+      ["arrow", 292, 250, 440, 374, "", 14],
+      ["tile", "package", 540, 72, 140, "good"],
+      ["tile", "package", 540, 230, 140, "bad"],
+      ["tile", "package", 540, 388, 140, "bad"]
+    ]
   },
   "scenes": [
     {
@@ -26,14 +32,14 @@
       "most": 12,
       "beats": [
         {
-          "cap": "The shop saves the order, / but answers late",
+          "cap": "Your shop saves the order, / but answers late",
           "blocks": [
             ["Your app", 0, 3, "Order", "soft"],
             ["Shop", 0, 3, "1st"]
           ]
         },
         {
-          "cap": "After 0.3 seconds the app / says \"failed\"",
+          "cap": "After 0.3 seconds your app / says \"failed\"",
           "blocks": [["Your app", 3, 6, "Fail?", "low"]]
         },
         {
@@ -53,7 +59,7 @@
       "title": "The toy, run",
       "beats": [
         {
-          "cap": "Make one key per click, / send it every try",
+          "cap": "Make one key per click, / send it on every try",
           "lines": [
             {
               "code": "key = str(uuid.uuid4())"
@@ -64,7 +70,7 @@
           ]
         },
         {
-          "cap": "Same three tries: / one order",
+          "cap": "You get the same tries, / and one order",
           "lines": [
             "gap",
             "without a key: 3 orders",
@@ -82,7 +88,7 @@
       "head": ["Came back", "You say"],
       "beats": [
         {
-          "cap": "No answer isn't \"no\". / Look before you retry.",
+          "cap": "Silence means unknown. / Look before you retry.",
           "rows": [
             ["A refusal", "Not done"],
             ["A timeout", "Unknown"]
@@ -92,6 +98,6 @@
       ]
     }
   ],
-  "end": ["Four outcomes, not two", "When each is true is under the video."],
+  "end": ["One click, one order", "See how to tell four outcomes apart."],
   "seconds": 25
 }

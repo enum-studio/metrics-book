@@ -1,5 +1,5 @@
 {
-  "title": "Watch a reader get half old, half new data",
+  "title": "Update a DuckDB file while your team reads it",
   "page": "/blog/swap-duckdb-file-while-reading/",
   "made": "2026-12-30",
   "about": "Copy a new DuckDB file over one that's being read, and the reader mixes old and new numbers with no error. Use a new name and switch a pointer.",
@@ -12,12 +12,17 @@
   ],
   "note": "Run on a Mac with DuckDB 1.5.6 and 2.0.1, on two made-up tables. The code is shortened.",
   "still": {
-    "kind": "table",
-    "title": "One reader, one file",
-    "head": ["Table", "Reads"],
-    "rows": [
-      ["sales", "old"],
-      ["refunds", "new"]
+    "hook": "Swap data while people read",
+    "art": [
+      ["box", 120, 0, 400, 110, "warn"],
+      ["mono", "current.json", 320, 72, 50, "ink", "middle"],
+      ["arrow", 420, 126, 500, 230, "warn"],
+      ["box", 30, 250, 250, 120, "soft"],
+      ["text", "old file", 155, 328, 54, "ink"],
+      ["box", 360, 250, 250, 120, "good"],
+      ["text", "new file", 485, 328, 54, "ink"],
+      ["icon", "user", 155, 425, 84, "soft"],
+      ["icon", "user", 485, 425, 84, "good"]
     ]
   },
   "scenes": [
@@ -26,7 +31,7 @@
       "title": "A reader on shop.duckdb",
       "beats": [
         {
-          "cap": "A reader has the file open",
+          "cap": "Your reader has / the file open",
           "lines": [
             {
               "code": "select sum(n) from sales"
@@ -35,7 +40,7 @@
           ]
         },
         {
-          "cap": "Copy a new file over it, / with every value doubled",
+          "cap": "Copy a new file over it, / with your values doubled",
           "lines": [
             "gap",
             {
@@ -54,11 +59,11 @@
       "head": ["Table", "It reads", "From"],
       "beats": [
         {
-          "cap": "Sales are still / the old number",
+          "cap": "Your reader still sees / the old sales",
           "rows": [["sales", "1999999000000", "old file"]]
         },
         {
-          "cap": "Refunds are the new one. / No error at all.",
+          "cap": "Refunds are the new ones: / a mix, and no error",
           "rows": [["refunds", "3999998000000", "new file"]],
           "bad": ["new file"],
           "hold": 0.6
@@ -69,7 +74,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "Instead: a new name, / then switch a pointer",
+          "cap": "Instead, use a new name / and switch a pointer",
           "steps": [
             ["Build", "sales-<new id>.duckdb"],
             ["Rename", "current.json to point at it"],
@@ -83,7 +88,7 @@
       "title": "Two readers, one switch",
       "beats": [
         {
-          "cap": "Each reader sees / one whole version",
+          "cap": "Now each of your readers / sees one whole version",
           "lines": [
             {
               "code": "publish(1); first = reader()"
@@ -104,9 +109,6 @@
       ]
     }
   ],
-  "end": [
-    "Why not just rename over it?",
-    "That goes wrong too. Read why below."
-  ],
+  "end": ["Publish without pausing", "See why renaming over it needs care."],
   "seconds": 27
 }

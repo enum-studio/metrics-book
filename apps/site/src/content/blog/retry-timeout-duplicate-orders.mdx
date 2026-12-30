@@ -1,16 +1,18 @@
 ---
-title: "Timeout on a POST: did it go through, and is it safe to retry?"
-description: "After a timeout, \"failed, try again\" can order twice. Four outcomes to tell apart instead of two, when each one is true, and how to stop a script from sending again."
-headline: "\"Request failed\" is the wrong answer to a timeout"
+title: "How to retry a timed-out request without ordering twice"
+description: "Report four outcomes after a request: none, all, part or unknown. Send one key per click, and stop your scripts before they send the order again."
+headline: "How to retry a timed-out request without ordering twice"
+lede: "Retry safely when the other system takes a key, and stop when it doesn't."
 topic: AI agents
 published: 2026-12-28
-cover: { text: "none, all, part, unknown", note: "What a request may have done at the other end" }
 related: [glossary/writeback, blog/mcp-server-asks-to-sign-in-again, glossary/mcp-server]
 ---
 
 import Talk from "../../components/article/drawings/Talk.astro";
 
-Our internal apps can change things in other systems: send an order to a supplier, refund a payment. When such a call times out, most software reports that it failed. That's a guess. The other system may have done the work and been slow to say so.
+Your app sends an order or a refund to another system, and the call times out. Report the outcome as unknown, and send one key with each click.
+
+Our internal apps can change things in other systems: send an order to a supplier, refund a payment. When such a call times out, most software calls it a failure. That's a guess. The other system may have done the work and been slow to say so.
 
 <Talk
   caption="The app sees a timeout. The supplier sees an order."
@@ -25,7 +27,7 @@ Our internal apps can change things in other systems: send an order to a supplie
   ]}
 />
 
-So we stopped reporting two outcomes. There are four:
+So we report four outcomes instead of two, and you can too:
 
 | Outcome | When it's true | What the person reads |
 |---|---|---|
@@ -34,9 +36,9 @@ So we stopped reporting two outcomes. There are four:
 | Part | Some calls went through and some didn't | What was done, and what wasn't |
 | Unknown | We sent it and can't tell | Look in the other system first |
 
-## When you may say "nothing was done"
+## Prove that nothing was done
 
-This is where the work is. "Nothing was done" invites a second try, so it has to be proven.
+This is where the work is. "Nothing was done" invites a second try, so you have to prove it.
 
 | What came back | Was anything done? |
 |---|---|
@@ -48,13 +50,13 @@ This is where the work is. "Nothing was done" invites a second try, so it has to
 | An answer we can't read | Unknown |
 | Our own process was killed on the way | Unknown |
 
-The last one is easy to get wrong. A killed process leaves no record, and no record looks like "nothing was done". So a missing record has to count as unknown.
+Watch the last one. A killed process leaves no record, and no record looks like "nothing was done". So count a missing record as unknown.
 
-Some services refuse inside a 200, with an error in the body. Then the integration has to say where to look, or a refusal counts as a yes.
+Some services refuse inside a 200, with an error in the body. Then tell your integration where to look, or a refusal counts as a yes.
 
-## The `except` that orders twice
+## Stop an `except` from ordering twice
 
-Our integrations are small Python scripts, and many are written by agents. This looks reasonable in a review:
+Our integrations are small Python scripts, and many are written by agents. This may look reasonable when you review it:
 
 ```python
 try:
@@ -63,15 +65,15 @@ except Exception:
     supplier.order(200)  # Try once more.
 ```
 
-We don't rely on anyone spotting it. When a call gets no answer, [the run ends there](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/cli/src/metrics_book/handlers/host.py), outside the script, where no `except` can catch it. One of our tests is a script that catches everything and calls again. One call is made, and the outcome is unknown.
+We leave the catching to code instead of review. When a call is left without an answer, [the run ends there](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/cli/src/metrics_book/handlers/host.py), outside the script, out of reach of every `except`. One of our tests is a script that catches everything and calls again. One call is made, and the outcome is unknown.
 
-A refusal is different. If the supplier says the item doesn't exist, the script gets that answer and can do something sensible with it.
+A refusal is different. If the supplier says the item doesn't exist, your script gets that answer and can do something sensible with it.
 
-Be careful with a 500. It is an answer, so a script can go on after it, but it proves as little as a timeout. Write your integrations so that they stop there.
+Be careful with a 500. It is an answer, so your script can go on after it, but it proves as little as a timeout. Write your integrations so that they stop there.
 
-## One click, one key
+## Send one key with each click
 
-The other half is well known: send a key with the request, so the receiver can see that it's the same one again. Here is a toy that shows the effect. The shop takes an order at once and answers a second later. The client gives up after 0.3 seconds and tries three times:
+The other half is well known: send a key with your request, so the receiver can see that it's the same one again. Here is a toy that shows you the effect. The shop takes an order at once and answers a second later. The client gives up after 0.3 seconds and tries three times:
 
 ```python
 import threading, time, urllib.request, uuid
@@ -115,16 +117,16 @@ order({"Idempotency-Key": str(uuid.uuid4())})
 print("with a key:", len(orders), "order")
 ```
 
-It prints 3 orders without a key and 1 with it. A real shop needs more than this toy has:
+It prints 3 orders without a key and 1 with it. Your real shop needs more than this toy has:
 
-- **Make the key when the person clicks,** not when the request is sent. A key made inside the retry loop is new every time.
+- **Make the key when the person clicks,** ahead of sending the request. A key made inside the retry loop is new every time.
 - **Save the key and the order in one transaction,** with a unique index on the key. Our toy checks first and adds afterwards, so two requests in the same moment could both get through.
 - **Answer a repeat with the first result,** or say that it's still running.
 - **Keep the values with the key.** The same key with 300 in place of 200 is a mistake somewhere, so refuse it.
-- **Let an agent pass its key on.** An agent whose command gave no answer may run it again, and a new command makes a new key. Ours can take the first one along, as `--press-id`.
+- **Let an agent pass its key on.** An agent whose command came back silent may run it again, and a new command makes a new key. Ours can take the first one along, as `--press-id`.
 
-## Not "exactly once"
+## Know what a key can promise
 
-We avoid that phrase, because a key can't promise it. A key lives only as long as somebody keeps it, and a restored backup has forgotten every click made since it was taken. And if the supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
+We avoid the phrase "exactly once", because it's more than a key can promise. A key lives only as long as somebody keeps it, and a restored backup has forgotten every click made since it was taken. And if your supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
 
-That's why "unknown" is worth building. It tells the person to look before they click again, and it tells an agent to stop.
+That's why "unknown" is worth building. It tells your colleague to look before they click again, and it tells an agent to stop.

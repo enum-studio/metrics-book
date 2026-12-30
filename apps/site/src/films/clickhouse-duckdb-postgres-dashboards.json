@@ -1,5 +1,5 @@
 {
-  "title": "See Postgres, DuckDB and ClickHouse answer",
+  "title": "Compare three databases on one dashboard page",
   "page": "/blog/clickhouse-duckdb-postgres-dashboards/",
   "made": "2026-12-30",
   "about": "Five dashboard questions on 30 million rows took 20 seconds in plain Postgres and about 0.2 in DuckDB and ClickHouse's engine. Summary tables close the gap.",
@@ -12,11 +12,17 @@
   ],
   "note": "Made-up shop data on a shared 18-core Mac. Postgres 18.6, DuckDB 1.5.6, ClickHouse 26.12 inside chDB, not the ClickHouse server.",
   "still": {
-    "kind": "bars",
-    "title": "5 questions, 30 million rows",
-    "bars": [
-      ["Postgres", 20, "20 s", "low"],
-      ["DuckDB", 0.21, "0.21 s", ""]
+    "hook": "Compare your page times",
+    "art": [
+      ["text", "Postgres", 0, 50, 48, "soft", "start"],
+      ["box", 0, 70, 480, 70, "bad", 12],
+      ["text", "20 s", 640, 128, 60, "bad", "end"],
+      ["text", "DuckDB", 0, 202, 48, "soft", "start"],
+      ["box", 0, 222, 18, 70, "good", 6],
+      ["text", "0.21 s", 48, 278, 60, "good", "start"],
+      ["text", "ClickHouse engine", 0, 354, 48, "soft", "start"],
+      ["box", 0, 374, 14, 70, "good", 6],
+      ["text", "0.16 s", 48, 430, 60, "good", "start"]
     ]
   },
   "scenes": [
@@ -25,11 +31,11 @@
       "title": "One person, five questions",
       "beats": [
         {
-          "cap": "One dashboard page: / Postgres takes 20 seconds",
+          "cap": "Our test page took / 20 seconds in Postgres",
           "bars": [["Postgres", 20, "20 s", "low"]]
         },
         {
-          "cap": "DuckDB and ClickHouse: / well under a second",
+          "cap": "DuckDB and ClickHouse took / well under a second",
           "bars": [
             ["DuckDB", 0.21, "0.21 s", ""],
             ["ClickHouse engine", 0.16, "0.16 s", ""]
@@ -44,7 +50,7 @@
       "head": ["Question", "Time"],
       "beats": [
         {
-          "cap": "Two distinct counts / take most of it",
+          "cap": "Your two distinct counts / take most of the time",
           "rows": [
             ["Daily sales", "37 ms"],
             ["Orders", "8,346 ms"],
@@ -60,7 +66,7 @@
       "head": ["Question", "Time now"],
       "beats": [
         {
-          "cap": "Made for these questions, / summaries fix it",
+          "cap": "Add summary tables made / for your questions",
           "rows": [
             ["Daily sales", "1.9 ms"],
             ["Orders by month", "under 1 ms"],
@@ -69,15 +75,15 @@
           "mark": ["1.9 ms", "under 1 ms", "150 ms"]
         },
         {
-          "cap": "Postgres's whole page: / about 0.2 seconds",
+          "cap": "Then the Postgres page / took about 0.2 seconds",
           "hold": 0.4
         },
         {
-          "cap": "So: do you know what / people will ask?"
+          "cap": "So ask yourself what / your team will ask"
         }
       ]
     }
   ],
-  "end": ["Which one, then?", "The post says when to pick each."],
+  "end": ["Pick your database", "The post says when to pick each."],
   "seconds": 24
 }

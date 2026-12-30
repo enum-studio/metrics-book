@@ -1,5 +1,5 @@
 {
-  "title": "See one extra column add rows to a list",
+  "title": "Keep your drill-down list matching the number",
   "page": "/blog/drill-down-rows-dont-add-up/",
   "made": "2026-12-30",
   "about": "Drill down to the orders behind a number, add the brand column, and 61 orders turn into 72 rows. An order with two brands is listed twice.",
@@ -11,12 +11,33 @@
   ],
   "note": "The counts are from a test on a sample shop with made-up orders, August 2026. The three-order example is made up too. Row labels are shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Orders", "61"],
-      ["Rows in the list", "72", "low"]
-    ],
-    "sign": "!="
+    "hook": "See every row behind it",
+    "art": [
+      ["box", 0, 110, 250, 210],
+      ["text", "orders", 125, 170, 42, "ink"],
+      ["text", "61", 125, 284, 120, "ink"],
+      ["pointer", 196, 268, 96],
+      ["arrow", 286, 220, 372, 220],
+      ["box", 396, 20, 244, 50, "", 10],
+      ["box", 396, 82, 244, 50, "", 10],
+      ["box", 396, 144, 244, 50, "bad", 10],
+      ["box", 396, 206, 244, 50, "", 10],
+      ["box", 396, 268, 244, 50, "", 10],
+      ["box", 396, 330, 244, 50, "bad", 10],
+      ["icon", "package", 428, 45, 34, "ink"],
+      ["icon", "package", 428, 107, 34, "ink"],
+      ["icon", "package", 428, 169, 34, "ink"],
+      ["icon", "package", 428, 231, 34, "ink"],
+      ["icon", "package", 428, 293, 34, "ink"],
+      ["icon", "package", 428, 355, 34, "ink"],
+      ["box", 458, 38, 150, 14, "ink", 7],
+      ["box", 458, 100, 150, 14, "ink", 7],
+      ["box", 458, 162, 150, 14, "ink", 7],
+      ["box", 458, 224, 150, 14, "ink", 7],
+      ["box", 458, 286, 150, 14, "ink", 7],
+      ["box", 458, 348, 150, 14, "ink", 7],
+      ["text", "72 rows", 518, 446, 58, "bad"]
+    ]
   },
   "scenes": [
     {
@@ -29,7 +50,7 @@
           "rows": [["One category", "61", "61"]]
         },
         {
-          "cap": "Add the brand column, / and there are 72",
+          "cap": "Add the brand column, / and you see 72",
           "rows": [["With brand", "72", "61"]],
           "bad": ["72"]
         }
@@ -41,7 +62,7 @@
       "head": ["id", "brand", "amount"],
       "beats": [
         {
-          "cap": "Why? Three orders, / one of them with two brands",
+          "cap": "Why? You have three orders, / one with two brands",
           "rows": [
             ["1", "Red", "120"],
             ["1", "Blue", "120 "],
@@ -60,7 +81,7 @@
       "kind": "cards",
       "beats": [
         {
-          "cap": "Can a column add rows? / Then say both counts",
+          "cap": "If yours adds rows, / show both counts",
           "cards": [
             ["Rows", "72", "low"],
             ["Orders", "61", "good"]
@@ -70,6 +91,9 @@
       ]
     }
   ],
-  "end": ["Averages and stock break too", "Five reasons, under the video."],
+  "end": [
+    "Match lists to totals",
+    "Five fixes, one for each kind, under the video."
+  ],
   "seconds": 21
 }

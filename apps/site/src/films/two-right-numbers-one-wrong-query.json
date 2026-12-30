@@ -1,5 +1,5 @@
 {
-  "title": "Watch a second measure change the first",
+  "title": "Get both measures right in one query",
   "page": "/blog/two-right-numbers-one-wrong-query/",
   "made": "2026-12-30",
   "about": "Rent is 150 and sales to date 2,100. Ask for both in one query and one comes out wrong, with no error. Each measure needs its own list of days.",
@@ -11,12 +11,23 @@
   ],
   "note": "A made-up shop A, run in DuckDB 1.5.6 and 2.0.1. The wrong queries show what a SQL generator can write when it reuses one list of days. Queries and output are shortened.",
   "still": {
-    "kind": "cards",
-    "cards": [
-      ["Rent, alone", "150"],
-      ["With sales", "60", "low"]
-    ],
-    "sign": "!="
+    "hook": "Give each measure its days",
+    "art": [
+      ["box", 0, 0, 300, 460],
+      ["box", 340, 0, 300, 460],
+      ["text", "rent", 150, 66, 60, "ink"],
+      ["text", "sales", 490, 66, 60, "ink"],
+      ["box", 44, 98, 212, 30, "ink", 10],
+      ["box", 44, 144, 212, 30, "ink", 10],
+      ["box", 44, 190, 212, 30, "ink", 10],
+      ["box", 44, 236, 212, 30, "ink", 10],
+      ["box", 44, 282, 212, 30, "ink", 10],
+      ["box", 384, 98, 212, 30, "good", 10],
+      ["box", 384, 144, 212, 30, "good", 10],
+      ["text", "150", 150, 426, 100, "ink"],
+      ["box", 384, 190, 212, 30, "good", 10],
+      ["text", "2,100", 490, 426, 100, "ink"]
+    ]
   },
   "scenes": [
     {
@@ -25,19 +36,19 @@
       "head": ["You ask for", "rent", "sales"],
       "beats": [
         {
-          "cap": "Ask one at a time: / both are right",
+          "cap": "Ask one at a time, / and both are right",
           "rows": [
             ["rent only", "150", ""],
             ["sales only", "", "2,100"]
           ]
         },
         {
-          "cap": "Sales first, then rent: / rent drops to 60",
+          "cap": "Ask sales first, and your / rent drops to 60",
           "rows": [["sales, then rent", "60 ", "2,100"]],
           "bad": ["60 "]
         },
         {
-          "cap": "Rent first: / now sales are wrong",
+          "cap": "Ask rent first, and your / sales drop to 600",
           "rows": [["rent, then sales", "150", "600"]],
           "bad": ["600"],
           "hold": 0.4
@@ -48,7 +59,7 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "One list of days is built, / and both measures use it",
+          "cap": "A tool may build one list / and use it for both",
           "steps": [
             ["One list of days", "built the first one's way", "low"],
             ["Rent", "needs days with a lease"],
@@ -74,7 +85,7 @@
           "mark": ["sale_days", "rent_days"]
         },
         {
-          "cap": "150 and 2,100, / in either order",
+          "cap": "And you get 150 and 2,100 / in either order",
           "lines": [
             "gap",
             {
@@ -86,6 +97,6 @@
       ]
     }
   ],
-  "end": ["When two measures can share", "Four rules, under the video."],
+  "end": ["Know when to share", "Four rules, under the video."],
   "seconds": 27
 }

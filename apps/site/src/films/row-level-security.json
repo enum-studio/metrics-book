@@ -1,5 +1,5 @@
 {
-  "title": "See one report show two answers",
+  "title": "Show each person only their own rows",
   "page": "/glossary/row-level-security/",
   "made": "2026-12-30",
   "about": "Row-level security lets two people open the same report and each see only their own rows. Test exports, totals and AI agents too.",
@@ -11,12 +11,21 @@
   ],
   "note": "No figures: this shows how it works and the page's five-minute test.",
   "still": {
-    "kind": "table",
-    "title": "One report",
-    "head": ["Who opens it", "Sees"],
-    "rows": [
-      ["Manager 1", "Country 1"],
-      ["Manager 2", "Country 2"]
+    "hook": "Show each person their rows",
+    "art": [
+      ["box", 130, 0, 380, 240],
+      ["icon", "file-text", 170, 42, 54, "ink"],
+      ["text", "Report", 215, 60, 48, "ink", "start"],
+      ["box", 160, 90, 320, 30, "good", 8],
+      ["box", 160, 128, 320, 30, "good", 8],
+      ["box", 160, 166, 320, 30, "warn", 8],
+      ["box", 160, 204, 320, 30, "warn", 8],
+      ["arrow", 145, 124, 90, 272, "good", 40],
+      ["arrow", 495, 200, 552, 272, "warn", -40],
+      ["tile", "user", 90, 370, 170, "good"],
+      ["tile", "user", 550, 370, 170, "warn"],
+      ["icon", "lock", 320, 320, 90],
+      ["text", "1 report", 320, 434, 50, "", "middle"]
     ]
   },
   "scenes": [
@@ -25,14 +34,14 @@
       "head": ["Who opens it", "They see"],
       "beats": [
         {
-          "cap": "Two managers open / the same report",
+          "cap": "Two of your managers open / the same report",
           "rows": [
             ["Manager of country 1", "Country 1"],
             ["Manager of country 2", "Country 2"]
           ]
         },
         {
-          "cap": "The rule's on the data, / not in a filter"
+          "cap": "The rule sits on the data, / so you keep one report"
         }
       ],
       "title": "One report"
@@ -42,7 +51,7 @@
       "title": "Where it can leak",
       "beats": [
         {
-          "cap": "Now check the ways around / the report. They can leak.",
+          "cap": "Now check the ways around / your report. They can leak.",
           "lines": [
             {
               "code": "Exports"
@@ -75,7 +84,7 @@
       "head": ["Try", "You should get"],
       "beats": [
         {
-          "cap": "Test as someone who may / see only one country",
+          "cap": "Now you test as someone / who may see one country",
           "rows": [
             ["Open the report", "Theirs only"],
             ["Export it", "Theirs only"]
@@ -92,6 +101,6 @@
       "title": "The five-minute test"
     }
   ],
-  "end": ["Test it again later", "When, and why, is under the video."],
+  "end": ["Test it again later", "When, and why, is below."],
   "seconds": 23
 }

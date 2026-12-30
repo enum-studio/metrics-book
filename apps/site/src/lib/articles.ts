@@ -58,7 +58,7 @@ export function nextPages(related: string[], entries: Entries): NextPage[] {
         kind: post.data.topic,
         href: `/blog/${post.id}/`,
         title: post.data.headline,
-        text: post.data.description,
+        text: post.data.lede,
       };
     const compared = entries.compare.find(
       (e) => folder === "compare" && e.id === id,

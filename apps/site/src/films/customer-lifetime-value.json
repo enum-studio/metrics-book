@@ -1,5 +1,5 @@
 {
-  "title": "See a lifetime value with no guessing",
+  "title": "See what a customer earns you in a year",
   "page": "/glossary/customer-lifetime-value/",
   "made": "2026-12-30",
   "about": "Don't guess how many years a customer stays. Count the gross profit of the first year: in a demo shop €202.44, twice what each customer cost to win.",
@@ -11,11 +11,24 @@
   ],
   "note": "Our demo shop, read on 27 December 2026. Only customers whose first year is over.",
   "still": {
-    "kind": "bars",
-    "title": "Per new customer",
-    "bars": [
-      ["Earns", 202.44, "€202.44"],
-      ["Costs", 101, "about €101", "soft"]
+    "hook": "See what a customer earns",
+    "art": [
+      ["tile", "user", 90, 100, 170],
+      ["box", 210, 22, 62, 72, "good", 12],
+      ["box", 283, 22, 62, 72, "good", 12],
+      ["box", 356, 22, 62, 72, "good", 12],
+      ["box", 429, 22, 62, 72, "good", 12],
+      ["box", 502, 22, 62, 72, "good", 12],
+      ["box", 575, 22, 62, 72, "good", 12],
+      ["box", 210, 108, 62, 72, "good", 12],
+      ["box", 283, 108, 62, 72, "good", 12],
+      ["box", 356, 108, 62, 72, "good", 12],
+      ["box", 429, 108, 62, 72, "good", 12],
+      ["box", 502, 108, 62, 72, "good", 12],
+      ["box", 575, 108, 62, 72, "good", 12],
+      ["text", "1 year", 426, 252, 60, "good", "middle"],
+      ["tile", "coins", 100, 370, 160, "warn"],
+      ["text", "€202.44", 420, 410, 112, "", "middle"]
     ]
   },
   "scenes": [
@@ -24,7 +37,7 @@
       "title": "Lifetime value",
       "beats": [
         {
-          "cap": "The common sum for / a customer's lifetime",
+          "cap": "You've seen this sum for / what a customer is worth",
           "lines": [
             {
               "code": "order value"
@@ -38,7 +51,7 @@
           ]
         },
         {
-          "cap": "But the years / are a guess",
+          "cap": "But you'd have to guess / how many years",
           "bad": ["x years"]
         }
       ]
@@ -48,12 +61,12 @@
       "head": ["Each customer", ""],
       "beats": [
         {
-          "cap": "Count one year instead, / in profit, not sales",
+          "cap": "So you count one year, / as gross profit",
           "rows": [["Gross profit, year one", "€202.44"]],
           "mark": ["€202.44"]
         },
         {
-          "cap": "It earned back its cost / 2.0 times",
+          "cap": "On average, they earned / their cost back 2.0 times",
           "rows": [
             ["Cost to win", "about €101"],
             ["= Earned back", "2.0 times"]
@@ -70,16 +83,16 @@
       "title": "Time to buy",
       "beats": [
         {
-          "cap": "Count only customers who've / had their whole year",
+          "cap": "Wait until your customers / have had a whole year",
           "blocks": [["A year ago", 0, 12, "12 months"]]
         },
         {
-          "cap": "Four months would drag / the average down",
+          "cap": "Four months would pull / your average down",
           "blocks": [["September", 8, 12, "4 months", "low"]]
         }
       ]
     }
   ],
-  "end": ["Why profit, and not sales", "It's under the video."],
+  "end": ["Count what you can check", "Why to use profit is below."],
   "seconds": 23
 }
