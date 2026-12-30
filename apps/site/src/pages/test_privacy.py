@@ -48,6 +48,11 @@ def test_every_page_carries_the_counter_once() -> None:
     assert wrong == []
 
 
+def test_the_server_keeps_no_log_of_visits() -> None:
+    """The Privacy page says so."""
+    assert "\n    access_log off;\n" in (SITE / "nginx.conf").read_text()
+
+
 @pytest.fixture
 def visit(browser: Browser) -> Iterator[Page]:
     """The built site under its real address, with a stand-in for the counter."""

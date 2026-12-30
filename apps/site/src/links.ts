@@ -82,6 +82,7 @@ export const LINKS = {
   maskingDocs: "/docs/guides/templates/#the-samples-personal-column",
   deployVm: "/docs/deploy/vm/",
   umami: "https://umami.is",
+  datatilsynet: "https://www.datatilsynet.dk/english",
   enumStudio: "https://enumstudio.com",
   enumStudioContact: "https://enumstudio.com/contact",
   dbtSemanticLayerBenchmark:
