@@ -274,6 +274,7 @@ stack/dev/demo.sh deploy 0.5.27
 It builds a new stack beside the live one on the next free loopback port from 18790 and recreates api, anfra and jobs with the demo's settings, which stops the chain `mb dev up` started seconds into its load.
 It then runs the first chain to its end with `mb dev run chain --wait` (40 minutes in all, retries included) and requires it to pass, and runs the visitor checks below on the new stack's port.
 Only when every check passes does it write a new Caddyfile, the whole file, serving the demo host and, for a stack with the app, the app's host, validate it in a throwaway container of the edge's own image, and restart the edge, which takes about a second.
+If the folder `sites` beside the Caddyfile holds other sites, they go into the same file ([Other sites on the edge](#other-sites-on-the-edge)).
 It then asks the edge for `/health` and requires the new version. If the edge does not serve it, the old Caddyfile goes back.
 The old stack keeps running as the way back. Check the new one through the public address and use it ([Use it as a visitor](#use-it-as-a-visitor)). Then remove every stack older than that one, so that two remain, the live one and the way back:
 
@@ -312,6 +313,25 @@ So after each move, open the public address in a clean browser, at 1920 and at 3
 - Open the Orders app (`/apps/app_starter/orders`). It lists its orders.
 
 No page shows "Something went wrong" or is wider than the screen. The demo limits how much one visitor may ask for, so run at most two pages at a time; a 429 comes from the visit, not from the release.
+
+### Other sites on the edge
+
+The edge can serve another small site of the same host beside the demo. Each is one file, `sites/<name>.caddy` in the folder of the Caddyfile (`/srv/demo-edge`), with a site block of its own:
+
+```
+counts.example.com {
+	tls internal
+	reverse_proxy 127.0.0.1:18890
+}
+```
+
+Each switch adds these files to the Caddyfile it writes, so a move keeps them. A file that cannot be read or does not validate is left out with a warning, and the demo is served without it. The edge container reads only the Caddyfile, so a new or changed file counts from the next switch. To take it up at once, switch to the live stack again, which restarts the edge:
+
+```bash
+stack/dev/demo.sh switch "$(cat /srv/demo/live)"
+```
+
+Whoever can write in that folder decides what the edge serves, so it stays root's. What a site proxies to listens on `127.0.0.1` only, and the block opens only the paths that are meant to be public.
 
 ### Roll back
 

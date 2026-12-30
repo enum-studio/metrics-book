@@ -29,7 +29,8 @@
 #   DEMO_ROOT         where the stacks live (/srv/demo)
 #   DEMO_ORIGIN       the public address (https://demo.metricsbook.io)
 #   DEMO_EDGE         the Caddy container with host networking (demo-edge)
-#   DEMO_CADDYFILE    its Caddyfile on the host (/srv/demo-edge/Caddyfile)
+#   DEMO_CADDYFILE    its Caddyfile on the host (/srv/demo-edge/Caddyfile); every
+#                     sites/*.caddy beside it is one more site the edge serves
 #   DEMO_TOOLS_IMAGE  an image with Python 3.13, uv, git and the docker CLI,
 #                     such as the test image of stack/dev/test.Dockerfile
 #                     (metrics-book-test)
@@ -363,6 +364,26 @@ edge_config() {
   [ -z "$app" ] || site "${app#https://}" "$(of_stack "$1" app_port)"
 }
 
+# Adds every other site of the edge, a file sites/*.caddy beside its Caddyfile, to
+# the file in $1. One that cannot be read or does not validate is left out: it may
+# not keep the demo from being served.
+add_sites() {
+  local file=$1 image=$2 each
+  for each in "$(dirname "$caddyfile")"/sites/*.caddy; do
+    [ -e "$each" ] || [ -L "$each" ] || continue
+    rm -f "$file.log"
+    if { cat "$file" && echo && cat "$each"; } > "$file.with" &&
+      docker run --rm --network none --volume "$file.with:/new:ro" --entrypoint caddy "$image" \
+        validate --adapter caddyfile --config /new > "$file.log" 2>&1; then
+      mv -f "$file.with" "$file"
+    else
+      cat "$file.log" 2> /dev/null >&2 || true
+      say "WARNING: $each does not validate or is unreadable, so the edge does not serve it"
+    fi
+  done
+  rm -f "$file.with" "$file.log"
+}
+
 # Point Caddy at the new stack. The Caddyfile is root's, so a throwaway
 # container of the edge's own image writes and validates it; admin is off, so
 # Caddy restarts to read it. A failed probe through the edge puts the old file
@@ -374,6 +395,7 @@ switch() {
   name=$(basename "$caddyfile")
   backup=$name.before-$(basename "$dir")
   edge_config "$dir" "$port" > "$dir/Caddyfile"
+  add_sites "$dir/Caddyfile" "$image"
   docker run --rm --network none --volume "$folder:/edge" --volume "$dir/Caddyfile:/new:ro" \
     --entrypoint sh "$image" -c \
     "caddy validate --adapter caddyfile --config /new > /tmp/validate 2>&1 || { cat /tmp/validate >&2; exit 1; }; cp -p /edge/$name /edge/$backup && cp /new /edge/$name" ||
@@ -399,7 +421,8 @@ switch() {
   printf '%s\n' "$dir" > "$root/live.new"
   mv -f "$root/live.new" "$root/live"
   say "live: $origin serves $version from $dir (port $port); Caddyfile backup $folder/$backup"
-  [ -z "$previous" ] || say "the previous stack $previous keeps running; once the new one is checked: $0 retire $previous"
+  [ -z "$previous" ] || [ "$previous" = "$dir" ] ||
+    say "the previous stack $previous keeps running; once the new one is checked: $0 retire $previous"
 }
 
 # A stack folder under the root, resolved, or a refusal.
