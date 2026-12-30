@@ -1,16 +1,16 @@
-// The names WorksWith may show, each with its default line: what it does in
-// Metrics Book. A page picks the ones its part runs on.
-export const WORKS_WITH = {
-  dlt: "Loads your sources",
-  "dbt Core": "Models and tests them",
-  DuckDB: "Serves every project",
-  Postgres: "The app database",
-  anfra: "Holds the governed metrics",
-  Cerbos: "Decides every request",
-  "Claude Code": "Set up by mb init",
-  Codex: "Set up by mb init",
-  Cursor: "Set up by mb init",
-  GitHub: "Pull requests and review",
-} as const;
+// The projects and agents a product page may name under "Works with"
+// (Foundations.astro). A page picks the ones its part runs on.
+export const WORKS_WITH = [
+  "dlt",
+  "dbt Core",
+  "DuckDB",
+  "Postgres",
+  "anfra",
+  "Cerbos",
+  "Claude Code",
+  "Codex",
+  "Cursor",
+  "GitHub",
+] as const;
 
-export type WorksWithName = keyof typeof WORKS_WITH;
+export type WorksWithName = (typeof WORKS_WITH)[number];

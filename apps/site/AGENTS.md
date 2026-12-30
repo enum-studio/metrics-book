@@ -30,6 +30,13 @@ verified-sources commit with the pin. It imports dlt's private
 
 ## Rules here
 
+- A product page shows the result before the file behind it: a table, a chart or
+  rows of figures (`Months`, `NoteChart`, `Figures` in `components/product/`),
+  with figures read from the demo and the day they were read. The file or command
+  goes under it in `Behind.astro`, folded. Only a section written for whoever
+  sets it up opens on code. Say what the reader gets before what is refused.
+- Every product page ends with `Foundations.astro`, the same two lines, and its
+  questions. Say more about access and integrations on their own pages.
 - Every claim on the page traces to the spec's "Facts the copy relies on"
   table. A new claim adds its row. No invented numbers, quotes or logos.
 - Every number's sources fold under its section (`SourceFold.astro`).
@@ -189,10 +196,9 @@ day" in `docs/decisions/release.md`.
 3. Add its pictures to `scripts/films/captures.py` and its shots to
    `scripts/films/shots.py`. Look at both cuts with `films.py --stills 2,8,14`
    before you render, then at one frame a second of the finished film.
-4. Draw its still in `scripts/films/stills.py`: one idea from the film, large
-   enough to read on a phone, no headline, and the bottom left corner free for
-   the play button. The headline above it on the page says what the visitor gets
-   to see.
+4. Add its still to `scripts/films/stills.json` and draw it with
+   `scripts/films/stills.py <film>`. It has the same `hook` and `art` as a
+   story's (point 4 below), with only figures and words that the film shows.
 5. Write its steps in `src/lib/films.ts`, put `<Film />` on the page and name
    it in `src/pages/test_films.py`. In a post or a glossary word it is
    `<Film film="..." title="..." />` on a line of its own, under a sentence that

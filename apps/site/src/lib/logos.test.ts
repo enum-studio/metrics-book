@@ -58,10 +58,15 @@ describe("logo colours", () => {
     // Yellow on white, and black or near black on the dark page.
     expect(logoColour("ClickHouse")).toBe("light-dark(currentColor, #FFCC01)");
     expect(logoColour("GitHub")).toBe("light-dark(#181717, currentColor)");
+    // Postgres blue stands 3.5 off the dark page, which reads as a shadow.
+    expect(logoColour("Postgres")).toBe("light-dark(#4169E1, currentColor)");
     expect(logoColour("Zendesk")).toBe("light-dark(#03363D, currentColor)");
     for (const [file, hex] of Object.entries(BRAND))
       for (const theme of ["light", "dark"] as const)
-        if (hex !== undefined && contrast(hex, SURFACE[theme]) < MIN_CONTRAST)
+        if (
+          hex !== undefined &&
+          contrast(hex, SURFACE[theme]) < MIN_CONTRAST[theme]
+        )
           expect(
             Object.entries(LOGOS)
               .filter(([, f]) => f === file)

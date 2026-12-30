@@ -39,7 +39,7 @@ const ways = [
     rows: [
       "Reads only what the person using it may see",
       "Every request on record under that person's name",
-      "Columns you mark as personal stay masked for people who may not see them",
+      "Columns you mark as personal show only to the people you choose",
     ],
   },
 ] as const;
@@ -47,8 +47,8 @@ const ways = [
 const items = [
   {
     icon: "team",
-    title: "Can an agent see data it should not?",
-    line: "No. It asks as the person using it, and each request is checked against your access rules before any data is read.",
+    title: "What can an agent see?",
+    line: "What the person using it may see. It asks as that person, and your access rules are checked before any data is read.",
     href: LINKS.governAccess,
   },
   {
@@ -59,8 +59,8 @@ const items = [
   },
   {
     icon: "lock",
-    title: "Is personal data safe?",
-    line: "A column you mark as personal comes back masked, computed on your server, to anyone your rules do not let see it.",
+    title: "Who sees personal data?",
+    line: "The people your rules name. For everyone else, a column you mark as personal comes back masked, computed on your server.",
     href: LINKS.governMasking,
   },
   {
@@ -73,8 +73,8 @@ const items = [
 
 const faq = [
   {
-    q: "Does an agent hold a warehouse key?",
-    a: "No. It signs in over MCP, the protocol agents use to connect to tools, as the person using it, and gets what that person may see. A service account has its own key.",
+    q: "How does an agent sign in?",
+    a: "It signs in over MCP, the protocol agents use to connect to tools, as the person using it, and gets what that person may see. A service account has its own key.",
   },
   {
     q: "Who can change who sees what?",
@@ -85,8 +85,8 @@ const faq = [
     a: "In the browser only, read only, and for at most 15 minutes.",
   },
   {
-    q: "Can an agent change a metric from a chat?",
-    a: "No. Definitions change in git, through a pull request a person reviews. No tool, route or screen writes a metric.",
+    q: "How does a metric get changed?",
+    a: "In git, through a pull request a person reviews. An agent can propose the change there. Chats, tools and screens can read a metric's definition and never change it.",
   },
   {
     q: "What does someone see when they ask for a metric they may not read?",
@@ -98,7 +98,7 @@ const faq = [
 <Page title={title} description={description} path={LINKS.govern}>
   <ProductHero
     eyebrow="Govern"
-    title="Let agents read company data without losing control"
+    title="Let agents read company data and stay in control"
     cta={{ label: "Start with the quickstart", href: LINKS.quickstart }}
     link={{ label: "Read the security model", href: LINKS.securityModel }}
   >
@@ -112,11 +112,11 @@ const faq = [
   </ProductHero>
 
   <Film id="try" title="See what a masked email looks like" film="emails-stay-masked">
-    An agent is asked for customers' email addresses. Your access rules answer, not the agent.
+    An agent is asked for customers' email addresses, and your access rules decide what comes back.
   </Film>
 
   <Lead id="why" title="Give an agent a person's access, not a warehouse key">
-    The quick way to let an agent answer questions is a key to the warehouse. Then it reads everything the key can, and nobody can say for whom.
+    The quick way to let an agent answer questions is a key to the warehouse. Then it reads everything the key can. On Metrics Book it asks as a person, so you know who asked and what they may see.
     <div class="ways" slot="show">
       {
         ways.map((way, index) => (

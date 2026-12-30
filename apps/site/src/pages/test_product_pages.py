@@ -360,7 +360,7 @@ def test_our_own_product_is_never_called_a_dashboard() -> None:
     """The word stays where the Data apps page compares the two, in its search
     description, and where the manifesto describes the tools people use today.
     The comparisons and the blog write about other tools' dashboards, so they
-    are left out here."""
+    are left out here, and so are the front page's cards for three posts."""
     allowed = {
         "read/data-apps/index.html": [
             text("<p" + section(PAGES["data-apps"], "dashboard")),
@@ -372,7 +372,9 @@ def test_our_own_product_is_never_called_a_dashboard() -> None:
         name = place.relative_to(DIST).as_posix()
         if name.startswith(("docs/", "compare/", "blog/")):
             continue
-        html = page.read_text()
+        html = re.sub(
+            r'<section class="posts".*?</section>', "", page.read_text(), flags=re.S
+        )
         said = re.findall(r'(?:content|alt|aria-label)="([^"]*)"', html)
         words = " ".join([text(html), *map(unescape, said)])
         for phrase in allowed.get(name, []):

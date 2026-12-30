@@ -2,25 +2,28 @@
 // The Notes page, for the people who ask why a number moved and whoever picks
 // their BI tool: the reason kept next to the number, the alert that asks the
 // owner for it, every chart that marks it and the routes agents read notes by.
-// The hero draws the sample project's story in plain words: the alert, the
-// follow-up, the note and the charts that mark it. Every file is
+// The hero draws a chart with a note on it: the weeks are the live demo's, the
+// note is an example and says so. The files and the request behind each result
+// are folded under it (Behind.astro). Every file is
 // in the sample project (examples/ecommerce), and every claim traces to the
 // code: records/annotation.yml, the trend block's markers, the alert's
 // follow-up and its explanation action, the my_metrics MCP tool and
 // GET /api/v1/records/{type} (test_product_pages.py holds the page's files
 // and wording). Writing a note needs a sign-in, so the open demo has no
-// capture of it: the page shows the files.
+// capture of it: the page draws one.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
+import NoteChart from "../../components/product/NoteChart.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -28,12 +31,43 @@ const title = "Notes that say why a number moved | Metrics Book";
 const description =
   "Keep the reason a number moved next to the number. A note sits on the metric's chart at the days it explains, for every reader and every agent.";
 
+// The demo's net sales by full week and by month, read there on 30 December 2026.
+const weeks = [
+  { label: "5 Oct", value: 57744, tick: true },
+  { label: "12 Oct", value: 64003 },
+  { label: "19 Oct", value: 70693 },
+  { label: "26 Oct", value: 66453 },
+  { label: "2 Nov", value: 76768, tick: true },
+  { label: "9 Nov", value: 83425 },
+  { label: "16 Nov", value: 79568 },
+  { label: "23 Nov", value: 154226 },
+  { label: "30 Nov", value: 133754, tick: true },
+  { label: "7 Dec", value: 118338 },
+  { label: "14 Dec", value: 134666 },
+  { label: "21 Dec", value: 86073, tick: true },
+];
+const months = [
+  { label: "Jul", value: 191656, tick: true },
+  { label: "Aug", value: 248058 },
+  { label: "Sep", value: 247975, tick: true },
+  { label: "Oct", value: 283072 },
+  { label: "Nov", value: 442643 },
+  { label: "Dec", value: 456729, tick: true },
+];
+const when = "1 to 6 December 2026";
+const note = "Black Friday week had just ended, so this week falls against a very big one.";
+
 // The sample project's story, in plain words.
 const story = [
-  { what: "Net sales fall 10% on the week before", then: "An alert tells the metric's owner." },
-  { what: "The owner gets a follow-up", then: "They close it by writing why it moved." },
-  { what: "The reason becomes a note", then: "Every chart of net sales marks it at those days." },
-  { what: "Agents read it too", then: "An agent gets it with the metric's values." },
+  { label: "Net sales fall 10% on the week before", line: "An alert tells the metric's owner." },
+  { label: "The owner gets a follow-up", line: "They close it by writing why it moved." },
+  { label: "The reason becomes a note", line: "Every chart of net sales marks it at those days." },
+] as const;
+
+const read = [
+  { label: "The metric", value: "Net sales", line: "With its current value and how it changed." },
+  { label: "The days", value: when },
+  { label: "The reason", line: note },
 ] as const;
 
 const annotation = `attach:
@@ -114,55 +148,75 @@ const faq = [
     link={{ label: "Read the mb records reference", href: `${LINKS.cliCommands}#records` }}
   >
     When sales drop, the reason often lives in one person's head or a chat thread. A note puts it on the metric's chart at the days it explains, for every reader and every agent.
-    <ol class="steps" slot="show" aria-label="The sample shop's story: net sales fall 10% on the week before and an alert tells the owner; the owner closes the follow-up by writing why; the reason becomes a note on every chart of net sales; agents read it with the metric's values.">
-      {
-        story.map((step) => (
-          <li class="card">
-            <b>{step.what}</b>
-            <span>{step.then}</span>
-          </li>
-        ))
-      }
-    </ol>
+    <NoteChart
+      slot="show"
+      name="Net sales by week"
+      points={weeks}
+      at={8}
+      value="€133,754"
+      when={when}
+      text={note}
+      source="The live demo's sample shop, read on 30 December 2026. The note is an example."
+    />
   </ProductHero>
 
-  <Lead id="alerts" title="Every alert ends with a reason">
-    An alert gives the owner a follow-up. They close it by writing why, and the answer becomes a note. Both are short files in your project.
+  <Lead id="alerts" title="End every alert with a reason">
+    An alert gives the owner a follow-up. They close it by writing why the number moved, and the answer becomes a note for everyone.
     <Follow slot="thread">When <code>total_net_sales_excl_vat</code> falls 10% in a week, its owner writes down why</Follow>
-    <div class="pair" slot="show">
-      <div class="card file">
-        <p class="file-name">alerts/net_sales_down.yml</p>
-        <pre tabindex="0" aria-label="alerts/net_sales_down.yml" set:html={hangingLines(alert)} />
+    <Figures slot="show" name="From an alert to a note, in the sample project" rows={story} />
+    <Behind slot="show" label="See the two files behind it">
+      <div class="pair">
+        <div class="card file">
+          <p class="file-name">alerts/net_sales_down.yml</p>
+          <pre tabindex="0" aria-label="alerts/net_sales_down.yml" set:html={hangingLines(alert)} />
+        </div>
+        <div class="card file">
+          <p class="file-name long">actions/<wbr />close_metric_follow_up.yml</p>
+          <pre tabindex="0" aria-label="actions/close_metric_follow_up.yml" set:html={hangingLines(close)} />
+        </div>
       </div>
-      <div class="card file">
-        <p class="file-name long">actions/<wbr />close_metric_follow_up.yml</p>
-        <pre tabindex="0" aria-label="actions/close_metric_follow_up.yml" set:html={hangingLines(close)} />
-      </div>
-    </div>
-    <p class="cap" slot="show">The alert asks the owner for the reason. The action writes the answer as a note.</p>
+      <p class="cap">The alert asks the owner for the reason. The action writes the answer as a note.</p>
+    </Behind>
   </Lead>
 
   <CardGrid id="features" title="Write the reason once, read it everywhere" columns={2}>
-    <Fragment slot="intro">A note belongs to the metric, not to one page, so every reader finds it.</Fragment>
+    <Fragment slot="intro">A note belongs to the metric, so every reader finds it on each trend that shows the number.</Fragment>
     <FeatureCard id="charts" title="See it on every chart of the metric">
-      Every trend of the metric marks the note at its week or month, with no setting, as soon as it is written. A note can cover one channel or one country, and a chart filtered to it marks it there.
+      Each trend marks the note at its week or month as soon as you write it. A note can cover one channel or one country, and a chart filtered to it marks it there.
       <Fragment slot="show">
-        <div class="card file">
-          <p class="file-name">pages/products/merchandising.yml, shortened</p>
-          <pre tabindex="0" aria-label="pages/products/merchandising.yml, shortened" set:html={hangingLines(trend)} />
-        </div>
-        <div class="card file">
-          <p class="file-name">records/annotation.yml, who may write a note and on what</p>
-          <pre tabindex="0" aria-label="records/annotation.yml" set:html={hangingLines(annotation)} />
-        </div>
+        <NoteChart
+          name="Net sales by month"
+          points={months}
+          at={5}
+          value="€456,729"
+          when={when}
+          text={note}
+          source="The same note on a chart by month. December runs to the 29th."
+        />
+        <Behind label="See the two files behind it">
+          <div class="card file">
+            <p class="file-name">pages/products/merchandising.yml, shortened</p>
+            <pre tabindex="0" aria-label="pages/products/merchandising.yml, shortened" set:html={hangingLines(trend)} />
+          </div>
+          <div class="card file">
+            <p class="file-name">records/annotation.yml, who may write a note and on what</p>
+            <pre tabindex="0" aria-label="records/annotation.yml" set:html={hangingLines(annotation)} />
+          </div>
+        </Behind>
       </Fragment>
     </FeatureCard>
     <FeatureCard id="agents" title="Give your agent the reason too">
-      The my_metrics MCP tool returns recent notes with each metric's values. The API lists notes for any range.
-      <div class="term" slot="show">
-        <pre tabindex="0" aria-label="Reading net sales' notes for October from the API, the answer shortened" set:html={request} />
-        <p>Answer shortened. The reader's own access decides what it lists.</p>
-      </div>
+      Ask your agent about a number you follow, and it reads the notes on it as well. So its answer can say what your team already knows.
+      <Fragment slot="show">
+        <Figures name="What your agent reads" rows={read} note="Your own access decides what it gets. The note is an example." />
+        <Behind label="See the tool and the request">
+          <p class="cap">The my_metrics MCP tool returns recent notes with each metric's values. The API lists notes for any range.</p>
+          <div class="term">
+            <pre tabindex="0" aria-label="Reading net sales' notes for October from the API, the answer shortened" set:html={request} />
+            <p>Answer shortened.</p>
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
   </CardGrid>
 
@@ -173,14 +227,7 @@ const faq = [
     <SmallFeature icon="rows" title="Note an order or a product">The sample project also keeps notes on orders and products.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={[
-      { name: "Postgres", role: "Stores each note and its versions" },
-      { name: "Cerbos", role: "Decides who may write and read it" },
-      { name: "Claude Code", role: "Reads notes with my_metrics" },
-      { name: "Codex", role: "Reads notes with my_metrics" },
-    ]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={["Postgres", "Cerbos", "Claude Code", "Codex"]} />
 
   <Faq items={faq} />
 
@@ -193,38 +240,6 @@ const faq = [
   }
   .pair {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: var(--space-6);
-    align-items: start;
-  }
-  .steps {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .steps li {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: var(--space-3) var(--space-4);
-  }
-  .steps li:last-child {
-    box-shadow: 0 0 0 1.5px var(--accent);
-  }
-  .steps b {
-    font-size: var(--type-ui);
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .steps span {
-    font-size: var(--type-ui);
-    color: var(--ink-2);
-  }
-  @media (max-width: 959px) {
-    .pair {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    gap: var(--space-4);
   }
 </style>
