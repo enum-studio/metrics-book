@@ -10,6 +10,8 @@ A comparison or a blog post is a file in src/content/, drawn by the [slug]
 page of its folder. The header links every comparison, and /blog/ every post.
 The footer links /privacy/, as readers expect.
 Without a post there is no /blog/, and nothing links it.
+A post or a term scheduled for later is on no page yet, but the browser checks
+list it already: they open the site of the last scheduled day.
 A glossary term is one too. All terms share one page, so the browser checks name
 a few: one with a sum, one with a table in its text and one with a command.
 """
@@ -18,10 +20,10 @@ import ast
 import re
 from pathlib import Path
 
-SITE = Path(__file__).parents[2]
+from editions_support import DIST, SITE, is_live
+
 PAGES_DIR = SITE / "src/pages"
 CONTENT = SITE / "src/content"
-DIST = SITE / "dist"
 HOME = (DIST / "index.html").read_text()
 ORIGIN = "https://metricsbook.io"
 
@@ -45,12 +47,17 @@ def page_path(page: Path) -> str:
     return "/" + "".join(f"{part}/" for part in parts)
 
 
-def written_pages(folder: str) -> set[str]:
-    """Each comparison's or post's path, from its file in src/content."""
-    return {f"/{folder}/{page.stem}/" for page in (CONTENT / folder).glob("*.mdx")}
+def written_pages(folder: str, *, coming: bool = False) -> set[str]:
+    """The path of each comparison, post or term that is live, from its file in
+    src/content, and with `coming` of each scheduled one too."""
+    return {
+        f"/{folder}/{page.stem}/"
+        for page in (CONTENT / folder).glob("*.mdx")
+        if coming or is_live(page)
+    }
 
 
-def site_pages() -> set[str]:
+def site_pages(*, coming: bool = False) -> set[str]:
     """Each page's path, from every .astro file under src/pages but the 404,
     with the files of src/content in place of each folder's [slug] page."""
     pages = {page for page in PAGES_DIR.rglob("*.astro") if page.stem != "404"}
@@ -58,9 +65,11 @@ def site_pages() -> set[str]:
     front = PAGES_DIR / "blog/[...front].astro"
     pages.remove(front)
     paths = {page_path(page) for page in pages - slugs}
-    if written_pages("blog"):
+    if written_pages("blog", coming=coming):
         paths.add("/blog/")
-    return paths.union(*(written_pages(page.parent.name) for page in slugs))
+    return paths.union(
+        *(written_pages(page.parent.name, coming=coming) for page in slugs)
+    )
 
 
 def header_links() -> set[str]:
@@ -84,13 +93,15 @@ def test_a_page_in_a_folder_has_the_folders_path() -> None:
 
 def test_the_phone_checks_list_every_page() -> None:
     names = listed("test_phone.py")
-    assert site_pages() - written_pages("glossary") - names == set()
+    terms = written_pages("glossary", coming=True)
+    assert site_pages(coming=True) - terms - names == set()
     assert len(names & written_pages("glossary")) >= 3
 
 
 def test_the_theme_checks_list_every_page() -> None:
     names = listed("test_theme.py")
-    assert site_pages() - written_pages("glossary") - names == set()
+    terms = written_pages("glossary", coming=True)
+    assert site_pages(coming=True) - terms - names == set()
     assert len(names & written_pages("glossary")) >= 3
 
 

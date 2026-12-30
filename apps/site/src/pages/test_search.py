@@ -1,7 +1,9 @@
 """Hold the built site to what search engines read, so none of it comes undone:
 compression and one address for each page (nginx.conf), schema.org data that
 parses, a title and one h1 of each page's own, sitemap dates that are real, the
-blog's feed and the shared pictures.
+blog's feed and the shared pictures. The pages are those of the last scheduled
+day, so a page to come is held to it before its day. The feed and the sitemap
+are today's.
 
 The released docs under /docs/<version>/ were built by their release, so they
 are left out.
@@ -13,8 +15,8 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
-SITE = Path(__file__).parents[2]
-DIST = SITE / "dist"
+from editions_support import DIST, SITE, is_live, last_pages, on_last_day
+
 NGINX = (SITE / "nginx.conf").read_text()
 ORIGIN = "https://metricsbook.io"
 VERSIONS = json.loads((SITE / "docs-versions.json").read_text())
@@ -64,9 +66,10 @@ def address(file: Path) -> str:
 
 
 PAGES = {
-    address(file): Head(file.read_text())
-    for file in DIST.rglob("index.html")
-    if not file.relative_to(DIST).as_posix().startswith(RELEASED)
+    address(page): Head(file.read_text())
+    for page, file in last_pages().items()
+    if page.name == "index.html"
+    and not page.relative_to(DIST).as_posix().startswith(RELEASED)
 }
 
 
@@ -158,11 +161,11 @@ def test_the_sitemap_dates_posts_only_and_from_the_post() -> None:
         assert dated == days.get("updated", days["published"]), path
 
 
-def test_the_feed_lists_every_post_and_the_blog_links_it() -> None:
+def test_the_feed_lists_every_live_post_and_the_blog_links_it() -> None:
     channel = ET.parse(DIST / "blog/rss.xml").getroot().find("channel")
     assert channel is not None and channel.find(f"{ATOM}link") is not None
     links = [item.findtext("link", "") for item in channel.iter("item")]
-    posts = (SITE / "src/content/blog").glob("*.mdx")
+    posts = filter(is_live, (SITE / "src/content/blog").glob("*.mdx"))
     assert sorted(links) == sorted(f"{ORIGIN}/blog/{post.stem}/" for post in posts)
     blog = (DIST / "blog/index.html").read_text()
     assert 'type="application/rss+xml"' in blog
@@ -183,7 +186,7 @@ def test_every_shared_picture_is_there() -> None:
 def test_no_post_or_term_hangs_on_one_link() -> None:
     inward: dict[str, set[str]] = {path: set() for path in PAGES}
     for path in PAGES:
-        html = (DIST / path.lstrip("/") / "index.html").read_text()
+        html = on_last_day(DIST / path.lstrip("/") / "index.html").read_text()
         for to in re.findall(r'<a\b[^>]*?\shref="(/[^"#?]*)', html):
             if to in inward and to != path:
                 inward[to].add(path)

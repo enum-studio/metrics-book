@@ -1,6 +1,7 @@
 """Shared setup for the site's browser tests: the built site served on a
 local port, with the docs' content security policy on every docs page, and
-one Chromium for each test module.
+one Chromium for each test module. It is the site of the last scheduled day, so
+a page is checked in a browser before it goes live.
 """
 
 import base64
@@ -20,9 +21,9 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from editions_support import DIST, on_last_day
 from playwright.sync_api import Browser, Page, Request, Response, sync_playwright
 
-DIST = Path(__file__).parents[2] / "dist"
 # The same rule as apps/api/src/spa/docs.ts: every <script> without a src.
 SCRIPT = re.compile(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", re.I)
 SRC = re.compile(r"(?:^|\s)src\s*=", re.I)
@@ -128,6 +129,12 @@ def docs_policy(html: str) -> str:
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def translate_path(self, path: str) -> str:
+        file = Path(super().translate_path(path))
+        if path.split("?")[0].endswith("/"):
+            file /= "index.html"
+        return str(on_last_day(file))
+
     def end_headers(self) -> None:
         path = self.path.split("?")[0]
         if path.startswith("/docs/") and (path.endswith("/") or path.endswith(".html")):

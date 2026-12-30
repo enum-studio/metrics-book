@@ -9,11 +9,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from editions_support import DIST, on_last_day
 from playwright.sync_api import Browser
 
 SITE = Path(__file__).parents[2]
 FILMS = SITE / "public/films"
-DIST = SITE / "dist"
 # Each film's own page first, then the others that show it.
 PAGES = {
     "check-a-number": [
@@ -90,7 +90,7 @@ def test_every_film_has_both_cuts_and_a_page() -> None:
 
 @pytest.mark.parametrize(("film", "path"), SHOWN)
 def test_a_film_says_what_it_shows_in_words(film: str, path: str) -> None:
-    html = (DIST / path / "index.html").read_text()
+    html = on_last_day(DIST / path / "index.html").read_text()
     for cut in ("wide", "tall"):
         every = html.index(f"/films/{film}-{cut}.mp4?v=")
         if film not in STORIES:

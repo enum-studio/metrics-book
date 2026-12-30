@@ -27,6 +27,7 @@ templates/*/warehouse_objects.json
 node_modules/
 .venv/
 dist/
+/apps/site/editions/
 coverage/
 target/
 dbt_packages/

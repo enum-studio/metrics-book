@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LINKS } from "../src/links.ts";
 
-const SITE = "https://metricsbook.io";
+export const ORIGIN = "https://metricsbook.io";
 // The product menu's groups, the comparisons and the blog. Any other page goes under "More".
 const GROUPS = {
   Build: LINKS.build,
@@ -87,7 +87,7 @@ function docsPage(dist, path) {
 
 function llms(pages, docs) {
   const line = ({ path, title, description }) =>
-    `- [${title}](${SITE}${path}): ${description}`;
+    `- [${title}](${ORIGIN}${path}): ${description}`;
   const home = pages.find(({ path }) => path === "/");
   const rest = pages.filter((page) => page !== home);
   const groups = Object.entries(GROUPS).map(([label, path]) => [
@@ -102,7 +102,7 @@ function llms(pages, docs) {
     "Metrics Book is open source under Apache 2.0 and runs on one Linux server you control. dlt loads the data, dbt transforms it, DuckDB serves it and anfra holds the metric definitions. An agent works on it through files in git, the mb command line and an MCP connector.",
     "## Docs",
     [
-      `- [Every docs page](${SITE}/docs/llms.txt): the index of the docs, each page as Markdown.`,
+      `- [Every docs page](${ORIGIN}/docs/llms.txt): the index of the docs, each page as Markdown.`,
       ...docs.map(line),
     ].join("\n"),
     "## Try it",
@@ -122,8 +122,8 @@ const robots = `# Search engines and AI assistants are welcome to read every pag
 User-agent: *
 Allow: /
 
-Sitemap: ${SITE}/sitemap.xml
-Sitemap: ${SITE}/docs/sitemap-index.xml
+Sitemap: ${ORIGIN}/sitemap.xml
+Sitemap: ${ORIGIN}/docs/sitemap-index.xml
 `;
 
 const sitemap = (pages) => `<?xml version="1.0" encoding="UTF-8"?>
@@ -131,16 +131,19 @@ const sitemap = (pages) => `<?xml version="1.0" encoding="UTF-8"?>
 ${pages
   .map(({ path, lastmod }) => {
     const changed = lastmod ? `<lastmod>${lastmod}</lastmod>` : "";
-    return `  <url><loc>${SITE}${path}</loc>${changed}</url>`;
+    return `  <url><loc>${ORIGIN}${path}</loc>${changed}</url>`;
   })
   .join("\n")}
 </urlset>
 `;
 
-/** Runs after the docs are copied to dist/docs: it reads their Markdown. */
-export function writePageFiles(dist) {
+/**
+ * Runs after the docs are copied to dist/docs: it reads their Markdown. An
+ * edition has no docs of its own, so it names the site that holds them.
+ */
+export function writePageFiles(dist, docsIn = dist) {
   const pages = sitePages(dist);
-  const docs = DOCS.map((path) => docsPage(dist, path));
+  const docs = DOCS.map((path) => docsPage(docsIn, path));
   writeFileSync(join(dist, "robots.txt"), robots);
   writeFileSync(join(dist, "sitemap.xml"), sitemap(pages));
   writeFileSync(join(dist, "llms.txt"), llms(pages, docs));
