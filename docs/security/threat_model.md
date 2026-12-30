@@ -7363,7 +7363,9 @@ DuckDB external access is not a sandbox against a malicious catalog.
   `DBT_SEND_ANONYMOUS_USAGE_STATS` and `PYTHON_DOTENV_DISABLED`, plus declared jobs
   `DBT_ENV_SECRET_*` names. The last keeps dbt from loading a dotenv file of its
   folder or a folder above it, which would add names this list leaves out. `mb check`
-  and the image's compile step set it too (`dbt_profile.NO_DOTENV`).
+  and the image's compile step set it too (`dbt_profile.NO_DOTENV`), and `mb` turns it
+  on while it imports dbt into its own process (`dbt_packages.import_dbt`). The image's
+  `dbt deps` and `dbt parse` rely on the build context, which holds no dotenv file.
   DuckDB's profile attaches the lake by its configured path and needs no password.
   Only load's environment includes the declared dlt
   credentials and, as needed, `MARTS_URI`.

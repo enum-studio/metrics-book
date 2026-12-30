@@ -167,7 +167,6 @@ NOT_SECRETS = {
     "MB_RUN_PROFILES_DIR": "the folder of a run's own dbt profile",
     "DBT_ENGINE_WARN_ERROR": "whether dbt's warnings fail a build of no node",
     "DBT_SEND_ANONYMOUS_USAGE_STATS": "dbt's telemetry opt-out",
-    "PYTHON_DOTENV_DISABLED": "keeps dbt from loading a dotenv file",
     "SNOWFLAKE_DISABLE_PLATFORM_DETECTION": "stops the driver probing cloud metadata",
     "MB_DUCKDB_EXTENSION_DIR": "the jobs image's folder of pinned DuckDB extensions",
     "DUCKDB_JE_MALLOC_CONF": "the jobs image's allocator policy for DuckDB",

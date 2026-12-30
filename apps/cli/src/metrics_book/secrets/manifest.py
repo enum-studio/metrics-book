@@ -275,8 +275,6 @@ PROJECT_RESERVED_NAMES = (
     *("MB_RUN_ID", "MB_RUN_PROFILES_DIR", "DBT_SEND_ANONYMOUS_USAGE_STATS"),
     # "false" for a dbt build of no node (dbt_select.QUIET).
     "DBT_ENGINE_WARN_ERROR",
-    # Keeps dbt from loading a dotenv file (dbt_profile.NO_DOTENV).
-    "PYTHON_DOTENV_DISABLED",
     *("RUNNER_MARTS_FD", "RUNNER_MARTS_TRUSTED"),
     # The query monitor's settings for a warehouse child (warehouses/pipeline_child).
     "MB_WAREHOUSE_PIPELINE_*",
