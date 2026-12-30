@@ -36,6 +36,7 @@ const topics = TOPICS.map((name) => ({
       <p>Tools compared on the same small job, and problems we ran into while building a BI platform. With code you can run and what we measured.</p>
       <nav aria-label="Topics">
         {topics.map((topic) => <a href={`#${topic.id}`}>{topic.name}</a>)}
+        <a href="/blog/rss.xml">RSS feed</a>
       </nav>
     </div>
   </section>

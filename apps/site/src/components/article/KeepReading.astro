@@ -1,15 +1,36 @@
 ---
 // The next pages to read, as cards. `related` names them in the page's file.
+// Under them a post links the posts beside it by date, and a term the terms
+// beside it by name, round in a ring: no page hangs on what others name.
 import { getCollection } from "astro:content";
 import { nextPages } from "../../lib/articles";
 
 interface Props {
   related: string[];
 }
-const pages = nextPages(Astro.props.related, {
+const entries = {
   compare: await getCollection("compare"),
   blog: await getCollection("blog"),
   glossary: await getCollection("glossary"),
+};
+const pages = nextPages(Astro.props.related, entries);
+
+const posts = entries.blog
+  .toSorted((a, b) => a.data.published.getTime() - b.data.published.getTime() || a.id.localeCompare(b.id))
+  .map((post) => ({ href: `/blog/${post.id}/`, title: post.data.headline }));
+const words = entries.glossary
+  .toSorted((a, b) => a.data.term.localeCompare(b.data.term))
+  .map((word) => ({ href: `/glossary/${word.id}/`, title: word.data.term }));
+const beside = [
+  { ring: posts, kind: "post" },
+  { ring: words, kind: "term" },
+].flatMap(({ ring, kind }) => {
+  const at = ring.findIndex((page) => page.href === Astro.url.pathname);
+  if (at < 0 || ring.length < 3) return [];
+  return [
+    { label: `Previous ${kind}`, ...ring.at(at - 1)! },
+    { label: `Next ${kind}`, ...ring[(at + 1) % ring.length]! },
+  ];
 });
 ---
 
@@ -29,6 +50,17 @@ const pages = nextPages(Astro.props.related, {
         ))
       }
     </ul>
+    {
+      beside.length > 0 && (
+        <p class="beside">
+          {beside.map((page) => (
+            <a href={page.href}>
+              {page.label}: {page.title}
+            </a>
+          ))}
+        </p>
+      )
+    }
   </div>
 </section>
 
@@ -73,6 +105,26 @@ const pages = nextPages(Astro.props.related, {
   small {
     font-size: var(--type-ui);
     text-wrap: pretty;
+  }
+  .beside {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-6);
+    margin: var(--space-6) 0 0;
+    font-size: var(--type-ui);
+  }
+  .beside a {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    height: auto;
+    min-height: var(--tap);
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+  .beside a:hover {
+    text-decoration: underline;
   }
   @media (max-width: 959px) {
     ul {

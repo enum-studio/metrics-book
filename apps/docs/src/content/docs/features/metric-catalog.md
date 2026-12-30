@@ -1,6 +1,6 @@
 ---
 title: Metric catalog
-description: Every metric is defined once, with what it measures, the question it answers and how it is computed. People read the entry in the catalog, and agents get the same text over MCP.
+description: "Every metric is defined once: what it measures, the question it answers and how it is computed. People read it in the catalog, agents over MCP."
 ---
 
 ## Read what every metric means

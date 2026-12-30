@@ -15,7 +15,14 @@ import pyarrow as pa
 import pytest
 from marts_copy_security_test import HOSTILE_NAMES
 from marts_copy_support import SECRET_TEXT
-from raw_copy_support import INSTALLATION_LABEL, ORDERS, RawShop, loaded, shop, unserved
+from raw_copy_support import (
+    INSTALLATION_LABEL,
+    ORDERS,
+    RawShop,
+    loaded,
+    shop,
+    unserved,
+)
 
 from metrics_book.output.refusal import RefusalError
 from metrics_book.project import Schedule

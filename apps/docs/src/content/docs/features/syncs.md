@@ -1,6 +1,6 @@
 ---
 title: Syncs
-description: A sync sends rows from a published mart to one tool's API, reviewed in git and capped per run. The core ships no adapter yet, so a sync can preview its counts but not deliver.
+description: "A sync sends rows from a published mart to one tool's API, reviewed in git and capped per run. No adapter ships yet: it previews counts, delivers nothing."
 ---
 
 ## Declare a sync in git

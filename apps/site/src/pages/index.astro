@@ -16,13 +16,16 @@ import Safe from "../components/Safe.astro";
 import Tour from "../components/Tour.astro";
 import Trust from "../components/Trust.astro";
 import Film from "../components/product/Film.astro";
+import { home } from "../lib/seo";
 
 const title = "Metrics Book: the open-source BI platform built for agents";
 const description =
-  "Metrics Book is an open-source, self-hosted platform for BI and internal apps: data loading, warehouse, metrics, reports, apps and an MCP connector on one server.";
+  "An open-source, self-hosted platform for BI and internal apps: data loading, warehouse, metrics, reports, apps and an MCP connector on one server.";
+const data = home(description, Astro.site!);
 ---
 
 <Page title={title} description={description} path="/">
+  <script slot="head" type="application/ld+json" is:inline set:html={data} />
   <Hero />
   <Film id="film" title="See it work in 36 seconds" film="the-tour">
     Ask a question, find the number, act on it. All on the live demo's sample shop.
