@@ -31,7 +31,7 @@ const mark = { left: x(at), top: y(points[at]!.value) };
     </svg>
     <span class="stem" style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}></span>
     <span class="dot" style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}></span>
-    <span class:list={["amount", { left: mark.left > 80 }]} style={`left: ${mark.left.toFixed(2)}%; top: ${mark.top.toFixed(2)}%`}>{value}</span>
+    <span class="amount" style={`left: ${mark.left.toFixed(2)}%`}>{value}</span>
   </div>
   <div class="ticks" aria-hidden="true">
     {points.map((point, index) => point.tick && <span style={`left: ${x(index).toFixed(2)}%`} class:list={[{ first: index === 0, last: index === points.length - 1 }]}>{point.label}</span>)}
@@ -95,17 +95,15 @@ const mark = { left: x(at), top: y(points[at]!.value) };
     box-shadow: 0 0 0 2px var(--accent);
     transform: translate(-50%, -50%);
   }
-  /* Beside the dashed line and under the dot, clear of the metric's own line. */
+  /* At the foot of the dashed line, on the side with room on every screen. */
   .amount {
     position: absolute;
-    padding: 14px 0 0 9px;
+    bottom: 10px;
+    padding-right: 9px;
     font-size: var(--type-ui);
     font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
-  }
-  .amount.left {
-    padding: 14px 9px 0 0;
     transform: translateX(-100%);
   }
   .ticks {
@@ -125,6 +123,12 @@ const mark = { left: x(at), top: y(points[at]!.value) };
   }
   .ticks .last {
     transform: translateX(-100%);
+  }
+  /* On the narrowest phones the last two labels would touch. */
+  @media (max-width: 359px) {
+    .ticks .last {
+      display: none;
+    }
   }
   .words {
     margin: var(--space-3) 0 0;
