@@ -15,6 +15,7 @@ from html import unescape
 from pathlib import Path
 
 import pytest
+from editions_support import last_pages
 
 SITE = Path(__file__).parents[2]
 HTML = (SITE / "dist/index.html").read_text()
@@ -116,10 +117,12 @@ def test_folds_are_closed_and_say_sources() -> None:
 
 
 def test_every_fold_lists_real_sources_word_for_word() -> None:
-    pages = [p for p in (SITE / "dist").glob("**/*.html") if "docs" not in p.parts]
+    pages = {
+        place: page for place, page in last_pages().items() if "docs" not in place.parts
+    }
     assert len(pages) > 5
-    for page in pages:
-        for cited, fold in folds(page.read_text()):
+    for page, file in pages.items():
+        for cited, fold in folds(file.read_text()):
             assert len(cited) == len(set(cited)), page
             for key, entry in entries(fold).items():
                 source = SOURCES[key]

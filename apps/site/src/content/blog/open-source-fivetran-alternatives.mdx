@@ -1,0 +1,213 @@
+---
+title: "The best Fivetran alternatives to run yourself in 2027"
+description: "dlt, Sling, ingestr, Meltano and Airbyte, with licences. An upsert keeps a row your source has deleted and still reports success. What each tool does with it, and how to catch it."
+headline: "The best Fivetran alternatives to run yourself in 2027"
+lede: "Pick a tool to load your data, and check what it does with deleted rows."
+topic: Choosing tools
+published: 2026-12-31
+related: [blog/dlt-empty-source, blog/dlt-child-tables-or-json, blog/dlt-duckdb-memory]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You're replacing Fivetran with a library or a command line tool, so check deletes first. An upsert keeps a row your source has deleted and still reports success. Reload the whole table, or use a mode that compares the full list and marks what's missing.
+
+## Pick a tool for your sources
+
+- **Your sources are APIs and your team writes Python:** dlt.
+- **You copy tables between databases:** Sling, if you can reload whole tables or pay for delete capture.
+- **You load for yourself from a source on its list:** ingestr.
+- **The Singer tap you need exists and you've tried it:** Meltano.
+- **People who don't write code need a UI, and you have a server to give it:** Airbyte. We only read its pages.
+- **Nobody has time to own a failed sync:** keep Fivetran.
+
+Metrics Book, which we make, is left off this list: it's our open-source data stack, and it uses dlt to load.
+
+## Compare prices and licences
+
+| Tool | Best for | Watch out for | Price | Licence |
+|---|---|---|---|---|
+| dlt ([docs](https://dlthub.com/docs/intro)) | APIs, in Python | You write the code | Free library | Apache-2.0 |
+| Sling ([docs](https://docs.slingdata.io)) | Database and file copies | A source build reads no APIs | Free, or [from $79 a month](https://slingdata.io/cli-pro/) | GPL-3.0 |
+| ingestr ([code](https://github.com/bruin-data/ingestr)) | One command per table | Licence limits resale | Free to use yourself | FSL-1.1-ALv2 |
+| Meltano ([docs](https://docs.meltano.com)) | Singer connectors | Quality varies by connector | Free | MIT |
+| Airbyte ([prices](https://airbyte.com/pricing)) | A UI and many connectors | Heavy to run | Core free, cloud from $20 a month | ELv2 |
+
+Prices are from [Sling's](https://slingdata.io/cli-pro/) and [Airbyte's](https://airbyte.com/pricing) own pages, read on 29 December 2026.
+
+## See what happens to a deleted row
+
+We served a small customer list on localhost, two rows to a page, and loaded it into DuckDB twice. Between the runs one customer moved and got a new field, one was deleted and one was added. Airbyte we didn't run.
+
+| Tool and mode | The deleted row on run two |
+|---|---|
+| dlt `replace` | Gone |
+| dlt `merge` | Still there |
+| dlt `merge` with `scd2` | Kept, marked with an end date |
+| Sling `full-refresh` (source build, CSV file) | Gone |
+| Sling `incremental`, primary key (same) | Still there |
+| ingestr `replace` (source build, CSV file) | Gone |
+| ingestr `merge`, primary key (same) | Still there |
+| ingestr `delete+insert` on `updated_at` (same) | Gone here, but not always |
+| Meltano, upsert on the key | Still there |
+
+All of them added the new column without being asked.
+
+The comparison isn't quite even. dlt and Meltano read the pages. The Sling and ingestr runs read the whole list as one CSV file from the same server, for reasons given below. That file also had an `updated_at` column.
+
+## Run the dlt test on your laptop
+
+You can repeat the dlt part, with all three modes. Save it as `deletes.py`:
+
+```python
+import json, threading, dlt
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+from dlt.sources.rest_api import rest_api_resources
+
+first = [{"id": i, "name": n, "city": c} for i, n, c in
+         [(1, "Ann", "Oslo"), (2, "Ben", "Rome"), (3, "Cam", "Kyiv"), (4, "Dee", "Lima")]]
+# Later: Ben has moved and has a new field, Dee is deleted, Eli is new.
+later = [first[0], {"id": 2, "name": "Ben", "city": "Turin", "tier": "gold"},
+         first[2], {"id": 5, "name": "Eli", "city": "Cork"}]
+data = first
+
+class Api(BaseHTTPRequestHandler):
+    def do_GET(self):
+        page = int(parse_qs(urlparse(self.path).query).get("page", ["1"])[0])
+        body = json.dumps({"items": data[(page - 1) * 2 : page * 2]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+threading.Thread(target=api.serve_forever, daemon=True).start()
+
+def customers(disposition):
+    return rest_api_resources({
+        "client": {"base_url": f"http://127.0.0.1:{api.server_port}/",
+                   "paginator": {"type": "page_number", "base_page": 1, "total_path": None}},
+        "resources": [{"name": "customers", "primary_key": "id",
+                       "write_disposition": disposition,
+                       "endpoint": {"data_selector": "items"}}],
+    })[0]
+
+for name, disposition in [("replace", "replace"), ("merge", "merge"),
+                          ("scd2", {"disposition": "merge", "strategy": "scd2"})]:
+    pipeline = dlt.pipeline(name, destination="duckdb", dataset_name="shop",
+                            dev_mode=True)
+    for data in (first, later):
+        pipeline.run(customers(disposition))
+    where = " where _dlt_valid_to is null" if name == "scd2" else ""
+    with pipeline.sql_client() as db:
+        rows = db.execute_sql(
+            f"select id, name, city, tier from customers{where} order by id, city")
+        print(name, [f"{r[1]} {r[2]} {r[3] or ''}".strip() for r in rows])
+        if name == "scd2":
+            gone = db.execute_sql("select name, city from customers "
+                                  "where _dlt_valid_to is not null order by id")
+            print("closed", [f"{n} {c}" for n, c in gone])
+```
+
+Run it with `uv run --no-project --with "dlt[duckdb]==1.34.0" python deletes.py`. It writes three small DuckDB files where you stand. `dev_mode=True` gives every run of the script a fresh dataset, so you can repeat the example. Take it out of your real pipeline, or `scd2` never has an earlier load to compare with. It prints:
+
+```text
+replace ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Eli Cork']
+merge ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Dee Lima', 'Eli Cork']
+scd2 ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Eli Cork']
+closed ['Ben Rome', 'Dee Lima']
+```
+
+We got this with dlt 1.34.0, the newest on the day, with DuckDB 1.5.6 and with 2.0.1.
+
+## dlt
+
+**What it is.** A Python library. You describe a source, pick how to write it and run it from any scheduler.
+
+**What sets it apart.** The `rest_api` source handled the pages from a small description, and [`scd2`](https://dlthub.com/docs/general-usage/merge-loading) keeps history: a changed or missing row gets an end date in `_dlt_valid_to`, and the current rows are the ones without one.
+
+**Who it's for.** Teams that write Python and load from APIs.
+
+**Skip it if** you want to click through a connector catalogue.
+
+We use dlt in Metrics Book ([version 1.31.0](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/pyproject.toml) at the moment).
+
+### Give `scd2` the full list
+
+`scd2` treats every missing row as deleted, so give it the full list each time. If you only fetch what changed, it can't tell a deleted row from an unchanged one. With its `merge_key` set to your id, it closes no missing row at all: in our test, the deleted one stayed current. With `merge_key` set to a column such as the date, it closes only rows missing from the dates you fetched.
+
+### Plan for an empty answer
+
+We added a third run where the API returned nothing. `replace` emptied the table. `merge` and `scd2` left it as it was.
+
+## Sling
+
+**What it is.** A Go program that copies between databases, files and APIs, set up with flags or YAML.
+
+**What sets it apart.** A copy is one command. But the source code isn't the whole product. We built version 1.6.10 from the source in its Go module, and pointing it at a YAML API spec ended with `please use the official sling-cli release for reading APIs`. In [the source](https://github.com/slingdata-io/sling-cli/blob/v1.6.10/core/dbio/api/api.go), that message stands where the API reader would be, and hooks, transforms and chunking are stubbed the same way. Sling's docs say [your own API specs are free](https://docs.slingdata.io/concepts/api-specs) in the official release, which we didn't run.
+
+**Watch out for deletes.** [`delete_missing`](https://docs.slingdata.io/examples/database-to-database/capture_deletes) should remove or mark rows the source no longer has. In the source build, it's missing. With a file as the source, ours printed a warning that it's `only supported for database-to-database run types`, then `execution succeeded`, and the deleted row stayed. From a database, [the code](https://github.com/slingdata-io/sling-cli/blob/v1.6.10/core/sling/task_run.go) only warns that you need the official release. Capturing deletes is listed under the paid plans. In the free version, use `full-refresh`.
+
+**Who it's for.** Teams that move tables between databases or load files.
+
+**Skip it if** you need an open-source API loader.
+
+## ingestr
+
+**What it is.** A Go program that takes your source address and your destination address, with [a long list of built-in sources](https://github.com/bruin-data/ingestr).
+
+**What sets it apart.** You write the least. Know four things first.
+
+- **Its HTTP source reads one file.** Pointed at the first page of our paged API, it loaded that page as one row, with the customers inside a JSON column, and reported success.
+- **`delete+insert` replaces the rows within the range of dates that arrived.** Our deleted row went because its date fell inside that range. When we gave a deleted row an older date than anything in the next load, it stayed.
+- **It also has an `scd2` strategy.** Its [docs](https://github.com/bruin-data/ingestr/blob/v1.1.106/docs/getting-started/incremental-loading.md) say that without an incremental key it can close rows that are missing from the source. We didn't run that one.
+- **It can download a newer driver.** Our build of version 1.1.106 downloaded a DuckDB 2.0.1 driver into our user folder on its first load. The file it wrote couldn't be opened by DuckDB 1.5.6.
+
+The licence isn't an open-source one. The [Functional Source License](https://github.com/bruin-data/ingestr/blob/v1.1.106/LICENSE) lets you use it for your own work, forbids offering it as a competing product, and turns into Apache-2.0 two years after each release.
+
+**Who it's for.** A small team loading from a source on its list.
+
+**Skip it if** you're building a product that moves data for others.
+
+## Meltano
+
+**What it is.** A project file that installs and runs [Singer](https://hub.meltano.com) connectors: a tap reads, a target writes.
+
+**What sets it apart.** You can pin every connector's version in `meltano.yml`, in git. We used [`tap-rest-api-msdk`](https://github.com/Widen/tap-rest-api-msdk) 1.4.2 and [`target-duckdb`](https://github.com/jwills/target-duckdb) 0.8.0, with Meltano 4.5.0.
+
+**Watch out for the install.** It reported success, then the first run stopped with `No module named 'pkg_resources'`. The tap depends on a package that needs a module that new versions of setuptools have dropped. Add `setuptools==80.9.0` to its `pip_url` to fix it.
+
+After that it read all three pages and upserted on the key, so the deleted row stayed. `meltano run --full-refresh` kept it too: it forgets the saved state and keeps the table. `target-duckdb` can delete rows (`hard_delete`), but only when the tap marks them as deleted. This one left them unmarked.
+
+**Who it's for.** Teams that already rely on a Singer tap.
+
+**Skip it if** you expect each connector to be maintained like the runner is.
+
+## Airbyte
+
+**What it is.** A service with a web UI that runs connectors in containers. We only read its pages.
+
+**What sets it apart.** The catalogue and the UI. [Full refresh with overwrite](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite) removes what your source removed. The [DuckDB destination](https://docs.airbyte.com/integrations/destinations/duckdb) is a marketplace connector without the deduped modes. Its docs say a local DuckDB file doesn't work on Kubernetes, which is what a self-hosted Airbyte runs on, so plan for MotherDuck or another warehouse.
+
+**What it costs to run.** The [quickstart](https://docs.airbyte.com/platform/using-airbyte/getting-started/oss-quickstart) recommends 4 CPUs and 8 GB of memory, or 2 CPUs and the same memory in a low-resource mode. The [licence](https://docs.airbyte.com/community/licenses) is Elastic License 2.0, which forbids offering it to others as a hosted service. SSO and role-based access are in [paid plans](https://airbyte.com/pricing).
+
+**Who it's for.** Teams where people who don't write code set up syncs.
+
+**Skip it if** one small server also has to run your database.
+
+## Test a delete before you trust it
+
+Whichever you pick, run this once on a test source.
+
+<Flow
+  caption="The check to run on your own sync."
+  steps={[
+    { icon: "minus", name: "Delete one row", note: "in a test source" },
+    { icon: "refresh-cw", name: "Run the sync", note: "a second time" },
+    { icon: "search", name: "Look for the row", note: "in your warehouse" },
+  ]}
+/>

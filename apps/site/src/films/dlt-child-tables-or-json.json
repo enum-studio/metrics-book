@@ -1,0 +1,127 @@
+{
+  "title": "See two table shapes give you one report",
+  "page": "/blog/dlt-child-tables-or-json/",
+  "made": "2026-12-30",
+  "about": "dlt can put a nested list in a child table or a JSON column. Both give the same report, and each can lose a price without an error.",
+  "steps": [
+    "By default dlt puts a list of order lines in its own table. With max_table_nesting=0 it stays as JSON on the order.",
+    "Revenue by product is the same from both: mug 30.0 and tee 20.0.",
+    "In child tables, a price that changes type gets a new column, and a sum over price leaves it out.",
+    "In JSON, a price of N/A turns into null with from_json. Neither gives an error.",
+    "Take child tables if people query the loaded data, and JSON if you transform it anyway."
+  ],
+  "note": "Made-up orders, run with dlt 1.34.0 and DuckDB 2.0.1. The names are shortened.",
+  "still": {
+    "hook": "Pick your table shape",
+    "art": [
+      ["box", 10, 40, 270, 100],
+      ["text", "orders", 145, 108, 50, "ink"],
+      ["arrow", 145, 156, 145, 222],
+      ["box", 10, 240, 270, 100, "good"],
+      ["text", "lines", 145, 308, 50, "ink"],
+      ["text", "child table", 145, 428, 48, "good"],
+      ["text", "or", 322, 215, 50, "soft"],
+      ["box", 364, 40, 276, 300],
+      ["text", "orders", 502, 108, 50, "ink"],
+      ["box", 388, 150, 228, 160, "warn", 16],
+      ["icon", "braces", 502, 230, 110, "ink"],
+      ["text", "JSON", 502, 428, 52, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "The same orders, loaded by dlt",
+      "beats": [
+        {
+          "cap": "One setting decides where / your nested list goes",
+          "lines": [
+            {
+              "dim": "by default:"
+            },
+            {
+              "code": "  orders, orders__lines"
+            },
+            {
+              "dim": "with max_table_nesting=0:"
+            },
+            {
+              "code": "  orders, lines as JSON"
+            }
+          ],
+          "mark": ["max_table_nesting=0"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Revenue by product",
+      "head": ["Product", "Child tables", "JSON"],
+      "beats": [
+        {
+          "cap": "You get the same report / from both shapes",
+          "rows": [
+            ["mug", "30.0", "30.0"],
+            ["tee", "20.0", "20.0"]
+          ],
+          "hold": 0.3
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Child tables",
+      "beats": [
+        {
+          "cap": "In child tables, watch / for a price sent as text",
+          "lines": [
+            {
+              "code": "price sent: 10, \"12.50\""
+            },
+            "columns:   price, price__v_text",
+            {
+              "dim": "sum(price) leaves out the text"
+            }
+          ],
+          "bad": ["price__v_text"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "JSON column",
+      "beats": [
+        {
+          "cap": "In JSON, your bad price / turns into null",
+          "lines": [
+            {
+              "code": "price sent: \"N/A\""
+            },
+            "from_json: null"
+          ],
+          "bad": ["null"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Which to pick, before the first load",
+      "head": ["If", "Take"],
+      "beats": [
+        {
+          "cap": "Pick by who reads / your loaded data",
+          "rows": [
+            ["People query it", "Child tables"],
+            ["You transform it", "JSON"]
+          ],
+          "mark": ["Child tables", "JSON"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Pick before you load", "Keys and switching are in the post."],
+  "seconds": 28
+}

@@ -1,0 +1,263 @@
+---
+title: "Why prefetch on hover can make your app slower"
+description: "Prefetch when the pointer rests 120 ms, one page per tab, and let a busy server answer 204. A simulated crowd shows what each rule does to the wait."
+headline: "Why prefetch on hover can make your app slower"
+lede: "Prefetch the page a person wants without slowing down everyone else."
+topic: Postgres and Node.js
+published: 2027-01-03
+related: [blog/duckdb-one-parquet-file-one-thread, blog/postgres-jit-slow-query, blog/daily-limit-two-clicks]
+---
+
+import Bars from "../../components/article/drawings/Bars.astro";
+
+You prefetch on hover so your pages open fast, and for a page that costs a database query, every hover takes a query slot. Three rules fix most of it: act only when the pointer rests (we use 120 ms), prefetch one page per tab at a time and stop when the pointer leaves, and let your server turn a guess down with `204 No Content` when it has no room.
+
+A hover is a guess that a click will follow. While the guess uses the slot, a real click may have to wait. The people who pay include those on phones, who never hover at all. For static files, you can prefetch nearly for free.
+
+## Simulate a crowd with and without the rules
+
+This Node.js program simulates a server and a crowd, with no real database or people. The server has four query slots, and a query takes 200 ms.
+
+Half of the people use a mouse and half a phone. A mouse crosses two links, rests on a third for 250 ms without clicking, then rests 300 ms on the one it clicks. Each person opens ten pages, with a few seconds of reading between them.
+
+Save it as `crowd.mjs` and run `node crowd.mjs`, then `node crowd.mjs 48`. It takes you about a minute each.
+
+```js
+import http from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const SLOTS = 4; // queries the database runs at once
+const QUERY_MS = 200; // what one page costs it (made up)
+const PEOPLE = Number(process.argv[2] ?? 24); // half use a mouse, half a phone
+const VISITS = 10;
+
+function server(rule) {
+  let busy = 0;
+  let ran = 0;
+  let refused = 0;
+  const queue = [];
+  const next = () => {
+    if (busy >= SLOTS || queue.length === 0) return;
+    const res = queue.shift();
+    busy++;
+    ran++;
+    setTimeout(() => {
+      busy--;
+      if (!res.destroyed) res.end("page");
+      next();
+    }, QUERY_MS);
+  };
+  const app = http.createServer((req, res) => {
+    const guess = req.headers["x-prefetch"] !== undefined;
+    // The rule: a guess runs only if nobody waits and half the slots stay free.
+    if (rule && guess && (queue.length > 0 || busy + 1 > SLOTS / 2)) {
+      refused++;
+      res.writeHead(204).end();
+      return;
+    }
+    res.on("close", () => {
+      const at = queue.indexOf(res);
+      if (at >= 0) queue.splice(at, 1); // left before its turn
+    });
+    queue.push(res);
+    next();
+  });
+  return { app, stats: () => ({ ran, refused }) };
+}
+
+async function crowd({ hover, rest, rule }) {
+  const { app, stats } = server(rule);
+  await new Promise((ok) => app.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${app.address().port}/`;
+  const get = (page, headers, signal) =>
+    fetch(url + page, { headers, signal }).then(async (r) => {
+      await r.text();
+      return r.status;
+    });
+  const waits = { mouse: [], phone: [] };
+
+  async function person(id) {
+    let seed = id + 1; // the same crowd every time
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const kind = id % 2 === 0 ? "mouse" : "phone";
+    let running; // the one read ahead of this tab
+
+    // The pointer lands on a link and stays `ms` before it moves on.
+    async function point(page, ms) {
+      if (!hover || kind === "phone") return sleep(ms);
+      if (rest) {
+        if (ms <= rest) return sleep(ms); // only passing
+        await sleep(rest);
+        running?.abort.abort(); // one at a time
+      }
+      const abort = new AbortController();
+      const answer = get(page, { "x-prefetch": "1" }, abort.signal);
+      running = { page, abort, answer: answer.catch(() => 0) };
+      await sleep(rest ? ms - rest : ms);
+    }
+
+    await sleep(random() * 4000); // nobody starts at the same moment
+    for (let visit = 0; visit < VISITS; visit++) {
+      await sleep(2000 + random() * 3000); // reading
+      const page = `${id}-${visit}`;
+      for (const passed of ["a", "b"]) await point(page + passed, 40);
+      await point(page + "d", 250); // looked, didn't click
+      await point(page, 300); // the one they want
+      const clicked = performance.now();
+      const early = running?.page === page ? await running.answer : 0;
+      if (early !== 200) await get(page); // nothing to join
+      waits[kind].push(performance.now() - clicked);
+    }
+  }
+
+  await Promise.all(Array.from({ length: PEOPLE }, (_, id) => person(id)));
+  app.close();
+  app.closeAllConnections();
+  return { waits, ...stats() };
+}
+
+const at = (list, q) => {
+  const sorted = [...list].sort((a, b) => a - b);
+  return Math.round(sorted[Math.floor(q * (sorted.length - 1))]);
+};
+const runs = {
+  "no prefetch": { hover: false },
+  "on every hover": { hover: true },
+  "rest 120 ms, one a tab": { hover: true, rest: 120 },
+  "  + server says 204": { hover: true, rest: 120, rule: true },
+};
+const results = await Promise.all(Object.values(runs).map(crowd));
+console.log("median / 95th wait after the click, ms");
+for (const [i, name] of Object.keys(runs).entries()) {
+  const { waits, ran, refused } = results[i];
+  const show = (w) => `${at(w, 0.5)} / ${at(w, 0.95)}`.padEnd(13);
+  console.log(
+    `${name.padEnd(24)} mouse ${show(waits.mouse)} phone ${show(waits.phone)}` +
+      ` queries ${ran}, refused ${refused}`,
+  );
+}
+```
+
+On Node.js 24.20.0, with 24 people and then 48:
+
+```text
+median / 95th wait after the click, ms
+no prefetch              mouse 202 / 204     phone 202 / 204     queries 240, refused 0
+on every hover           mouse 0 / 130       phone 203 / 368     queries 600, refused 0
+rest 120 ms, one a tab   mouse 21 / 24       phone 202 / 204     queries 360, refused 0
+  + server says 204      mouse 23 / 203      phone 202 / 204     queries 305, refused 104
+
+median / 95th wait after the click, ms
+no prefetch              mouse 202 / 272     phone 202 / 314     queries 480, refused 0
+on every hover           mouse 1813 / 2250   phone 2063 / 2479   queries 1200, refused 0
+rest 120 ms, one a tab   mouse 78 / 332      phone 242 / 477     queries 706, refused 0
+  + server says 204      mouse 202 / 229     phone 202 / 297     queries 521, refused 391
+```
+
+Your milliseconds will differ by a few, or by some tens in the busy rows. The program stops a guess when the next one starts, not when the pointer leaves, so stopping sooner should do a little better than this.
+
+With 24 people, eager prefetching looks wonderful: a median wait of zero for the mouse, and only the slowest phone clicks suffer.
+
+With 48 the same habit, two and a half queries for each click, fills the queue, and everybody's median wait is about two seconds instead of 0.2. A quiet test server hides this, so test it with a crowd.
+
+<Bars
+  caption="Simulated median wait for mouse users with 48 people."
+  unit="ms"
+  bars={[
+    { name: "No prefetch", value: 202 },
+    { name: "On every hover", value: 1813, loud: true },
+    { name: "All three rules", value: 202 },
+  ]}
+/>
+
+## Start and stop guesses at the right time
+
+Here's the browser's side for your app, for links under `/pages/` that fill the page's `<main>`. It's a sketch without history or a router. It fetches any link under `/pages/` that the pointer rests on, so no link under `/pages/` may sign out, delete or mark anything.
+
+```js
+let timer, ahead; // ahead: the one page read before a click
+let turn = 0;
+
+addEventListener("pointerover", (event) => {
+  const link = event.target.closest('a[href^="/pages/"]');
+  if (!link || event.pointerType === "touch") return;
+  if (link.contains(event.relatedTarget)) return; // still on the same link
+  timer = setTimeout(() => {
+    if (document.visibilityState !== "visible") return;
+    if (navigator.connection?.saveData) return;
+    if (!ahead?.clicked) ahead?.abort.abort(); // one at a time, never a clicked one
+    const abort = new AbortController();
+    const answer = fetch(link.href, { headers: { "x-prefetch": "1" }, signal: abort.signal })
+      .then((r) => (r.status === 200 ? r.text() : null), () => null);
+    ahead = { href: link.href, abort, answer, until: Date.now() + 45_000 };
+  }, 120);
+});
+
+addEventListener("pointerout", (event) => {
+  const link = event.target.closest('a[href^="/pages/"]');
+  if (!link || link.contains(event.relatedTarget)) return;
+  clearTimeout(timer);
+  if (ahead?.href === link.href && !ahead.clicked) ahead.abort.abort();
+});
+
+async function openPage(link) {
+  clearTimeout(timer);
+  const mine = ++turn;
+  const read = ahead;
+  let page = null;
+  if (read?.href === link.href && Date.now() < read.until) {
+    read.clicked = true; // don't abort it now
+    page = await read.answer;
+  }
+  page ??= await fetch(link.href).then((r) => (r.ok ? r.text() : null), () => null);
+  if (mine !== turn) return; // a later click won
+  if (page === null) return location.assign(link.href); // let the browser show the error
+  if (ahead === read) ahead = undefined;
+  document.querySelector("main").textContent = page;
+}
+
+addEventListener("click", (event) => {
+  const link = event.target.closest('a[href^="/pages/"]');
+  if (!link || event.defaultPrevented || event.button !== 0) return;
+  if (link.target || link.hasAttribute("download")) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // a new tab
+  event.preventDefault();
+  openPage(link);
+});
+```
+
+We ran it in Chromium 161. A pointer that crossed a link in 40 ms sent nothing. One that rested and left sent a request and aborted it. A rest and a click sent one request, and so did moving between the text and the padding of the same link.
+
+It puts the response in as text, so use your own rendering. Only mouse users get a head start, not keyboard or touch users.
+
+Let the click join the read that's already on its way. If your click starts a second request instead, you've added load and saved nothing. That also means the guess has to ask for exactly what your page will ask for, the same filters and the same ids.
+
+Aborting a `fetch` doesn't stop a query that has started. Your server can drop a request that's still waiting for a slot, as the crowd server does, and let the rest run.
+
+Phones lack hover, so you can leave them as they are. Skip the guess in a hidden tab and when the browser [asks to save data](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/saveData) (not every browser can say so). Throw an unclicked answer away after a while, or a click ten minutes later shows old figures.
+
+## Let your server tell guesses apart
+
+Name the guess in a header. With `fetch` you choose the name, and ours is `X-Page-Prefetch`. If you prefetch with `<link rel="prefetch">` instead, the browser sends [`Sec-Purpose: prefetch`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Purpose) itself.
+
+Let the header only ever lower what a request gets. Send it through the same sign-in and the same permission checks, with the same audit record. Otherwise anyone can add the header and skip something. Only prefetch reads: a guess that marks a message as read is a bug.
+
+Turn a guess down with `204`, not `429` or `503`. It was only a guess, so there's no error to log or show. The browser ignores it and reads the page properly if the click comes.
+
+You can see the price in the output above. With 24 people the rule already cost the slowest mouse clicks their head start.
+
+With 48 people the server refused 391 guesses, and the mouse users' median went back to 202 ms. When your server is full, prefetching stops helping, which is what you want from a guess.
+
+Our open-source data stack, Metrics Book, does this for dashboard pages, with [a different shape of the server rule](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/page_prefetch.md). We queue a prefetch behind real queries instead of refusing it.
+
+It starts only while half the slots and memory stay free, and a click lifts that limit. We send `204` only when one person has used half their reads for the minute. The crowd program shows the simpler refusal, so don't read its numbers as ours.
+
+## Count only the pages people see
+
+Decide this too, or your team's usage numbers will lie. Count the page a person saw, and leave out hovers and the data they read.
+
+We count a view when the app [shows the page](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/page_prefetch.md), so a hover counts nothing.
+
+The data rows read ahead are marked, and usage leaves them out until the browser reports that the page took that read. If that message is lost, we don't count the figures as seen. We chose that over counting a hover.
+
+If your page's query is so heavy that two of them fill your database, don't prefetch its data at all. Prefetch the code and the page's layout, and leave the query for the click.

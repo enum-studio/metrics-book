@@ -8,17 +8,18 @@
 // page's files and wording).
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -27,6 +28,26 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 const title = "A metric catalog people and agents read | Metrics Book";
 const description =
   "Know what a number means before you use it. Each metric says what it measures, the question it answers, how it is computed and who owns it, to agents too.";
+
+// The demo's catalog entry, in its own words and order.
+const entry = [
+  { label: "What it is", line: "What customers paid for items, after sale prices, discounts and refunds." },
+  { label: "The question it answers", line: "How much did we sell, once refunds are taken off?" },
+  { label: "Left out", line: "Shipping, VAT, gift cards, cancelled orders, test orders." },
+  { label: "Watch out", line: "Recent weeks read high. A refund counts on the day of the order, so it can still arrive." },
+  { label: "Looking for another number?", line: "Checkout total: what customers paid at checkout, with shipping and VAT." },
+] as const;
+
+const who = [
+  { label: "Team", value: "Commercial", line: "Written in the definition, reviewed like any change." },
+  { label: "Business owner", value: "One person to ask", line: "Set in the app by someone allowed to." },
+] as const;
+
+const word = [
+  { label: "Attribution", line: "Deciding which marketing gets the credit for an order." },
+  { label: "Also called", line: "Marketing attribution, Channel attribution" },
+  { label: "Metrics it covers", line: "Return on ad spend, Marketing efficiency ratio and two more" },
+] as const;
 
 const metric = `metric total_net_sales_excl_vat {
   label: 'Total net sales excl VAT'
@@ -110,11 +131,14 @@ const faq = [
   <Lead id="entry" title="Get one answer to what a metric means">
     The words in the catalog are written into the metric's own definition. So the catalog, your agent and the person who reviews a change all read one version.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> says which question it answers and which metric to use instead for a nearby one</Follow>
-    <div class="card file" slot="show">
-      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
-      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
-    </div>
-    <p class="cap" slot="show">The catalog entry's words, where they are written. A change to them is reviewed like a change to the formula.</p>
+    <Figures slot="show" name="Net sales, in the demo's catalog" rows={entry} />
+    <Behind slot="show" label="See where the words are written">
+      <div class="card file">
+        <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+        <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+      </div>
+      <p class="cap">A change to the words is reviewed like a change to the formula.</p>
+    </Behind>
   </Lead>
 
   <Film id="two" title="Find out why two teams have two return rates" film="two-return-rates">
@@ -125,17 +149,27 @@ const faq = [
     <Fragment slot="intro">Who owns it, what its words mean and whether its data passed its tests sit beside each definition.</Fragment>
     <FeatureCard id="owners" title="Know who to ask about a number">
       Every metric names the team that owns it, and a business owner: the one person to ask.
-      <div class="card file" slot="show">
-        <p class="file-name">The same metric's tags, shortened</p>
-        <pre tabindex="0" aria-label="The tags on total_net_sales_excl_vat, shortened" set:html={hangingLines(tags)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="Net sales" rows={who} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name">The same metric's tags, shortened</p>
+            <pre tabindex="0" aria-label="The tags on total_net_sales_excl_vat, shortened" set:html={hangingLines(tags)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="terms" title="Look up a word your business uses">
       The glossary explains words like attribution and links the metrics they cover. Search finds a term by any of its names.
-      <div class="card file" slot="show">
-        <p class="file-name long" set:html={wrapPath("terms/templates/ecommerce/attribution.md, shortened")} />
-        <pre tabindex="0" aria-label="terms/templates/ecommerce/attribution.md, shortened" set:html={hangingLines(term)} />
-      </div>
+      <Fragment slot="show">
+        <Figures name="A term in the demo's glossary" rows={word} />
+        <Behind>
+          <div class="card file">
+            <p class="file-name long" set:html={wrapPath("terms/templates/ecommerce/attribution.md, shortened")} />
+            <pre tabindex="0" aria-label="terms/templates/ecommerce/attribution.md, shortened" set:html={hangingLines(term)} />
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="tests" title="See whether the data passed its checks">
       Each table a metric reads is a dbt model, and each shows its tests, passing or failing, in the latest build and the one being served.
@@ -161,18 +195,7 @@ const faq = [
     <SmallFeature icon="layers" title="Score your catalog's health">Settings scores documentation, owners, freshness and tests.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Holds every definition" },
-      { name: "dbt Core", role: "Model docs and tests" },
-      { name: "Cerbos", role: "Decides what each reader sees" },
-      { name: "Claude Code", role: "Writes and reads entries" },
-      { name: "Codex", role: "Writes and reads entries" },
-      { name: "GitHub", role: "Reviews each change" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "dbt Core", "Cerbos", "Claude Code", "Codex", "GitHub"]} />
 
   <Faq items={faq} />
 

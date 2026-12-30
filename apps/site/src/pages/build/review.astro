@@ -17,10 +17,9 @@ import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Branches and review: nothing reaches your team until a person merges | Metrics Book";
@@ -198,9 +197,7 @@ const faq = [
     <SmallFeature icon="check" title="Check production without touching it">After a deploy, an agent checks it with read-only requests.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["GitHub", "Claude Code", "Codex", "Cursor", "Cerbos", "anfra"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={["GitHub", "Claude Code", "Codex", "Cursor", "Cerbos", "anfra"]} />
 
   <Faq items={faq} />
 

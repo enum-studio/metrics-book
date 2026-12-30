@@ -1,0 +1,108 @@
+---
+// How a product page ends, before its questions, in two lines: the projects this part
+// runs on, each with its logo and a link to every integration, and the guard rails
+// with a link to each. The pages behind them say the rest, so no page repeats it.
+// Every word stays true against docs/security/threat_model.md: syncs and embeddings
+// send data out by design, so no line says the data never leaves.
+import { LINKS } from "../../links";
+import Logo from "../Logo.astro";
+import type { WorksWithName } from "./works-with";
+
+interface Props {
+  /** The names this part runs on. */
+  worksWith: readonly WorksWithName[];
+}
+
+const { worksWith } = Astro.props;
+---
+
+<section class="sec foundations" aria-label="What this part runs on and how it is protected">
+  <div class="wrap">
+    <div class="panel lines">
+      <div class="line" id="works-with">
+        <h2>Works with</h2>
+        <ul role="list">
+          {
+            worksWith.map((name) => (
+              <li data-works-with={name}>
+                <Logo name={name} size={18} letter />
+                {name}
+              </li>
+            ))
+          }
+        </ul>
+        <a href={LINKS.integrations}>See every integration</a>
+      </div>
+      <div class="line" id="security">
+        <h2>Protected by</h2>
+        <p>
+          <a href={LINKS.governAccess}>Access rules</a> on every data request, <a href={LINKS.governMasking}>masking</a> of the
+          columns you mark as personal and an <a href={LINKS.governAudit}>audit log</a>, on <a href={LINKS.governServer}>your server</a>.
+        </p>
+        <a href={LINKS.govern}>See how access is governed</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .lines {
+    padding: var(--space-3) clamp(1.25rem, 3vw, 2rem);
+  }
+  .line {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-6);
+    align-items: center;
+    padding: var(--space-3) 0;
+    scroll-margin-top: var(--space-8);
+  }
+  .line + .line {
+    border-top: 1px solid var(--line);
+  }
+  h2 {
+    font-size: var(--type-ui);
+    line-height: 1.4;
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  p {
+    margin: 0;
+    font-size: var(--type-ui);
+    line-height: 1.5;
+  }
+  p a {
+    display: inline-block;
+    padding-block: 13px;
+    margin-block: -13px;
+  }
+  .line > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: var(--type-ui);
+    font-weight: 500;
+  }
+  @media (max-width: 959px) {
+    .line {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+      padding: var(--space-4) 0 var(--space-2);
+    }
+  }
+</style>

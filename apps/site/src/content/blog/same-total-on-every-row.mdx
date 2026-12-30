@@ -1,0 +1,149 @@
+---
+title: "Why Power BI shows the same total on every row"
+description: "Leave the cell empty, spread it by a rule you name, or show the total once. How to spot a repeated total in Power BI and SQL, with queries you can run."
+headline: "Why Power BI shows the same total on every row"
+lede: "Spot a repeated total, and choose an honest way to show it to your team."
+topic: Metrics
+published: 2027-01-01
+related: [blog/full-join-loses-total, glossary/fan-out, blog/total-row-doesnt-add-up]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You break a number down and every row shows the same figure: the whole total. Your query has found no link from the number to the thing you broke it down by. An ad bill doesn't say which order it paid for, so "ad spend by order" can only answer with all of it, once per order.
+
+<Flow
+  caption="Why the whole bill lands on every row."
+  steps={[
+    { icon: "shopping-cart", name: "Orders", note: "have a channel" },
+    { icon: "unplug", name: "No link", note: "nothing can split the spend", look: "bad" },
+    { icon: "receipt", name: "Ad spend", note: "has a campaign" },
+  ]}
+/>
+
+Choose what your reader should see: nothing, a share worked out by a rule you can name, or the total in one place. A setting can only follow a link that's already in your data.
+
+## Reproduce it with three orders
+
+Take a made-up shop with three orders and two ad campaigns. You can paste this into DuckDB.
+
+```sql
+create table orders as from (values
+  (1001, 'Web', 500), (1002, 'Web', 200), (1003, 'Store', 300)
+) t(order_id, channel, sales);
+create table ad_spend as from (values
+  ('Brand', 60), ('Retargeting', 40)
+) t(campaign, spend);
+
+select channel, sum(sales) as sales,
+       (select sum(spend) from ad_spend) as ad_spend,
+       round(sum(sales) / (select sum(spend) from ad_spend), 1) as roas
+from orders
+group by channel
+order by channel desc;
+```
+
+| channel | sales | ad_spend | roas |
+|---|---|---|---|
+| Web | 700 | 100 | 7.0 |
+| Store | 300 | 100 | 3.0 |
+
+The shop spent 100, and this table seems to say it spent 100 on each channel. ROAS, sales divided by ad spend, comes out as 7 for Web and 3 for Store. Neither is a channel's return. Each is that channel's sales over the whole bill, and the two add up to the shop's ROAS of 10.
+
+In SQL you wrote the subquery, so you can see it. In a tool with a semantic model you drag two fields onto a table and the tool writes the query. You get the same with stock by campaign: a shelf count has a product and a date, and lacks a campaign.
+
+Joining the two tables hides the problem a step further:
+
+```sql
+with total as (select sum(spend) as ad_spend from ad_spend)
+select channel, sum(ad_spend) as ad_spend
+from orders cross join total
+group by channel
+order by channel desc;
+```
+
+Now Web has 200 and Store has 100. The total was copied onto every order and then added up. That's a [fan-out](/glossary/fan-out/), and now even the rows differ.
+
+## Follow the filter in Power BI
+
+In Power BI, filters travel along the relationships between tables, in a direction. A row of your visual is a filter. If no path leads from that filter to the ad spend table, the measure is worked out over every row of it.
+
+Microsoft's [page on many-to-many relationships](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many) shows the same symptom with bank balances: every customer gets the total balance, because the filter doesn't reach the fact table. There, one setting fixes it, since a link from customers to transactions exists through the accounts. So check that first. Is there a real link in your data that your model doesn't follow? If there is, model it. If there isn't, read on.
+
+## Spot a repeated total
+
+Run three checks, from quickest to surest:
+
+1. **Look down the column.** Two rows or more, different labels, one value.
+2. **Compare with the total.** Ask for the number without a breakdown. If each row equals it, the breakdown had no effect. With two breakdowns, such as month and channel, take one away at a time: the spend differs from month to month and still repeats for every channel within one.
+3. **Read the model.** Follow the relationships from the column you grouped by to the table the number comes from. No path means no split.
+
+You can run the first check on any result:
+
+```sql
+with report as (
+  select channel, (select sum(spend) from ad_spend) as ad_spend
+  from orders group by channel
+)
+select count(*) as n_rows,
+       count(distinct ad_spend) as different_values,
+       sum(ad_spend) as added_up,
+       (select sum(spend) from ad_spend) as real_total
+from report;
+```
+
+It returns 2 rows, 1 different value, 200 added up and a real total of 100. With a month in your report too, run it for one month. It can be a false alarm: a flat fee really is the same in every region. So treat it as a question to answer. Our open-source data stack, Metrics Book, does this check on an answer from its query API and [adds a `repeated_total` warning](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/query.ts) rather than refusing.
+
+## Leave the cell empty by default
+
+This is the right default. An empty cell tells your reader "not known at this level", which is true.
+
+In Power BI, Microsoft's advice for numbers stored at a coarser level is to return blank when someone groups below that level, using [`ISFILTERED`](https://learn.microsoft.com/en-us/dax/isfiltered-function-dax). For our example that would be:
+
+```dax
+Ad Spend =
+IF ( NOT ISFILTERED ( 'Orders' ), SUM ( 'Ads'[Spend] ) )
+```
+
+We wrote this measure without running it. It assumes tables called `Orders` and `Ads`. `ISFILTERED` is true only when a column of that table is filtered directly, so a filter from a date table leaves the number showing. Add `&& NOT ISFILTERED ( 'Customer' )` for each other table that can't split your spend. Skip `ISCROSSFILTERED` here: it's also true when the filter comes through a related date table, and then spend by month goes blank too.
+
+Write ROAS as `DIVIDE ( [Sales], [Ad Spend] )`. With `/`, a blank spend [shows as Infinity](https://learn.microsoft.com/en-us/dax/best-practices/dax-divide-function-operator), while `DIVIDE` leaves the cell blank.
+
+A slicer on an order column will blank the total as well. That's correct, so tell your team in the measure's description.
+
+## Spread it by a rule you name
+
+Sometimes your team needs a per-channel figure. Then you pick a rule, and the rule is your opinion about where the money went.
+
+```sql
+with c as (
+  select channel, sum(sales) as sales, count(*) as orders
+  from orders group by channel
+)
+select channel,
+  round(100 * sales / sum(sales) over (), 2) as spend_by_sales,
+  round(100 * orders / sum(orders) over (), 2) as spend_by_orders,
+  round(sales / (100 * sales / sum(sales) over ()), 2) as roas_by_sales,
+  round(sales / (100 * orders / sum(orders) over ()), 2) as roas_by_orders
+from c
+order by channel desc;
+```
+
+| channel | spend_by_sales | spend_by_orders | roas_by_sales | roas_by_orders |
+|---|---|---|---|---|
+| Web | 70.0 | 66.67 | 10.0 | 10.5 |
+| Store | 30.0 | 33.33 | 10.0 | 9.0 |
+
+(The 100 in the query is the total spend of our example. In your own query, take it from your spend table.)
+
+Look at `roas_by_sales`. It's 10 on every row, and always will be. If you hand out spend in proportion to sales, sales divided by spend is the same everywhere. You're back to one total repeated. Spreading by orders gives 10.5 and 9, which only says that Web orders are bigger on average than the shop's. Neither tells you which channel the ads worked for. A click id saved with the order shows you which ad came before a sale, for the orders that have one.
+
+If you still spread, put the rule in the name: "Ad spend, shared by sales". Keep the plain name "Ad spend" for the real figure. And check that the shares add up to the total after rounding. [Splitting a target so it adds up](/blog/split-yearly-target-into-months/) shows you how.
+
+## Show the total once
+
+Put ad spend in a tile above the table, or in the total row only, with sales and ROAS for the shop as a whole. Your reader gets the true figure and is spared a comparison that would mislead.
+
+One warning if you build reports. A repeated total joined next to other numbers can also come back empty on some rows, with no error. That's [a different fault, with its own fix](/blog/full-join-loses-total/).
+
+Before you publish a table that mixes numbers from two places, ask for each number without the breakdown, and look for it in your rows.

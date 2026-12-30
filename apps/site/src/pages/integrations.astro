@@ -37,6 +37,9 @@ const alsoWarehouses = DLT.destinations.filter((item) => warehouseNames.includes
 // for a project's pipelines area; test_integrations.py holds the two together.
 const CONTEXT = "https://dlthub.com/context";
 const CONTEXT_READ = "3 December 2026";
+// On a phone a category of five or more shows its first three until a reader opens
+// it: the stylesheet's nth-child and the script's focus count to the same three.
+const folds = (items: readonly unknown[]) => items.length > 4;
 const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 ---
 
@@ -77,7 +80,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
           }
         </ul>
       </nav>
-      <p class="count" aria-live="polite" data-count>{total} integrations shown</p>
+      <p class="count" aria-live="polite" data-count>{total} integrations</p>
     </div>
 
     <div id="integrations">
@@ -102,7 +105,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
         </aside>
         {
           byCategory(DLT.sources).map(([category, items]) => (
-            <div class="block" data-block>
+            <div class="block" data-block data-folds={folds(items) || undefined}>
               <h3>{category}</h3>
               <ul class="grid">
                 {items.map((item) => (
@@ -117,6 +120,11 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   />
                 ))}
               </ul>
+              {folds(items) && (
+                <button type="button" class="more" data-more hidden>
+                  Show all {items.length}<span class="sr"> in {category}</span>
+                </button>
+              )}
             </div>
           ))
         }
@@ -208,7 +216,7 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
         </div>
         {
           byCategory(DLT.destinations).map(([category, items]) => (
-            <div class="block" data-block>
+            <div class="block" data-block data-folds={folds(items) || undefined}>
               <h3>{category}</h3>
               <ul class="grid">
                 {items.map((item) => (
@@ -223,6 +231,11 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
                   />
                 ))}
               </ul>
+              {folds(items) && (
+                <button type="button" class="more" data-more hidden>
+                  Show all {items.length}<span class="sr"> in {category}</span>
+                </button>
+              )}
             </div>
           ))
         }
@@ -315,7 +328,8 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
   .search {
     width: min(100%, 32rem);
   }
-  .search label {
+  .search label,
+  .sr {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -464,7 +478,29 @@ const list = (names: string[]) => `${names.slice(0, -1).join(", ")} and ${names.
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
+  .more {
+    display: none;
+  }
   @media (max-width: 599px) {
+    /* Only the script folds a category, so without it every card shows. */
+    [data-fold]:not([data-searching]) .block[data-folds]:not([data-open]) > .grid > :global(li:nth-child(n + 4)) {
+      display: none;
+    }
+    [data-fold]:not([data-searching]) .block[data-folds]:not([data-open]) > .more {
+      display: block;
+    }
+    .more {
+      width: 100%;
+      min-height: var(--tap);
+      margin-top: var(--space-3);
+      border: 0;
+      border-radius: var(--radius-pill);
+      background: var(--raised);
+      color: var(--ink);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
     .grid {
       grid-template-columns: minmax(0, 1fr);
     }

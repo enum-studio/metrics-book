@@ -1,0 +1,106 @@
+{
+  "title": "Hear from Prometheus when a target disappears",
+  "page": "/blog/prometheus-alert-target-gone/",
+  "made": "2026-12-30",
+  "about": "up == 0 goes quiet when a dead target leaves the Prometheus config, though nothing is fixed. A second rule has to say what you expect to be there.",
+  "steps": [
+    "The rule Down is up == 0. It is firing for a port where nothing listens.",
+    "The dead target is removed from the config. Down is gone, although nothing was repaired.",
+    "A second rule, Vanished, fires for the missing target.",
+    "absent(up) stays quiet while another instance is still scraped. A rule that counts two instances fires."
+  ],
+  "note": "Run on Prometheus 3.17.0. The output is shortened. The last table is from the post's rule tests, for a job with instances a and b.",
+  "still": {
+    "hook": "Hear when servers vanish",
+    "art": [
+      ["tile", "server", 140, 150, 240, "good"],
+      ["text", "a", 140, 340, 72, "good"],
+      ["outline", 380, 30, 240, 240, "warn"],
+      ["icon", "bell-off", 500, 150, 140, "warn"],
+      ["text", "b", 500, 340, 72, "warn"],
+      ["text", "no alert", 500, 436, 66, "bad"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Alerts, Prometheus 3.17.0",
+      "beats": [
+        {
+          "cap": "Your server is down, / and the alert fires",
+          "lines": [
+            {
+              "dim": "# Down: up == 0"
+            },
+            "Down      127.0.0.1:9399  firing"
+          ]
+        },
+        {
+          "cap": "Take it out of your config, / and the alert resolves",
+          "lines": [
+            "gap",
+            {
+              "dim": "# 9399 removed from the config"
+            }
+          ],
+          "cross": ["Down      127.0.0.1:9399  firing"]
+        },
+        {
+          "cap": "Your server is still down. / A second rule sees it.",
+          "lines": ["Vanished  127.0.0.1:9399  firing"],
+          "mark": ["Vanished"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "rules.yml",
+      "beats": [
+        {
+          "cap": "It asks what was here / today and is gone now",
+          "lines": [
+            {
+              "dim": "# Vanished"
+            },
+            {
+              "code": "present_over_time(up{job=\"api\"}[1d])"
+            },
+            {
+              "code": "  unless up{job=\"api\"}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "b leaves, a is still there",
+      "head": ["Rule", "After b left"],
+      "beats": [
+        {
+          "cap": "While you still scrape one, / absent() stays quiet",
+          "rows": [
+            ["Down", "quiet"],
+            ["NoneLeft: absent()", "quiet"]
+          ],
+          "bad": ["quiet"]
+        },
+        {
+          "cap": "So count what you expect, / or recall what was there",
+          "rows": [
+            ["TooFew: under 2", "fires"],
+            ["Vanished", "fires"]
+          ],
+          "mark": ["fires"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Hear about missing things",
+    "Four rules with tests, under the video."
+  ],
+  "seconds": 30
+}

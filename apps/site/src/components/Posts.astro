@@ -1,0 +1,67 @@
+---
+// Three posts near the end of the front page: the newest featured one of each
+// topic, so that a reader who isn't ready to install finds something to use.
+import { livePosts } from "../lib/live";
+import PostCard from "./article/PostCard.astro";
+
+const newest = (await livePosts())
+  .filter((post) => post.data.featured)
+  .sort((a, b) => b.data.published.getTime() - a.data.published.getTime() || a.id.localeCompare(b.id));
+const seen = new Set<string>();
+const posts = newest
+  .filter((post) => !seen.has(post.data.topic) && seen.add(post.data.topic))
+  .slice(0, 3);
+---
+
+{
+  posts.length > 0 && (
+    <section class="posts" aria-labelledby="posts-h">
+      <div class="wrap">
+        <h2 id="posts-h">Solve today's data problem</h2>
+        <p>
+          Guides to choosing tools, and fixes with code you can run. <a href="/blog/">Read the blog</a>
+        </p>
+        <ul>
+          {posts.map((post) => (
+            <li>
+              <PostCard post={post} level="h3" />
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
+<style>
+  .posts {
+    padding-block: clamp(3.5rem, 7vw, 6rem) 0;
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--type-section-small);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    text-align: center;
+  }
+  .wrap > p {
+    margin: var(--space-4) 0 0;
+    text-align: center;
+    text-wrap: balance;
+  }
+  a {
+    color: var(--accent);
+  }
+  .wrap > p a {
+    display: inline-block;
+    padding-block: 10px;
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: var(--space-4);
+    margin: var(--space-8) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+</style>

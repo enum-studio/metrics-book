@@ -1,0 +1,370 @@
+---
+title: "Cerbos vs OPA vs Cedar vs OpenFGA"
+description: "One access rule written and tested in all four and in Postgres row-level security, and what each answers to a typo. Choose by where your facts live."
+headline: "Cerbos vs OPA vs Cedar vs OpenFGA"
+lede: "Choose an authorization tool for your app, and test its rules for typos."
+topic: Choosing tools
+published: 2026-12-31
+related: [blog/access-test-passes-on-a-typo, blog/row-level-security-bi-tools, glossary/row-level-security]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+Your app has to answer "may this person do this to that thing?", and all five of these can. Choose mostly by where your facts live. If the rule only filters rows in one Postgres database, use row-level security. If your app already holds the user and the object, use Cerbos, OPA or Cedar. If access follows chains of relationships, such as folders, teams and sharing, look at OpenFGA.
+
+| Tool | Best for | Watch out for | Price | Licence |
+|---|---|---|---|---|
+| Cerbos | App permissions in YAML | Turn strict evaluation on | Free; [Hub](https://www.cerbos.dev/pricing) $0 up to 100 monthly active principals (users or services), then from $25 a month | Apache 2.0 |
+| OPA | One policy language for apps and infrastructure | No answer isn't the same as `false` | Free | Apache 2.0 |
+| Cedar | Typed policies inside your own program | A policy that errors is skipped | Free; [Amazon Verified Permissions](https://aws.amazon.com/verified-permissions/pricing/) $5 per million single requests | Apache 2.0 |
+| OpenFGA | Sharing and nested ownership | You have to keep a copy of the relationships in it | Free; [Auth0 FGA](https://auth0.com/fine-grained-authorization) is hosted, no price on the page | Apache 2.0 |
+| Postgres RLS | Rows in one database | Owners, views and role inheritance | Part of Postgres | PostgreSQL |
+
+Prices were read on 29 December 2026. We use Cerbos in our open-source data stack, Metrics Book.
+
+## Write one rule and test it in all five
+
+The rule, in a made-up shop: a store manager reads orders of their own stores, finance reads all orders, and nobody deletes. Mia manages the north store, Finn works in finance, order 1 is north and order 2 is south. We ran every file below on Cerbos 0.58.0, OPA 1.23.3, Cedar 4.16.0, OpenFGA 1.23.1 with CLI 0.9.0, and Postgres 18.6.
+
+<Flow
+  caption="The question your app asks on each request."
+  steps={[
+    { icon: "user", name: "A person", note: "Mia, north store" },
+    { icon: "scale", name: "Your rule", note: "may they read it?" },
+    { icon: "shopping-bag", name: "An order", note: "north or south" },
+  ]}
+/>
+
+## Catch a typo in your deny rule
+
+A typo in a deny rule can let people in. We added a condition that takes something away, "no reading closed orders", and wrote `clsoed` for `closed`. The policies come below.
+
+| Tool | A closed order is read? | What catches the typo |
+|---|---|---|
+| Cerbos, default | yes | |
+| Cerbos, strict evaluation | no, and neither is an open one | a policy test that an open order may be read |
+| OPA | yes | `opa check --schema`, with a JSON Schema you write |
+| Cedar | yes | `cedar validate` |
+| OpenFGA | doesn't load | the model is refused |
+| Postgres | doesn't load | `create policy` fails |
+
+Strict evaluation turns the typo into a refusal of every order the rule touches. So a test that only expects "denied" passes and hides it. Test that an open order is allowed too.
+
+For OpenFGA we misspelled a relation; a misspelled parameter in one of its [conditions](https://openfga.dev/docs/modeling/conditions) is refused the same way. Cedar documents its choice: if a policy fails while it runs, it [is skipped](https://docs.cedarpolicy.com/auth/authorization.html), so that one faulty policy can't deny every request. So run the schema check in your CI, and in Cerbos set `engine.strictEvaluation: true`.
+
+## Cerbos
+
+Your app sends the user's roles and attributes and the object's attributes to a Cerbos server, and gets allow or deny. Rules are YAML with conditions in CEL.
+
+```yaml
+# order.yaml
+apiVersion: api.cerbos.dev/v1
+resourcePolicy:
+  version: default
+  resource: order
+  rules:
+    - actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [finance]
+    - actions: [read]
+      effect: EFFECT_ALLOW
+      roles: [store_manager]
+      condition:
+        match:
+          expr: R.attr.store in P.attr.stores
+    - actions: [delete]
+      effect: EFFECT_DENY
+      roles: ["*"]
+```
+
+```yaml
+# order_test.yaml
+name: Orders
+principals:
+  mia: {id: mia, roles: [store_manager], attr: {stores: [north]}}
+  finn: {id: finn, roles: [finance]}
+resources:
+  north: {id: "1", kind: order, attr: {store: north}}
+  south: {id: "2", kind: order, attr: {store: south}}
+tests:
+  - name: Who reads and deletes what
+    input: {principals: [mia, finn], resources: [north, south], actions: [read, delete]}
+    expected:
+      - {principal: mia, resource: north, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
+      - {principal: mia, resource: south, actions: {read: EFFECT_DENY, delete: EFFECT_DENY}}
+      - {principal: finn, resource: north, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
+      - {principal: finn, resource: south, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
+```
+
+Save both files in a folder called `policies`, and run this from the folder above it, so npm's own files don't end up among the policies:
+
+```sh
+npm install cerbos@0.58.0
+npx cerbos compile --strict-evaluation policies
+```
+
+It ends with `8 tests executed [8 OK]`. What sets it apart is that your tests sit beside the policies and need no server. It's for app teams who want rules a reviewer can read. Skip it if you don't want another service in the request path, or if access depends on long chains of sharing that you'd have to look up and send along. Our own setup turns [strict evaluation on](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/cerbos/config.yaml).
+
+## OPA
+
+OPA evaluates Rego, a query language, against whatever JSON you give it. It runs as a server or inside a Go program.
+
+```rego
+# order.rego
+package order
+
+default allow := false
+
+allow if {
+	input.action == "read"
+	"finance" in input.user.roles
+}
+
+allow if {
+	input.action == "read"
+	"store_manager" in input.user.roles
+	input.order.store in input.user.stores
+}
+```
+
+```rego
+# order_test.rego
+package order_test
+
+import data.order
+
+mia := {"roles": ["store_manager"], "stores": ["north"]}
+
+finn := {"roles": ["finance"]}
+
+ask(user, action, store) := {"user": user, "action": action, "order": {"store": store}}
+
+test_manager_reads_own_store if order.allow with input as ask(mia, "read", "north")
+
+test_manager_not_other_store if not order.allow with input as ask(mia, "read", "south")
+
+test_finance_reads_all if {
+	order.allow with input as ask(finn, "read", "north")
+	order.allow with input as ask(finn, "read", "south")
+}
+
+test_nobody_deletes if {
+	not order.allow with input as ask(mia, "delete", "north")
+	not order.allow with input as ask(finn, "delete", "north")
+}
+```
+
+`opa test order.rego order_test.rego -v` ends with `PASS: 4/4`. OPA's strength is reach: the same language can judge an API call or a deployment file. It's for platform teams with many kinds of rules. Skip it if you only need "who can do what" and don't want to learn Rego.
+
+`default allow := false` only applies if you spell the rule's name right. Ask for `data.order.alow` and you get no result at all, `{}` from the server. Treat only a literal `true` as yes.
+
+## Cedar
+
+Cedar is a policy language with a schema, used as a Rust library or through bindings and a CLI. It's what Amazon Verified Permissions runs.
+
+```cedar
+// order.cedar
+permit (
+  principal in Role::"finance",
+  action == Action::"read",
+  resource is Order
+);
+
+permit (
+  principal in Role::"store_manager",
+  action == Action::"read",
+  resource is Order
+)
+when { principal.stores.contains(resource.store) };
+
+forbid (principal, action == Action::"delete", resource is Order);
+```
+
+```text
+// order.cedarschema
+entity Role enum ["store_manager", "finance"];
+entity User in [Role] { stores: Set<String> };
+entity Order { store: String };
+action read, delete appliesTo { principal: User, resource: Order };
+```
+
+```json
+[
+  {"uid": {"type": "Role", "id": "store_manager"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "Role", "id": "finance"}, "attrs": {}, "parents": []},
+  {"uid": {"type": "User", "id": "mia"}, "attrs": {"stores": ["north"]},
+   "parents": [{"type": "Role", "id": "store_manager"}]},
+  {"uid": {"type": "User", "id": "finn"}, "attrs": {"stores": []},
+   "parents": [{"type": "Role", "id": "finance"}]},
+  {"uid": {"type": "Order", "id": "1"}, "attrs": {"store": "north"}, "parents": []},
+  {"uid": {"type": "Order", "id": "2"}, "attrs": {"store": "south"}, "parents": []}
+]
+```
+
+Save that as `entities.json`, and this as `test.sh`:
+
+```sh
+# test.sh
+cedar validate --schema order.cedarschema --policies order.cedar || exit 1
+check() {
+  got=$(cedar authorize --schema order.cedarschema --policies order.cedar \
+    --entities entities.json --principal "User::\"$1\"" \
+    --action "Action::\"$2\"" --resource "Order::\"$3\"" | grep -oE 'ALLOW|DENY')
+  [ "$got" = "$4" ] || { echo "FAIL: $1 $2 $3 gave $got"; exit 1; }
+}
+check mia  read   1 ALLOW
+check mia  read   2 DENY
+check finn read   1 ALLOW
+check finn read   2 ALLOW
+check mia  delete 1 DENY
+check finn delete 1 DENY
+echo ok
+```
+
+`cargo install cedar-policy-cli --version 4.16.0`, then `sh test.sh` prints `ok`. The CLI also has `cedar run-tests` for tests in JSON. Cedar's schema is what sets it apart: it checks your policies, entities and requests against the same types. It's for teams who want authorization inside their program, or hosted on AWS. Skip it if you'd rather not build entity JSON and keep the schema current.
+
+## OpenFGA
+
+OpenFGA follows Google's Zanzibar design. You store facts such as "mia is manager of store north" and ask whether a path leads from a user to an object. You mostly don't send attributes, though a condition can read values sent with the question.
+
+```yaml
+# store.fga.yaml
+model: |
+  model
+    schema 1.1
+
+  type user
+
+  type company
+    relations
+      define finance: [user]
+
+  type store
+    relations
+      define company: [company]
+      define manager: [user]
+      define finance: finance from company
+
+  type order
+    relations
+      define store: [store]
+      define can_read: manager from store or finance from store
+
+tuples:
+  - {user: "user:mia", relation: manager, object: "store:north"}
+  - {user: "user:finn", relation: finance, object: "company:shop"}
+  - {user: "company:shop", relation: company, object: "store:north"}
+  - {user: "company:shop", relation: company, object: "store:south"}
+  - {user: "store:north", relation: store, object: "order:1"}
+  - {user: "store:south", relation: store, object: "order:2"}
+
+tests:
+  - name: Who reads what
+    check:
+      - user: user:mia
+        object: order:1
+        assertions: {can_read: true}
+      - user: user:mia
+        object: order:2
+        assertions: {can_read: false}
+      - user: user:finn
+        object: order:1
+        assertions: {can_read: true}
+      - user: user:finn
+        object: order:2
+        assertions: {can_read: true}
+```
+
+`fga model test --tests store.fga.yaml` reports `Checks 4/4 passing`. The model leaves out a delete relation, so asking `can_delete` is an error, which your app must treat as a refusal.
+
+What sets it apart is that "who can see this?" and "what can Mia see?" are built-in questions. It's for products with sharing and nested ownership. It's too much for this shop: your app has to write a fact for every new order, and your database and OpenFGA can drift apart.
+
+## Postgres row-level security
+
+Here the rule is part of your table. A query returns only the rows the current role may see.
+
+```sql
+-- setup.sql
+create table orders (id int primary key, store text not null);
+insert into orders values (1, 'north'), (2, 'south');
+
+create role store_manager;
+create role finance;
+grant select on orders to store_manager, finance;
+
+alter table orders enable row level security;
+
+create policy manager_reads on orders for select to store_manager
+  using (store = any (string_to_array(current_setting('app.stores', true), ',')));
+
+create policy finance_reads on orders for select to finance
+  using (true);
+```
+
+```sql
+-- test.sql
+\set ON_ERROR_STOP on
+begin;
+set local role store_manager;
+set local app.stores = 'north';
+do $$ begin
+  assert (select array_agg(id) from orders) = '{1}', 'manager sees store north only';
+end $$;
+set local role finance;
+do $$ begin
+  assert (select count(*) from orders) = 2, 'finance sees all';
+end $$;
+do $$ begin
+  delete from orders;
+  raise 'finance could delete';
+exception when insufficient_privilege then null;
+end $$;
+rollback;
+\echo ok
+```
+
+Use an empty database, a superuser and a server without these two roles. Run `psql -f setup.sql`, then `psql -f test.sql`. It ends with `ok`. It's for reporting tools and apps that send SQL your code controls. If people type the SQL themselves, this setup doesn't hold them: they can set `app.stores`, or switch to any role their login was granted. Give each of them a login of their own, and let the policy look up their stores by `current_user`. Look elsewhere for rules about actions beyond rows, such as "may refund", or for data in several systems.
+
+Check who's asking, because that's where the traps are:
+
+- [Superusers and roles with `BYPASSRLS`](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) always skip policies.
+- A table's owner skips them unless you run `alter table orders force row level security`.
+- Set the role and `app.stores` with `set local`, inside one transaction per request, or the next request on a pooled connection inherits them.
+- A view applies the policies of its [owner](https://www.postgresql.org/docs/18/sql-createview.html) unless you create it `with (security_invoker = true)`: in our run the manager saw both rows through a view.
+- If your app's login role is granted both roles the usual way, it inherits both, and a query that forgot `set role` returned both orders. Grant them `with inherit false, set true` (Postgres 16 and newer). Then the same query is refused.
+
+## See what a misspelled request gets you
+
+Here the policies are right and your request is wrong.
+
+| Misspelled | Cerbos | OPA | Cedar with schema | OpenFGA | Postgres |
+|---|---|---|---|---|---|
+| The role | deny | `false` | error | role isn't sent | error |
+| The action or relation | deny | `false` | error | error | error |
+| The object type or table | deny | `false` | error | error | error |
+| The store attribute | deny | `false` | error | no attributes | error on a column, no rows on a setting |
+| The user's id | no effect, the policy uses roles | not sent | deny | `false` | not sent |
+
+None of these typos gives anyone access they shouldn't have, because this rule only grants. A rule that takes something away is different. Add "no closed orders", misspell `closed` in the request, and OPA and Cerbos by default let the closed order be read. Strict evaluation in Cerbos stops it. So does a schema that requires the field: with `schema.enforcement: reject`, Cerbos denies and says which attribute is wrong.
+
+A deny also hides bugs: a misspelled request looks like a rule that works. Test each denial next to an allowed case one step away, as in [a test that passes on a typo](/blog/access-test-passes-on-a-typo/).
+
+## Compare how each one lists orders
+
+Your page of orders needs "which may Mia read?", and you want better than one question per order. This is where the five differ most.
+
+- Postgres does it by itself.
+- Cerbos has a [query plan](https://docs.cerbos.dev/cerbos/latest/api/index.html): always, never, or a condition you turn into a filter.
+- OPA's [compile API](https://github.com/open-policy-agent/opa/blob/v1.23.3/docs/docs/rest-api.md) can return SQL. We got `WHERE orders.store IN (E'north')` for Mia and an empty string for Finn, meaning everything. A misspelled role gave an answer without a `query`, meaning zero rows. Code that turns a missing query into an empty one shows that person every row.
+- OpenFGA lists object ids. By default the server stops at 1,000 results or 3 seconds.
+- Cedar's partial evaluation is behind an `experimental` build feature in the CLI we installed.
+
+## Choose by where your facts are
+
+- Choose Postgres RLS if every read goes through one Postgres and the rule is about rows.
+- Choose Cerbos if your developers and reviewers should read the rules as YAML and test them without code.
+- Choose OPA if your team already writes Rego, or one engine has to judge infrastructure too.
+- Choose Cedar if you want a typed policy check inside your program, or a hosted service on AWS.
+- Choose OpenFGA if your users share things with each other and ownership nests.
+
+They combine well: an engine decides whether the person may open your report, and row-level security keeps the database from returning other stores' rows if the app gets its filter wrong.

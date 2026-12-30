@@ -1,20 +1,20 @@
 ---
-// The glossary: every word in src/content/glossary/, by shelf.
-import { getCollection } from "astro:content";
+// The glossary: every live word in src/content/glossary/, by shelf.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import { jsonLd, SHELVES } from "../../lib/articles";
+import { liveWords } from "../../lib/live";
 import { LINKS } from "../../links";
 
 const title = "Glossary: shop metrics and BI terms, with worked examples | Metrics Book";
 const description =
   "What each metric means, how it is worked out and what it gets mixed up with. Every sum uses figures from our open demo shop, so you can check them.";
-const words = (await getCollection("glossary")).sort((a, b) => a.data.term.localeCompare(b.data.term));
+const words = (await liveWords()).sort((a, b) => a.data.term.localeCompare(b.data.term));
 const shelves = SHELVES.map((name) => ({
   name,
   id: name.toLowerCase().replaceAll(" ", "-"),
   words: words.filter((word) => word.data.shelf === name),
-}));
+})).filter((shelf) => shelf.words.length > 0);
 const terms = jsonLd({
   "@type": "DefinedTermSet",
   name: "Metrics Book glossary",

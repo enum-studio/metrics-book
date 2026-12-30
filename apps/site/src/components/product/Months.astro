@@ -1,0 +1,97 @@
+---
+// A small table of numbers by month, as the app's Targets tab lays them out. The
+// first column names the row. `strong` marks the column the table is about.
+interface Props {
+  name: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
+  strong?: number;
+  note?: string;
+}
+
+const { name, columns, rows, strong, note } = Astro.props;
+---
+
+<figure class="card months">
+  <figcaption class="name">{name}</figcaption>
+  <table>
+    <thead>
+      <tr>{columns.map((column) => <th scope="col">{column}</th>)}</tr>
+    </thead>
+    <tbody>
+      {
+        rows.map(([first, ...rest]) => (
+          <tr>
+            <th scope="row">{first}</th>
+            {rest.map((cell, index) => (
+              <td class:list={[{ strong: index + 1 === strong }]}>{cell}</td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  {note && <p class="note">{note}</p>}
+</figure>
+
+<style>
+  .months {
+    margin: 0;
+    padding: var(--space-4) clamp(0.75rem, 3vw, 1.25rem);
+  }
+  .name {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  table {
+    width: 100%;
+    margin-top: var(--space-2);
+    border-collapse: collapse;
+    font-size: var(--type-ui);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  th,
+  td {
+    padding: 11px 0 11px var(--space-2);
+    text-align: right;
+    white-space: nowrap;
+  }
+  th:first-child {
+    padding-left: 0;
+    text-align: left;
+  }
+  thead th {
+    padding-block: 6px;
+    font-size: var(--type-meta);
+    font-weight: 500;
+    color: var(--ink-3);
+  }
+  tbody tr {
+    border-top: 1px solid var(--line);
+  }
+  tbody th {
+    font-weight: 600;
+  }
+  /* Weight and no colour: green would call a month below its target good. */
+  .strong {
+    font-weight: 600;
+  }
+  .note {
+    margin: var(--space-2) 0 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+  @media (max-width: 479px) {
+    table {
+      font-size: 12px;
+    }
+    th,
+    td {
+      padding-left: 6px;
+    }
+  }
+</style>

@@ -9,6 +9,7 @@ export default defineConfig([
     "**/.venv/**",
     "**/dist/**",
     "**/.astro/**",
+    "apps/site/editions/**",
     "**/coverage/**",
     "**/target/**",
     "**/dbt_packages/**",
