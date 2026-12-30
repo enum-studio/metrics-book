@@ -11,6 +11,7 @@ import Table from "../../components/article/Table.astro";
 import WarehouseBill from "../../components/article/WarehouseBill.astro";
 import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { dayText, isoDay, jsonLd } from "../../lib/articles";
+import { storyOf } from "../../lib/films";
 import { socialImage } from "../../lib/seo";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
@@ -22,6 +23,7 @@ const { entry } = Astro.props;
 const post = entry.data;
 const { Content, headings } = await render(entry);
 const path = `/blog/${entry.id}/`;
+const story = storyOf(path);
 const sections = headings.filter((heading) => heading.depth === 2);
 const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.site };
 ---
@@ -58,7 +60,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       <aside class="panel try">
         <b>Who writes this</b>
         <p>We build Metrics Book, an open-source BI platform that runs dlt, dbt and DuckDB on one server. The demo is a sample shop, open to anyone.</p>
-        <a class="btn btn-primary btn-small" href={LINKS.demo}>Open the live demo</a>
+        <a class="btn btn-primary btn-small" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
       </aside>
       <nav aria-labelledby="contents-h">
         <p id="contents-h">In this post</p>
@@ -73,6 +75,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
         </ul>
       </nav>
       <div class="prose">
+        {story && <FilmPlayer story={story} />}
         <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer, WarehouseBill }} />
       </div>
     </div>

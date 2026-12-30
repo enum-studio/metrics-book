@@ -1,0 +1,105 @@
+{
+  "title": "See a model answer with ids, not numbers",
+  "page": "/blog/llm-wrong-numbers-return-ids/",
+  "made": "2026-12-30",
+  "about": "A model that writes the sentence can write any number in it. Give it ids and names without figures, and let your program check the ids and fetch the numbers.",
+  "steps": [
+    "A model that writes the answer might say a category leads with a 46% margin, and you can't tell if it's right.",
+    "So the model gets a list of ids and names with no figures, such as m1 Gross profit and f1 Product category.",
+    "It answers with ids only. The program checks them, writes the line and runs the query.",
+    "A reply that names m7, which isn't on the list, is refused."
+  ],
+  "note": "The 46% sentence is a made-up example. The ids and output are from the post's sample with a stand-in for the model, on Python 3.13 and 3.15. Shortened.",
+  "still": {
+    "kind": "code",
+    "title": "The model's whole reply",
+    "lines": [
+      {
+        "code": "metrics: m1, m2"
+      },
+      {
+        "code": "by: f1"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "A made-up reply",
+      "beats": [
+        {
+          "cap": "A model that writes text / can write any number",
+          "lines": [
+            {
+              "ask": "which categories make most margin?"
+            },
+            {
+              "say": "Outerwear leads with a 46% margin"
+            }
+          ],
+          "bad": ["46%"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "What the model sees",
+      "head": ["Id", "Name"],
+      "beats": [
+        {
+          "cap": "So give it ids and names, / and no figures",
+          "rows": [
+            ["m1", "Gross profit"],
+            ["m2", "Gross margin rate"],
+            ["f1", "Product category"],
+            ["f2", "Country"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Reply and check",
+      "beats": [
+        {
+          "cap": "It answers / with ids only",
+          "lines": [
+            {
+              "code": "{\"metrics\": [\"m1\", \"m2\"], \"by\": \"f1\"}"
+            }
+          ],
+          "mark": ["\"m1\", \"m2\"", "\"f1\""]
+        },
+        {
+          "cap": "Your program writes it / and fetches the numbers",
+          "lines": [
+            {
+              "good": "shown: Gross profit and"
+            },
+            {
+              "good": "Gross margin rate, by"
+            },
+            {
+              "good": "Product category, year to date"
+            }
+          ]
+        },
+        {
+          "cap": "An id that isn't there / is refused",
+          "lines": [
+            "gap",
+            {
+              "code": "{\"metrics\": [\"m7\"], \"by\": \"f1\"}"
+            },
+            {
+              "bad": "refused: no metric m7"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["It can still pick wrong", "What was measured is below."],
+  "seconds": 26
+}

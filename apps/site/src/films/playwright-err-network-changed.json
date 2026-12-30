@@ -1,0 +1,103 @@
+{
+  "title": "Watch a page load without its styles, with no error",
+  "page": "/blog/playwright-err-network-changed/",
+  "made": "2026-12-30",
+  "about": "Starting a Docker container can make Chromium cancel waiting requests. goto reports success and the page is half loaded. Stop the cause, don't retry.",
+  "steps": [
+    "A page with 36 stylesheets is loaded again and again while a Docker network is connected and disconnected.",
+    "An interface came or went 28 times. Of 84 pages loaded, 28 had missing styles and goto threw 0 times.",
+    "588 stylesheets failed with net::ERR_NETWORK_CHANGED, so retrying goto has nothing to catch.",
+    "Keep containers from starting beside the browser, or give the browser a container of its own.",
+    "In a throwaway test image, the author stopped Chromium from hearing the changes: 69 pages, none missing a stylesheet."
+  ],
+  "note": "Run on 29 December 2026 with Playwright 1.66.1 and its Chromium 161. The last result is from a small C library that the post describes, for test images only.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Broken pages", "28", "low"],
+      ["goto errors", "0", "dark"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "A test server",
+      "beats": [
+        {
+          "cap": "A browser test runs. / Docker changes a network.",
+          "lines": [
+            {
+              "cmd": "docker network connect churn my-browser"
+            }
+          ]
+        },
+        {
+          "cap": "Chromium cancels requests / that were still waiting",
+          "lines": [
+            "gap",
+            {
+              "dim": "# the browser's requests"
+            },
+            {
+              "bad": "net::ERR_NETWORK_CHANGED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "About 45 seconds, 28 changes",
+      "head": ["What happened", "Count"],
+      "beats": [
+        {
+          "cap": "Yet goto never / threw an error",
+          "rows": [
+            ["Pages loaded", "84"],
+            ["goto errors", "0"]
+          ]
+        },
+        {
+          "cap": "28 pages came up with / styles missing",
+          "rows": [
+            ["Pages missing styles", "28"],
+            ["Failed stylesheets", "588"]
+          ],
+          "bad": ["28", "588"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Stop the cause",
+      "head": ["Fix", "How"],
+      "beats": [
+        {
+          "cap": "Don't retry. Keep Docker / away from the browser.",
+          "rows": [
+            ["Order", "services first"],
+            ["Isolate", "own container"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Test image where Chromium can't hear changes",
+      "head": ["Same 28 changes", "Count"],
+      "beats": [
+        {
+          "cap": "In a throwaway test image, / you can also deafen it",
+          "rows": [
+            ["Pages loaded", "69"],
+            ["Pages missing styles", "0"]
+          ],
+          "mark": ["0"]
+        }
+      ]
+    }
+  ],
+  "end": ["How to spot and stop it", "Both ways are under the video."],
+  "seconds": 26
+}

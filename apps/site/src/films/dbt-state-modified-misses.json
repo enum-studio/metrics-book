@@ -1,0 +1,116 @@
+{
+  "title": "See state:modified skip two changed models",
+  "page": "/blog/dbt-state-modified-misses/",
+  "made": "2026-12-30",
+  "about": "A macro edit and a new var change three models. dbt-core 1.12.6 lists only one of them, so build everything when shared files change.",
+  "steps": [
+    "A macro is edited from trim to ltrim and the var vat from 1.25 to 1.2. All three models now build something else.",
+    "dbt ls with state:modified on dbt-core 1.12.6 lists only the model named direct.",
+    "The model passed hands the macro to another macro, and the model uses_var reads the var. Both are missed.",
+    "dbt 2.0.20 lists direct and passed, but still not uses_var.",
+    "The safe rule is to build everything when a file that acts on many models has changed."
+  ],
+  "note": "Run on a small dbt-duckdb project with dbt-core 1.12.6 and dbt 2.0.20. The CI script is shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Models changed", "3"],
+      ["dbt listed", "1", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Two edits",
+      "beats": [
+        {
+          "cap": "Edit a macro and a var: / three models change",
+          "lines": [
+            {
+              "code": "macro clean:  trim  -> ltrim"
+            },
+            {
+              "code": "var vat:      1.25  -> 1.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "dbt-core 1.12.6",
+      "beats": [
+        {
+          "cap": "Ask dbt what changed: / it names one",
+          "lines": [
+            {
+              "cmd": "dbt ls -s state:modified \\"
+            },
+            {
+              "code": "    --state state"
+            },
+            "direct"
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Three models that changed",
+      "head": ["Model", "1.12", "2.0"],
+      "beats": [
+        {
+          "cap": "A macro passed along / is missed by 1.12",
+          "rows": [
+            ["direct", "listed", "listed"],
+            ["passed", "missed", "listed"]
+          ],
+          "bad": ["missed"]
+        },
+        {
+          "cap": "A new var is missed / by both",
+          "rows": [["uses_var", "missed", "missed"]],
+          "bad": ["missed"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "CI, shortened",
+      "beats": [
+        {
+          "cap": "So if shared files changed, / build everything",
+          "lines": [
+            {
+              "code": "if git diff --quiet $BUILT_SHA \\"
+            },
+            {
+              "code": "    HEAD -- dbt_project.yml macros"
+            },
+            {
+              "code": "then dbt build -s state:modified+ \\"
+            },
+            {
+              "code": "    --state prod-state"
+            },
+            {
+              "code": "else dbt build"
+            },
+            {
+              "code": "fi"
+            }
+          ],
+          "mark": ["else dbt build"],
+          "hold": 0.8
+        }
+      ]
+    }
+  ],
+  "end": [
+    "What else does it miss?",
+    "The whole list of cases is under the video."
+  ],
+  "seconds": 27
+}

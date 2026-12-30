@@ -1,0 +1,93 @@
+{
+  "title": "Watch a yes to 400 send an order for 600",
+  "page": "/blog/ai-agent-approval-what-was-approved/",
+  "made": "2026-12-30",
+  "about": "You approve an order at 400 and 600 goes out, because the price moved. Tie the yes to the values on the screen and compare them again when sending.",
+  "steps": [
+    "An assistant asks to send an order for 100 mugs. You see a price of 4, a total of 400, and approve.",
+    "The price is 6 when the order leaves, so 600 is sent.",
+    "Instead, take a digest of the values shown, and compare again at the moment of sending.",
+    "The click on 400 is refused because it's 600 now. A click on 600 sends it, and one order goes out."
+  ],
+  "note": "The order and prices are an example. The output is from the post's Python sample, on Python 3.13 and 3.15, shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["You saw", "400"],
+      ["Sent", "600", "low"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "send_order, 100 mugs",
+      "head": ["When", "Price", "Total"],
+      "beats": [
+        {
+          "cap": "You approve an order: / 100 mugs for 400",
+          "rows": [["You read it", "4", "400"]]
+        },
+        {
+          "cap": "The price moves, / and 600 goes out",
+          "rows": [["It was sent", "6", "600"]],
+          "bad": ["600"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "So tie the yes / to what was on screen",
+          "steps": [
+            ["Show", "the values the action would use now"],
+            ["Digest", "of everything shown"],
+            ["Compare", "again when the yes arrives"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "The price moved, / so the click is refused",
+          "lines": [
+            {
+              "out": "the person sees: 400"
+            },
+            {
+              "out": "click: refused: it changed, it's 600 now"
+            }
+          ],
+          "bad": ["refused"]
+        },
+        {
+          "cap": "A yes to 600 sends 600, / and only once",
+          "lines": [
+            "gap",
+            {
+              "out": "the person sees: 600"
+            },
+            {
+              "out": "click: sent: 600"
+            },
+            {
+              "out": "click: already answered"
+            },
+            {
+              "out": "orders sent: 1"
+            }
+          ],
+          "mark": ["sent: 600", "orders sent: 1"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["The sample is one file", "Run it from the post below."],
+  "seconds": 26
+}

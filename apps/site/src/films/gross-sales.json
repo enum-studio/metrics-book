@@ -1,0 +1,70 @@
+{
+  "title": "Watch gross sales shrink to net",
+  "page": "/glossary/gross-sales/",
+  "made": "2026-12-30",
+  "about": "Gross sales are the list price of what customers bought. In a demo month €313,038 became €283,072 net. Shopify starts its gross sales lower.",
+  "steps": [
+    "In October 2026 a demo shop's gross sales, at list price without VAT, were €313,038.",
+    "Markdowns and discounts took off €7,213 and refunds €22,753, leaving net sales of €283,072.",
+    "Shopify starts at the sale price: an item marked down from €100 to €70 counts as €70 there and €100 here.",
+    "Gross sales are the base for discounts: 2.3% that month."
+  ],
+  "note": "October 2026 in our demo shop, read on 27 December 2026. The €100 item is the page's example.",
+  "still": {
+    "kind": "cards",
+    "sign": "!=",
+    "cards": [
+      ["Here", "€100"],
+      ["Shopify", "€70", "low"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "title": "One month, without VAT",
+      "beats": [
+        {
+          "cap": "Gross sales: everything / sold, at list price",
+          "bars": [["Gross sales", 313038, "€313,038"]]
+        },
+        {
+          "cap": "Take off markdowns, / discounts and refunds",
+          "bars": [
+            ["Markdowns, discounts", 7213, "-€7,213", "low"],
+            ["Refunds", 22753, "-€22,753", "low"]
+          ]
+        },
+        {
+          "cap": "What's left is what / customers really paid",
+          "bars": [["Net sales", 283072, "€283,072", "soft"]]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "sign": "!=",
+      "beats": [
+        {
+          "cap": "Careful: an item marked / down from €100 to €70",
+          "cards": [["Gross sales here", "€100"]]
+        },
+        {
+          "cap": "Shopify starts at the sale / price, so it says €70",
+          "cards": [["Shopify's gross sales", "€70", "low"]]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Use it as the base: how / much do discounts take?",
+          "cards": [["€7,213 off €313,038", "2.3%"]],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Keep an eye on 2.3%", "What a rising share means, below."],
+  "seconds": 22
+}

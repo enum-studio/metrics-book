@@ -1,0 +1,83 @@
+{
+  "title": "See Postgres, DuckDB and ClickHouse answer",
+  "page": "/blog/clickhouse-duckdb-postgres-dashboards/",
+  "made": "2026-12-30",
+  "about": "Five dashboard questions on 30 million rows took 20 seconds in plain Postgres and about 0.2 in DuckDB and ClickHouse's engine. Summary tables close the gap.",
+  "steps": [
+    "A page of five questions on 30 million order lines takes 20 seconds in plain Postgres.",
+    "It takes 0.21 seconds in DuckDB and 0.16 in ClickHouse's engine.",
+    "Most of Postgres's time goes to two questions that count distinct values.",
+    "With three summary tables made for the questions, Postgres takes about 0.2 seconds too.",
+    "So the question is whether you know what people will ask."
+  ],
+  "note": "Made-up shop data on a shared 18-core Mac. Postgres 18.6, DuckDB 1.5.6, ClickHouse 26.12 inside chDB, not the ClickHouse server.",
+  "still": {
+    "kind": "bars",
+    "title": "5 questions, 30 million rows",
+    "bars": [
+      ["Postgres", 20, "20 s", "low"],
+      ["DuckDB", 0.21, "0.21 s", ""]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "title": "One person, five questions",
+      "beats": [
+        {
+          "cap": "One dashboard page: / Postgres takes 20 seconds",
+          "bars": [["Postgres", 20, "20 s", "low"]]
+        },
+        {
+          "cap": "DuckDB and ClickHouse: / well under a second",
+          "bars": [
+            ["DuckDB", 0.21, "0.21 s", ""],
+            ["ClickHouse engine", 0.16, "0.16 s", ""]
+          ],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Postgres, per question",
+      "head": ["Question", "Time"],
+      "beats": [
+        {
+          "cap": "Two distinct counts / take most of it",
+          "rows": [
+            ["Daily sales", "37 ms"],
+            ["Orders", "8,346 ms"],
+            ["Customers", "11,077 ms"]
+          ],
+          "bad": ["8,346 ms", "11,077 ms"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Postgres with summary tables",
+      "head": ["Question", "Time now"],
+      "beats": [
+        {
+          "cap": "Made for these questions, / summaries fix it",
+          "rows": [
+            ["Daily sales", "1.9 ms"],
+            ["Orders by month", "under 1 ms"],
+            ["Customers by month", "150 ms"]
+          ],
+          "mark": ["1.9 ms", "under 1 ms", "150 ms"]
+        },
+        {
+          "cap": "Postgres's whole page: / about 0.2 seconds",
+          "hold": 0.4
+        },
+        {
+          "cap": "So: do you know what / people will ask?"
+        }
+      ]
+    }
+  ],
+  "end": ["Which one, then?", "The post says when to pick each."],
+  "seconds": 24
+}

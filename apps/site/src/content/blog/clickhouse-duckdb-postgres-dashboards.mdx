@@ -10,7 +10,7 @@ related: [blog/duckdb-tables-or-parquet-views, blog/postgres-jit-slow-query, blo
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-For dashboards over tens of millions of rows on one server, use a column store: DuckDB if one program can own the data, ClickHouse if many programs write to it all day. Keep Postgres for your app's records. In our test a page of five questions took 0.2 to 0.3 seconds in DuckDB and in ClickHouse's engine, and 20 seconds in plain Postgres. With three summary tables made for those questions, Postgres got to about 0.2 seconds too. So the real question is whether you know what people will ask.
+For dashboards over tens of millions of rows on one server, use a column store: DuckDB if one program can own the data, ClickHouse if many programs write to it all day. Keep Postgres for your app's records. In our test a page of five questions took about 0.2 seconds in DuckDB and in ClickHouse's engine, and 20 seconds in plain Postgres. With three summary tables made for those questions, Postgres got to about 0.2 seconds too. So the real question is whether you know what people will ask.
 
 Most of Postgres's 20 seconds went into two questions that count distinct values. Without those two, the gap is much smaller. We serve dashboards from DuckDB and keep state in Postgres in our open-source data stack, Metrics Book.
 

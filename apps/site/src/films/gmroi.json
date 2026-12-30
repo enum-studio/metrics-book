@@ -1,0 +1,77 @@
+{
+  "title": "See the thin margin earn more",
+  "page": "/glossary/gmroi/",
+  "made": "2026-12-30",
+  "about": "GMROI is gross profit for each euro in stock. A product with a 30% margin can beat one with 60%, because it sells faster.",
+  "steps": [
+    "Two made-up products each have €1,000 in stock.",
+    "The slow one has a 60% margin and makes €1,500 of gross profit in a year. The fast one has 30% and makes €2,400.",
+    "GMROI is gross profit divided by stock: 1.5 for the slow one, 2.4 for the fast one.",
+    "A demo shop made €2,045,818 on an average stock of €594,064 at cost in 2025, a GMROI of 3.44.",
+    "It stops at gross profit, so look at order costs before you drop a product."
+  ],
+  "note": "The two products are made up, to show the sum. The demo shop's year is 2025, read on 27 December 2026.",
+  "still": {
+    "kind": "bars",
+    "title": "Gross profit per €1 in stock",
+    "bars": [
+      ["60% margin", 1.5, "1.5", "soft"],
+      ["30% margin", 2.4, "2.4"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["In a year", "Slow", "Fast"],
+      "beats": [
+        {
+          "cap": "Two products, each with / €1,000 in stock",
+          "rows": [
+            ["Gross margin", "60%", "30%"],
+            ["Gross profit", "€1,500", "€2,400"]
+          ]
+        },
+        {
+          "cap": "Half the margin, / but more profit",
+          "mark": ["€2,400", "30%"]
+        }
+      ],
+      "title": "€1,000 in stock each"
+    },
+    {
+      "kind": "bars",
+      "title": "GMROI",
+      "beats": [
+        {
+          "cap": "GMROI: profit for each / euro tied up in stock",
+          "bars": [
+            ["Slow and dear", 1.5, "1.5", "soft"],
+            ["Fast and cheap", 2.4, "2.4"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["The whole of 2025", ""],
+      "beats": [
+        {
+          "cap": "A whole shop: / the same division",
+          "rows": [
+            ["Gross profit", "€2,045,818"],
+            ["Average stock, at cost", "€594,064"],
+            ["= GMROI", "3.44"]
+          ],
+          "mark": ["3.44"],
+          "hold": 0.4
+        },
+        {
+          "cap": "It doesn't see packing / and sending, so check those"
+        }
+      ],
+      "title": "A demo shop"
+    }
+  ],
+  "end": ["Before you drop a product", "See what GMROI leaves out, below."],
+  "seconds": 22
+}

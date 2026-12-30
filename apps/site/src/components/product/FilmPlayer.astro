@@ -1,7 +1,8 @@
 ---
 // A short film of the product, from public/films/ (scripts/films/films.py). A
 // product page shows it under a headline (Film.astro), a post or a glossary word
-// in its text: <Film film="..." title="..." /> in the MDX.
+// in its text: <Film film="..." title="..." /> in the MDX. A post or a word that
+// has a story of its own (src/films/) opens with it.
 // It has no sound, so its captions say everything. Nothing but the still loads
 // before a visitor presses play, and the wide and the phone cut are separate
 // files, because a wide screen can't be read at 375 pixels. The still is a lazy
@@ -12,23 +13,22 @@
 // Until a film plays, the still and one button stand in for the browser's
 // controls, which would lie over it; without JavaScript the controls stay.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { jsonLd } from "../../lib/articles";
-import { FILMS, type FilmName } from "../../lib/films";
+import { FILMS, storyText, type FilmName } from "../../lib/films";
 
-interface Props {
-  title: string;
-  film: FilmName;
-}
+type Props = { title: string; film: FilmName } | { story: string };
 
-const { title, film } = Astro.props;
-const { about, steps, note, page, made, seconds } = FILMS[film];
+const { props } = Astro;
+const film = "story" in props ? props.story : props.film;
+const text = "story" in props ? storyText(props.story) : { ...FILMS[props.film], title: props.title };
+const { title, about, steps, note, page, made, seconds } = text;
 const cuts = [
   { name: "wide", width: 1280, height: 800 },
   { name: "tall", width: 720, height: 900 },
 ] as const;
 // AV1 with 10 bits at level 4.0, as films.py writes it. A browser that can't
-// play it takes the H.264 file below it.
+// play it takes the H.264 file below it, and a story has only that one.
 const AV1 = 'video/mp4; codecs="av01.0.08M.10"';
 // A browser keeps a film's files for a week, so a file made again needs a new
 // address.
@@ -72,7 +72,9 @@ const data = jsonLd({
           aria-label={`${about} A video of ${seconds} seconds, without sound.`}
           aria-describedby={`${film}-words`}
         >
-          <source src={file(`${film}-${cut.name}.av1.mp4`)} type={AV1} />
+          {existsSync(`public/films/${film}-${cut.name}.av1.mp4`) && (
+            <source src={file(`${film}-${cut.name}.av1.mp4`)} type={AV1} />
+          )}
           <source src={file(`${film}-${cut.name}.mp4`)} type="video/mp4" />
         </video>
         <button type="button" hidden aria-label={`Play the video: ${title}`}>

@@ -1,0 +1,94 @@
+{
+  "title": "Watch Drizzle skip a migration without a word",
+  "page": "/blog/drizzle-migration-skipped/",
+  "made": "2026-12-30",
+  "about": "Drizzle ORM 0.45 runs only migrations dated after the newest one your database has. A branch merged late never runs, and nothing says so.",
+  "steps": [
+    "Branch A generates a migration for refunds on Monday, branch B one for coupons on Tuesday.",
+    "B is deployed first, so the database records Tuesday's time.",
+    "A is merged later. Monday is older than Tuesday, so it is skipped, with no error.",
+    "The live database has only coupons. An empty one has coupons and refunds.",
+    "A check against main fails the pull request: when 1000 must be above 2000."
+  ],
+  "note": "Made-up branches, with 1000 and 2000 as their times. Drizzle ORM 0.45.4; 1.0 goes by name instead. Output shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["Live tables", "1", "low"],
+      ["Test tables", "2"]
+    ],
+    "sign": "!="
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Two branches, one database",
+      "head": ["Branch", "when", "Deploy"],
+      "beats": [
+        {
+          "cap": "B was made later, / but deployed first",
+          "rows": [["B: coupons", "2000", "Runs"]]
+        },
+        {
+          "cap": "A is merged after it, / with an older date",
+          "rows": [["A: refunds", "1000", "Skipped"]],
+          "bad": ["1000", "Skipped"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "No error. The table / just isn't there.",
+          "lines": [
+            {
+              "cmd": "node skip.mjs"
+            },
+            "live database:  [ 'coupons' ]",
+            "empty database: [ 'coupons', 'refunds' ]"
+          ],
+          "bad": ["live database:  [ 'coupons' ]"],
+          "hold": 0.5
+        },
+        {
+          "cap": "Tests start empty, / so they never see it",
+          "mark": ["'refunds'"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Compare with main / on every pull request",
+          "lines": [
+            {
+              "cmd": "node check-journal.mjs"
+            }
+          ]
+        },
+        {
+          "cap": "Now the build stops it",
+          "lines": [
+            {
+              "bad": "0002_add_refunds:"
+            },
+            {
+              "bad": "when 1000 must be above 2000"
+            },
+            {
+              "dim": "exit code 1"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Did it already happen?", "One command tells you, under the video."],
+  "seconds": 26
+}

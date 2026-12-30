@@ -1,0 +1,91 @@
+{
+  "title": "See a city's street map fit in a Postgres table",
+  "page": "/blog/street-map-tiles-in-postgres/",
+  "made": "2026-12-30",
+  "about": "Central Lisbon's street tiles are 10.5 MB inside a 140 GB world file. Keep them in Postgres and serve them yourself, with no map service or API key.",
+  "steps": [
+    "A script asks a 140 GB planet file for central Lisbon, using HTTP range requests.",
+    "In 8 requests it finds 280 tiles for zoom 11 to 15, 10.5 MB in all.",
+    "Each tile has an address of zoom, column and row, which is the key of a Postgres table.",
+    "A small Python server answers each tile with one row, and MapLibre draws streets, buildings and the riverfront.",
+    "Every request the browser made went to that one server."
+  ],
+  "note": "Protomaps build of OpenStreetMap, sized on 28 December 2026. Drawing was tried with a 15 tile file on Postgres 18.6. Output shortened.",
+  "still": {
+    "kind": "cards",
+    "cards": [["Lisbon's streets", "10.5 MB", "good"]]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Ask the planet file / about one city",
+          "lines": [
+            {
+              "cmd": "python cut.py"
+            }
+          ]
+        },
+        {
+          "cap": "A few hundred tiles, / and 8 requests",
+          "lines": [
+            "zoom 14:  56 tiles, 2.4 MB",
+            "zoom 15: 196 tiles, 6.0 MB",
+            "280 tiles, 277 different, 10.5 MB",
+            "8 requests, ... archive 140 GB"
+          ],
+          "mark": ["10.5 MB", "8 requests"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "map_tile",
+      "head": ["version", "z", "x", "y"],
+      "beats": [
+        {
+          "cap": "A tile's address is / the table's key",
+          "rows": [["v1", "14", "7775", "6278"]]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "serve.py",
+      "beats": [
+        {
+          "cap": "Serving one is / reading one row",
+          "lines": [
+            {
+              "code": "select data from map_tile"
+            },
+            {
+              "code": "where version = %s and z = %s"
+            },
+            {
+              "code": "  and x = %s and y = %s"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Your server, your map. / No API key.",
+          "steps": [
+            ["Postgres", "holds the tiles"],
+            ["Your server", "sends each as stored"],
+            ["MapLibre", "draws streets and buildings", "good"]
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["Run it for your city", "The scripts are under the video."],
+  "seconds": 27
+}

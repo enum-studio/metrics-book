@@ -1,0 +1,96 @@
+{
+  "title": "See why a shop looks behind every morning",
+  "page": "/blog/month-to-date-behind-plan/",
+  "made": "2026-12-30",
+  "about": "A plan holds all of today from midnight, but today's sales have only started. A sample shop read 4.5% behind plan when it was 0.8% behind.",
+  "steps": [
+    "On 27 December a sample shop showed December at 4.5% behind plan. It was 0.8% behind.",
+    "The plan held 27 days. The sales held 26, because the 27th had only started.",
+    "A small example on the morning of 10 May reads 9.7% behind to today, and 1.0% behind to yesterday.",
+    "Next to a plan, stop sales, plan and gap at yesterday, and say the date they run to."
+  ],
+  "note": "The first figures are from the authors' sample shop. The 10 May shop is made up, and its output is shortened from the post's script.",
+  "still": {
+    "kind": "cards",
+    "cards": [
+      ["It showed", "-4.5%", "low"],
+      ["It was", "-0.8%", "good"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "title": "The morning of 27 December",
+      "lanes": ["Plan", "Sales"],
+      "most": 5,
+      "beats": [
+        {
+          "cap": "The plan holds all of today / from midnight",
+          "blocks": [
+            ["Plan", 0, 4, "23 to 26 Dec", "soft"],
+            ["Plan", 4, 5, "27th"]
+          ]
+        },
+        {
+          "cap": "Today's sales / have only started",
+          "blocks": [
+            ["Sales", 0, 4, "23 to 26 Dec", "soft"],
+            ["Sales", 4, 4.3, "", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "So the shop looked / far further behind",
+          "cards": [
+            ["It showed", "-4.5%", "low"],
+            ["It was", "-0.8%", "good"]
+          ],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "A made-up shop, 1% behind",
+      "beats": [
+        {
+          "cap": "Early in a month / it's worse",
+          "lines": [
+            {
+              "dim": "10 May, nine in the morning"
+            },
+            {
+              "out": "to today:     -9.7 %"
+            }
+          ],
+          "bad": ["-9.7 %"]
+        },
+        {
+          "cap": "End both sides yesterday, / and it's right",
+          "lines": [
+            {
+              "out": "to yesterday: -1.0 %"
+            }
+          ],
+          "mark": ["-1.0 %"]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Next to a plan, stop at / yesterday and say so",
+          "cards": [["Sales, plan, gap", "to 26 Dec", "good"]],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["When is a day over?", "Not at midnight. Read why below."],
+  "seconds": 25
+}

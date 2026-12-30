@@ -1,0 +1,70 @@
+{
+  "title": "See what one new customer costs",
+  "page": "/glossary/customer-acquisition-cost/",
+  "made": "2026-12-30",
+  "about": "A demo shop spent €59,078 on marketing and won 634 new customers: €93.18 each. Divide by all orders and it looks like €28.",
+  "steps": [
+    "In October 2026 a demo shop spent €59,078 on all marketing and won 634 new customers.",
+    "That is €93.18 for each new customer.",
+    "Divide by all 2,111 orders instead and you get €28, which is not what a new customer costs.",
+    "Customers who first bought in 2025 brought in €202 of gross profit each in their first year, about twice what it cost to win them."
+  ],
+  "note": "October 2026 in our demo shop, read on 27 December 2026. The €202 is from customers who first bought in 2025 and whose first year is over.",
+  "still": {
+    "kind": "bars",
+    "title": "One customer costs",
+    "bars": [
+      ["Per order", 28, "€28", "low"],
+      ["Per new one", 93.18, "€93.18"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["One month", ""],
+      "beats": [
+        {
+          "cap": "A month of marketing / and who it won",
+          "rows": [
+            ["All marketing", "€59,078"],
+            ["New customers", "634"]
+          ]
+        },
+        {
+          "cap": "Divide, and each new / customer cost €93.18",
+          "rows": [["= Cost per new customer", "€93.18"]],
+          "mark": ["€93.18"]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "€59,078 divided by",
+      "beats": [
+        {
+          "cap": "The mix-up: divide / by every order",
+          "bars": [["All 2,111 orders", 28, "€28", "low"]]
+        },
+        {
+          "cap": "It looks cheap, since old / customers order too",
+          "bars": [["634 new customers", 93.18, "€93.18"]]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Then ask what a new / customer earns you",
+          "cards": [["Gross profit in the first year, each", "€202"]]
+        },
+        {
+          "cap": "In 2025 that was about / twice what they cost",
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Is your number a lot?", "How to tell is under the video."],
+  "seconds": 22
+}
