@@ -44,6 +44,7 @@ def test_every_pair_holds_on_the_ground_and_on_the_glow_for_every_accent(
         *(("ink", ground, 4.5) for ground in ("sidebar-field", "surface-raised")),
         ("ink-secondary", "sidebar-field", 4.5),
         ("ink-secondary", "nav-highlight", 4.5),
+        ("sidebar-note", "nav-highlight", 4.5),
         ("accent", "nav-highlight", 4.5),
         ("accent", "sidebar-field", 4.5),
         ("surface", "worse", 4.5),
@@ -111,7 +112,8 @@ def rule(css: str, selector: str) -> dict[str, str]:
 def test_palette_css_holds_the_sidebar_for_each_mode_and_the_tint_for_light() -> None:
     css, derived, ground = served()
     light, dark = rule(css, ".look-rail"), rule(css, ":root.dark .navigation-sidebar")
-    for role in (*SIDEBAR_ROLES, "worse", "sidebar-glow", "sidebar-field"):
+    extra = ("worse", "sidebar-glow", "sidebar-field", "sidebar-note")
+    for role in (*SIDEBAR_ROLES, *extra):
         assert light[role] == derived["light"][role], role
         assert dark[role] == derived["dark"][role], role
     # In dark mode the phone's bar is the page's, its status texts too.

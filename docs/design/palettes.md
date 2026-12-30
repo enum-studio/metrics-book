@@ -215,6 +215,7 @@ one table gives every brand the same contrast.
 | what floats over it (`surface-raised`) | tone 28 | tone 20 |
 | `ink`, `accent`, `badge` | white | white |
 | `ink-secondary`, `ink-muted`, `input` | tones 93, 80, 68 | the same |
+| a count on the current item | `ink-secondary` | the same |
 | `accent-ink`, `badge-ink` | the ground | the ground |
 | the current item, a field, a hairline | white at 14, 10 and 16 percent | the same |
 | `better`, `warning`, `worse` | the status trio on the glow | the same |

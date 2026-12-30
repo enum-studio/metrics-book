@@ -76,6 +76,12 @@
   font-weight: 550;
 }
 
+/* A count reads on the current row and under the pointer in a sidebar of the brand's
+   colour too, whose veils lift the ground; unset, it stays muted. */
+.navigation-sidebar .nav-row:is([aria-current], :hover) .text-ink-muted {
+  color: var(--mb-sidebar-note, var(--mb-ink-muted));
+}
+
 /* The look's nav_item `filled`: the current page's row on the accent, its text and
    icon in accent-ink, a pair the palette rules hold to 4.5:1. Hover keeps it. One
    row fills: a current tree row rather than its section's rail item, and never the

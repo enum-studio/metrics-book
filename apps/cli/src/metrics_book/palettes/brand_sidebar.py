@@ -46,8 +46,8 @@ TINT = (95.5, 0.008)
 
 def derive(mode: str, accent: str) -> dict[str, str]:
     """The sidebar's roles for a mode, from its accent: SIDEBAR_ROLES, the status texts,
-    and the glow and the field's ground, which only a derived sidebar has. Controls are
-    white with the ground as their text."""
+    and the glow, the field's ground and a marked row's count, which only a derived
+    sidebar has. Controls are white with the ground as their text."""
     _, chroma, hue = oklch(accent)
     grounds = {
         role: at_tone(tone, min(chroma * share, most), hue)
@@ -69,6 +69,8 @@ def derive(mode: str, accent: str) -> dict[str, str]:
         "badge-ink": grounds["surface"],
         "sunken": FIELD,
         "sidebar-field": FIELD,
+        # A count on the current item, where ink-muted falls to 3.2:1.
+        "sidebar-note": texts["ink-secondary"],
         "border": HAIRLINE,
         "accent-soft": CURRENT,
         "nav-highlight": CURRENT,
