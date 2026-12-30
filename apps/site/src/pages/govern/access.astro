@@ -18,12 +18,11 @@ import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Access: an agent sees only what its person may see | Metrics Book";
@@ -178,17 +177,7 @@ const faq = [
     <SmallFeature icon="check" title="Take access away at once">Roles are looked up on every request, never kept in a token, so a change counts on the next request.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "Cerbos", role: "Checks every request against your rules" },
-      { name: "Postgres", role: "Keeps people's roles and the audit log" },
-      "Claude Code",
-      "Codex",
-      "Cursor",
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["Cerbos", "Postgres", "Claude Code", "Codex", "Cursor"]} />
 
   <Faq items={faq} />
 

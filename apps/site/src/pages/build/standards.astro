@@ -15,11 +15,10 @@ import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import NameList from "../../components/product/NameList.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Standards: the same names and SQL from every agent session | Metrics Book";
@@ -141,8 +140,8 @@ const faq = [
     a: "By name only, in <code>stack.yml</code>, with the reason in the pull request. Checks that guard security boundaries cannot be turned off.",
   },
   {
-    q: "Does my agent need to know the standards by heart?",
-    a: "No. <code>AGENTS.md</code> names the standard to read for each kind of work, and the files sit in the project at the version it runs.",
+    q: "How does my agent learn the standards?",
+    a: "<code>AGENTS.md</code> names the standard to read for each kind of work, and the files sit in the project at the version it runs.",
   },
 ];
 ---
@@ -175,7 +174,7 @@ const faq = [
 
   <FeatureRows id="how" title="Every change follows the same rules">
     <Fragment slot="intro">
-      Without written rules an agent decides names, layers and tests again in each session. Here the rules sit in the
+      Each session starts from the same names, layers and tests. The rules sit in the
       project, and the checks read the same rules your agent reads.
     </Fragment>
     <FeatureRow id="pinned" title="Start with the standards already written">
@@ -185,7 +184,7 @@ const faq = [
     </FeatureRow>
     <FeatureRow id="read-first" title="Point your agent at the right rule for each job">
       <code>AGENTS.md</code>, the file every agent reads first, names the standard for each kind of work. A new model
-      starts from the SQL standard, not from the agent's habits.
+      starts from the SQL standard.
       <div class="card file" slot="show">
         <p class="file-name">AGENTS.md, shortened: which standard to read first</p>
         <pre tabindex="0" aria-label="The standards table in AGENTS.md, shortened" set:html={table} />
@@ -227,7 +226,7 @@ const faq = [
       </Fragment>
     </FeatureRow>
     <FeatureRow id="fixed" title="Trust that the rules behind right numbers stay on">
-      Style is yours to change. Rules that keep numbers right or data safe are not, and a setting outside what a rule
+      Style is yours to change. Rules that keep numbers right or data safe stay on, and a setting outside what a rule
       allows is refused with one that would pass.
       <Fragment slot="show">
         <NameList label="Rules you cannot change, with their reasons, shortened" rows={fixed} />
@@ -240,14 +239,12 @@ const faq = [
   </FeatureRows>
 
   <CardGrid id="more" columns={3}>
-    <SmallFeature icon="book" title="Keep the rules in the project">The standards sit beside your work, not on a wiki.</SmallFeature>
+    <SmallFeature icon="book" title="Keep the rules in the project">The standards sit beside your work, where your agent reads them.</SmallFeature>
     <SmallFeature icon="code" title="Format every file with one command"><code>mb fmt</code> formats the SQL, the Python and the rest.</SmallFeature>
     <SmallFeature icon="branch" title="Change the style through review">A new house style is a pull request like any other.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["dbt Core", "dlt", "anfra", "Claude Code", "Codex", "Cursor"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={["dbt Core", "dlt", "anfra", "Claude Code", "Codex", "Cursor"]} />
 
   <Faq items={faq} />
 

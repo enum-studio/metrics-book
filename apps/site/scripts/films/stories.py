@@ -19,6 +19,8 @@ from art import draw as drawing
 HERE = Path(__file__).resolve().parent
 STORIES = HERE.parents[1] / "src/films"
 Scene = dict[str, Any]
+# The stills of the product films, whose shots are in shots.py.
+STILLS: dict[str, Scene] = json.loads((HERE / "stills.json").read_text())
 
 # A line of a terminal and how it looks. A `cmd` and an `ask` are typed.
 LOOKS = {"cmd", "ask", "out", "code", "dim", "good", "bad", "say", "gap"}
@@ -316,7 +318,7 @@ def shot(name: str, cut: str) -> Scene:
 
 def still(name: str, cut: str) -> Scene:
     """One scene of its own, all of it shown, under the line that says why to look."""
-    scene = {**read(name)["still"]}
+    scene = {**(STILLS[name] if name in STILLS else read(name)["still"])}
     hook = html.escape(scene.pop("hook", ""), quote=False)
     if art := scene.get("art"):
         window = {"from": 0, "to": 900, "html": drawing(art), "look": "bare"}

@@ -17,14 +17,13 @@ import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
 import Film from "../../components/product/Film.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import type { IconName } from "../../components/product/icons";
 import Follow from "../../components/product/Follow.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import Shot from "../../components/product/Shot.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import Yours from "../../components/Yours.astro";
 import { LINKS } from "../../links";
 
@@ -219,9 +218,16 @@ const faq = [
 
   <Yours />
 
-  <WorksWith items={["dlt", "dbt Core", "DuckDB", "anfra", "Claude Code", "Codex", "Cursor", "GitHub"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={[
+      "dlt",
+      "dbt Core",
+      "DuckDB",
+      "anfra",
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "GitHub",
+    ]} />
 
   <Faq items={faq} />
 

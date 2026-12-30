@@ -20,11 +20,10 @@ import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Your server: keep your data and its controls at home | Metrics Book";
@@ -240,18 +239,7 @@ const faq = [
     <SmallFeature icon="code" title="Run open-source code">Under the Apache 2.0 licence.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      "dlt",
-      "dbt Core",
-      "DuckDB",
-      { name: "anfra", role: "Computes each metric, behind the API" },
-      "Postgres",
-      { name: "Cerbos", role: "Checks each request, behind the API" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["dlt", "dbt Core", "DuckDB", "anfra", "Postgres", "Cerbos"]} />
 
   <Faq items={faq} />
 

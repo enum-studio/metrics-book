@@ -14,12 +14,11 @@ import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import NameList from "../../components/product/NameList.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Project format: know where every part of your BI lives | Metrics Book";
@@ -217,9 +216,16 @@ const faq = [
     <SmallFeature icon="lock" title="Keep secret values out of git"><code>secrets.yml</code> lists the names. A person sets each value.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["Claude Code", "Codex", "Cursor", "GitHub", "dlt", "dbt Core", "anfra", "DuckDB"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={[
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "GitHub",
+      "dlt",
+      "dbt Core",
+      "anfra",
+      "DuckDB",
+    ]} />
 
   <Faq items={faq} />
 

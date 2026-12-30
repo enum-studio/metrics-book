@@ -14,12 +14,11 @@ import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
 import Film from "../../components/product/Film.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Read the numbers your team runs on | Metrics Book";
@@ -135,18 +134,7 @@ const faq = [
     <SmallFeature icon="phone" title="Read every page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Answers every number" },
-      { name: "DuckDB", role: "Serves every project" },
-      { name: "dbt Core", role: "Builds the models it reads" },
-      { name: "Claude Code", role: "Writes pages and goals" },
-      { name: "Codex", role: "Writes pages and goals" },
-      { name: "GitHub", role: "Reviews each change" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "DuckDB", "dbt Core", "Claude Code", "Codex", "GitHub"]} />
 
   <Faq items={faq} />
 

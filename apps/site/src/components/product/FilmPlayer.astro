@@ -45,11 +45,11 @@ const data = jsonLd({
 <div>
   {
     cuts.map((cut) => (
-      <div class:list={["film", cut.name, { story: "story" in props }]} data-film>
+      <div class:list={["film", cut.name]} data-film>
         <img
           src={file(`${film}-${cut.name}.webp`)}
           width={cut.width}
-          height={cut.name === "tall" && "story" in props ? cut.width : cut.height}
+          height={cut.name === "tall" ? cut.width : cut.height}
           alt=""
           loading="lazy"
           decoding="async"
@@ -107,7 +107,7 @@ const data = jsonLd({
     position: relative;
     container-type: inline-size;
   }
-  /* All of the still plays the film; what shows of the button is in the corner
+  /* The still is dark green, so its button is white. All of it plays the film; what shows of the button is in the corner
      that the still leaves free. */
   button {
     position: absolute;
@@ -122,7 +122,7 @@ const data = jsonLd({
     border: 0;
     border-radius: 20px;
     background: none;
-    color: #171b1e;
+    color: #fff;
     font: inherit;
     font-weight: 600;
     cursor: pointer;
@@ -135,17 +135,9 @@ const data = jsonLd({
     height: auto;
     padding: 0.55em;
     border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--on-accent);
-    transition: transform 160ms ease;
-  }
-  /* A story's still is dark green. */
-  .story button {
-    color: #fff;
-  }
-  .story svg {
     background: #fff;
     color: #1f3d30;
+    transition: transform 160ms ease;
   }
   /* In an article the film is half as wide, and a full button would lie on the
      still's card. */
@@ -178,13 +170,13 @@ const data = jsonLd({
   .tall {
     display: none;
   }
-  /* A story's still is square on a phone, and the film takes its own height. */
-  .tall.story:not(.playing) {
+  /* The still is square on a phone, and the film takes its own height. */
+  .tall:not(.playing) {
     aspect-ratio: 1;
     overflow: hidden;
     border-radius: 20px;
   }
-  .tall.story svg {
+  .tall svg {
     width: 48px;
   }
   @media (max-width: 639px) {
