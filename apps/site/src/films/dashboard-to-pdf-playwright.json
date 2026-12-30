@@ -1,0 +1,96 @@
+{
+  "title": "Export your whole dashboard to PDF",
+  "page": "/blog/dashboard-to-pdf-playwright/",
+  "made": "2026-12-30",
+  "about": "Playwright's page.pdf() can print before the chart exists and stop where a scroll box ends. Wait for ready, fix the print CSS and load at the paper's width.",
+  "steps": [
+    "A made-up page with a chart and 80 stores is exported with page.pdf(). It has 0 rows.",
+    "Wait until the page says it's ready: 55 rows, because the scroll box cuts the rest off.",
+    "Undo the scroll box in print CSS: 80 rows, but the chart's end is still cut off.",
+    "Set the window to 673 pixels, the width of A4 inside 16 mm margins: 2 pages, 80 rows, the whole chart."
+  ],
+  "note": "A made-up page with all the faults on purpose, run with Playwright 1.66.1 (Chromium 161). The output is shortened.",
+  "still": {
+    "hook": "Print your whole dashboard",
+    "art": [
+      ["tile", "printer", 78, 230, 130, "good"],
+      ["arrow", 156, 230, 206, 230],
+      ["box", 220, 8, 290, 444, "", 14],
+      ["strike", 248, 160, 310, 112, "ink"],
+      ["strike", 310, 112, 370, 138, "ink"],
+      ["strike", 370, 138, 462, 56, "ink"],
+      ["text", "Dec", 456, 130, 44, "ink", "middle"],
+      ["box", 248, 200, 234, 20, "soft", 8],
+      ["box", 248, 242, 234, 20, "soft", 8],
+      ["box", 248, 284, 234, 20, "soft", 8],
+      ["box", 248, 326, 234, 20, "soft", 8],
+      ["box", 248, 368, 234, 20, "soft", 8],
+      ["box", 248, 410, 234, 20, "soft", 8],
+      ["ring", 456, 96, 64, 70],
+      ["text", "80", 580, 236, 80, "good", "middle"],
+      ["text", "rows", 580, 292, 46, "good", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "export.py",
+      "beats": [
+        {
+          "cap": "You export a dashboard, / and the paper is empty",
+          "lines": [
+            {
+              "code": "page.pdf(format=\"A4\")"
+            },
+            {
+              "bad": "pages=1 rows=0  chart_end=False"
+            }
+          ],
+          "bad": ["rows=0"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "export.py",
+      "beats": [
+        {
+          "cap": "Wait until it's ready, / and you get 55 of 80",
+          "lines": [
+            {
+              "code": "wait_for_selector(\"body[data-ready]\")"
+            },
+            "pages=1 rows=55 chart_end=False"
+          ],
+          "bad": ["rows=55"]
+        },
+        {
+          "cap": "Undo the scroll box and / you get all 80 rows",
+          "lines": [
+            "gap",
+            {
+              "code": "main { height: auto; overflow: visible }"
+            },
+            "pages=1 rows=80 chart_end=False"
+          ],
+          "mark": ["rows=80"],
+          "bad": ["chart_end=False"]
+        },
+        {
+          "cap": "Load at the paper's width, / and you get it all",
+          "lines": [
+            "gap",
+            {
+              "code": "viewport={\"width\": 673, \"height\": 800}"
+            },
+            "pages=2 rows=80 chart_end=True"
+          ],
+          "mark": ["chart_end=True"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Your whole page, printed", "Run the script under the video."],
+  "seconds": 25
+}

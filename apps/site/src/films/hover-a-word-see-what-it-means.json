@@ -1,0 +1,76 @@
+{
+  "title": "Show what a metric means where people read it",
+  "page": "/blog/hover-a-word-see-what-it-means/",
+  "made": "2026-12-30",
+  "about": "A report shows a metric's definition when you point at its name. The text is the first sentence of the metric's own description, so make it stand alone.",
+  "steps": [
+    "Someone looks at net sales in a report and asks whether it includes VAT.",
+    "Pointing at the name shows: What customers paid for items, after sale prices, discounts and refunds.",
+    "The metric's description has one line for each fact: definition, question, formula and what is left out, such as shipping and VAT.",
+    "The first sentence of the definition is what shows on hover."
+  ],
+  "note": "Net sales for November 2026 in our public demo, a made-up fashion shop. The description is shortened.",
+  "still": {
+    "hook": "Read it on the number",
+    "art": [
+      ["text", "Net sales", 20, 60, 62, "", "start"],
+      ["text", "€443k", 20, 190, 104, "", "start"],
+      ["box", 60, 226, 560, 204],
+      ["text", "What customers", 340, 304, 58, "ink"],
+      ["text", "paid for items", 340, 380, 58, "ink"],
+      ["ring", 158, 42, 180, 52],
+      ["pointer", 330, 74, 96]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Your team asks: / what is in this number?",
+          "cards": [["Net sales", "€442,643"]]
+        },
+        {
+          "cap": "Point at the name / and read the answer",
+          "cards": [
+            [
+              "Net sales, on hover",
+              "What customers paid for items, after sale prices, discounts and refunds.",
+              "good"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Net sales, its description",
+      "beats": [
+        {
+          "cap": "The text comes from / the metric's own file",
+          "lines": [
+            {
+              "out": "Definition: What customers paid for items, after sale prices, discounts and refunds."
+            },
+            {
+              "out": "Question: How much did we sell, once refunds are taken off?"
+            },
+            {
+              "out": "Left out: shipping, VAT, gift cards, cancelled orders, test orders"
+            }
+          ],
+          "mark": ["Definition"]
+        },
+        {
+          "cap": "So you write it once, / for every report",
+          "mark": ["What customers paid for items"]
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Put the meaning on the number",
+    "How to write a first sentence that stands alone."
+  ],
+  "seconds": 20
+}

@@ -1,0 +1,110 @@
+{
+  "title": "See which numbers your dbt pull request changes",
+  "page": "/blog/data-diff-dbt-pull-request/",
+  "made": "2026-12-30",
+  "about": "One filter in a pull request moves March and April. SQLMesh and Recce show it and still exit 0, so name what should move.",
+  "steps": [
+    "A pull request adds one filter that removes staff orders.",
+    "Built beside production, March goes from 1,860 orders to 1,841 and April from 1,800 to 1,782. Sales move too.",
+    "SQLMesh table_diff and recce run both show differences and still exit with 0.",
+    "Write what should move under expected_changes. Any other metric that moved is a finding."
+  ],
+  "note": "20,000 made-up orders. Plain SQL on DuckDB 2.0.1, SQLMesh 0.237.0 and Recce 1.77.0. The SQL and the pull request text are shortened.",
+  "still": {
+    "hook": "See what your filter moves",
+    "art": [
+      ["box", 0, 10, 640, 130, "ink"],
+      ["mono", "- staff orders", 320, 100, 62, "bad", "middle"],
+      ["box", 0, 190, 276, 260],
+      ["box", 364, 190, 276, 260],
+      ["text", "March", 138, 268, 52, "ink"],
+      ["text", "March", 502, 268, 52, "ink"],
+      ["text", "1,860", 138, 390, 88, "ink"],
+      ["text", "1,841", 502, 390, 88, "ink"],
+      ["arrow", 288, 320, 352, 320],
+      ["ring", 502, 362, 128, 62]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "The pull request",
+      "beats": [
+        {
+          "cap": "Your pull request adds / one filter",
+          "lines": [
+            {
+              "code": "select * from prod"
+            },
+            {
+              "good": "where channel <> 'staff'"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Production beside the branch",
+      "head": ["2026", "Before", "After"],
+      "beats": [
+        {
+          "cap": "Build both, and you see / March move",
+          "rows": [
+            ["Mar orders", "1,860", "1,841"],
+            ["Mar sales", "110,060.00", "108,906.00"]
+          ],
+          "bad": ["1,841", "108,906.00"]
+        },
+        {
+          "cap": "April moves too",
+          "rows": [
+            ["Apr orders", "1,800", "1,782"],
+            ["Apr sales", "106,860.00", "105,841.00"]
+          ],
+          "bad": ["1,782", "105,841.00"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Does a difference fail the job?",
+      "head": ["Command", "Result"],
+      "beats": [
+        {
+          "cap": "Check your report: both / tools exit with 0",
+          "rows": [
+            ["table_diff", "exit 0"],
+            ["recce run", "exit 0"]
+          ],
+          "bad": ["exit 0"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Pull request text",
+      "beats": [
+        {
+          "cap": "Write what should move / in your pull request",
+          "lines": [
+            {
+              "code": "## expected_changes"
+            },
+            {
+              "code": "- net_sales: March and April"
+            },
+            {
+              "code": "  counted staff orders as sales"
+            }
+          ],
+          "mark": ["March and April"],
+          "hold": 0.8
+        }
+      ]
+    }
+  ],
+  "end": ["Choose your diff", "Five ways to diff are compared below."],
+  "seconds": 25
+}

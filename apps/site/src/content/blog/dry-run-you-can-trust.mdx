@@ -1,0 +1,188 @@
+---
+title: "How to build a dry run you can trust"
+description: "For files, copy the folder, run your real code on the copy and show the diff. For a database, roll back. For remote calls, record the writes."
+headline: "How to build a dry run you can trust"
+lede: "Build a preview from your real code, and know what it can miss."
+topic: Tests and tools
+published: 2027-01-03
+related: [blog/ai-agent-approval-what-was-approved, blog/cli-hangs-when-an-agent-runs-it, blog/retry-timeout-duplicate-orders]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You want `--dry-run` to show what the real run will do. For files, copy the folder, run the real code on the copy, and show the diff.
+
+Branches made of `if dry_run:` are a second program that only describes the first one, and the two drift apart.
+
+It matters more now that agents run commands. Your agent reads the dry run, decides it's fine, and runs the command for real. So the preview has to hold everything that will change.
+
+<Flow
+  caption="A preview made by the same code, on a copy."
+  steps={[
+    { icon: "folder", name: "Copy", note: "the folder" },
+    { icon: "play", name: "Run", note: "the real code on the copy" },
+    { icon: "file-text", name: "Diff", note: "copy against original", look: "good" },
+  ]}
+/>
+
+## See what an `if` branch leaves out
+
+Try it with this script. It sets `timeout = 30` to 60 in every `.ini` file. It has both kinds of dry run. It needs only Python:
+
+```python
+import difflib, re, shutil, sys, tempfile
+from pathlib import Path
+
+
+def double_timeout(root, dry_run=False):
+    """Set "timeout = 30" to 60 in every .ini file."""
+    for path in sorted(root.glob("*.ini")):
+        text = path.read_text()
+        if dry_run:
+            if "timeout = 30" in text.splitlines():
+                print("would change", path.name)
+            continue
+        path.write_text(re.sub("timeout = 30", "timeout = 60", text))
+
+
+def preview(root, apply):
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "project"
+        shutil.copytree(root, copy,
+                        ignore=shutil.ignore_patterns(".git", "node_modules"))
+        apply(copy)
+        names = {p.relative_to(side).as_posix()
+                 for side in (root, copy) for p in side.glob("**/*.ini")
+                 if not {".git", "node_modules"} & set(p.relative_to(side).parts)}
+        for name in sorted(names):
+            old, new = [(side / name).read_text().splitlines(True)
+                        if (side / name).exists() else []
+                        for side in (root, copy)]
+            sys.stdout.writelines(
+                difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"))
+
+
+with tempfile.TemporaryDirectory() as folder:
+    project = Path(folder)
+    (project / "api.ini").write_text("timeout = 30\n")
+    (project / "worker.ini").write_text("read_timeout = 300\n")
+
+    print("--- dry run with an if")
+    double_timeout(project, dry_run=True)
+    print("--- dry run on a copy")
+    preview(project, double_timeout)
+```
+
+With Python 3.15.2 it prints:
+
+```text
+--- dry run with an if
+would change api.ini
+--- dry run on a copy
+--- a/api.ini
++++ b/api.ini
+@@ -1 +1 @@
+-timeout = 30
++timeout = 60
+--- a/worker.ini
++++ b/worker.ini
+@@ -1 +1 @@
+-read_timeout = 300
++read_timeout = 600
+```
+
+The `if` branch compares whole lines. The real branch replaces text anywhere, so it also turns `read_timeout = 300` into 600. The first preview says one file will change. The second shows both, and shows the bug before it reaches anything.
+
+## Know where a copy can fool you
+
+Our open-source data stack, Metrics Book, does this for commands that write project files, such as `mb init` and `mb fmt` ([the decision](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/cli.md), [the code](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/output/dry_run.py)). One part needed its own way. We run Prettier through pnpm, which may reinstall `node_modules` in a copy. So for Prettier alone, the dry run asks it on the real folder to list the files it would change (`--list-different`), and shows their names only.
+
+Check these before you trust your own copy:
+
+- **Treat it as a different folder, not a sandbox.** Code that writes to an absolute path, calls an API or sends mail still does. Code that uses relative paths must run with the copy as its working directory.
+- **Skip what's big or private.** Leave out dependencies and caches. A diff prints file contents, so keep files with passwords out of it. But if your code reads what you skipped, the dry run behaves differently.
+- **The toy diff is small on purpose.** It reads only `.ini` files and misses permission changes. A real one compares every file as bytes, lists the changed names (a new empty file has no diff lines) and copes with a missing last newline.
+
+If the code only builds text in memory and writes at the end, you don't need a copy. Return the new contents and diff those.
+
+## Roll back and check your database constraints
+
+Your database's copy is a transaction you never commit. With psycopg 3 that's:
+
+```python
+with db.transaction(force_rollback=True):
+    apply(db)
+    db.execute("set constraints all immediate")
+```
+
+The last line is easy to forget. A constraint declared `deferrable initially deferred` is [checked at commit](https://www.postgresql.org/docs/18/sql-set-constraints.html), and a dry run never commits. On Postgres 18.6, we inserted a refund for an order that doesn't exist. The plain rollback reported success and the real run failed with `ForeignKeyViolation`. With `set constraints all immediate`, the dry run failed too.
+
+The rest of what we tried, with psycopg 3.3.11:
+
+| In the code you preview | What the dry run does |
+|---|---|
+| `db.commit()` | Fails with `ProgrammingError`, and nothing is kept |
+| `db.execute("commit")` | No error, and the row is saved for good |
+| A second connection the code opens itself | No error, and its writes are saved |
+| `create index concurrently` | Fails: it can't run inside a transaction |
+| `alter table` | Holds its lock until the rollback, so another session's `select` timed out |
+| An insert with a `serial` id | The row goes, but the id is [used up](https://www.postgresql.org/docs/18/functions-sequence.html) |
+
+Watch the second and third rows: they're the dangerous ones. The rollback covers only the connection you hand over, so check that your code keeps to that one. A string that ends in `commit;`, as some migration files do, saves its work in the same way, so read what you're about to preview. And because locks and the work itself are real, a dry run of a big change on a busy database can hurt as much as the change. Run it on a restored copy instead.
+
+## Record the writes for remote calls
+
+Another company's API has no rollback for you. What you can do is give your code a client that lets reads through and writes down the writes:
+
+```python
+class Api:
+    def __init__(self):
+        self.projects = {"web": 7}
+
+    def get(self, name):
+        return self.projects.get(name)
+
+    def post(self, path, body):
+        print("SENT", path, body)
+        return {"id": 8}
+
+
+class Recorder:
+    """Reads go through. Writes are written down, not sent."""
+
+    def __init__(self, api):
+        self.get = api.get
+        self.calls = []
+
+    def post(self, path, body):
+        self.calls.append((path, body))
+        return {"id": "<unknown until it runs>"}
+
+
+def add_alert(api, project, limit):
+    project_id = api.get(project)
+    if project_id is None:
+        project_id = api.post("/projects", {"name": project})["id"]
+    api.post("/alerts", {"project": project_id, "limit": limit})
+
+
+dry = Recorder(Api())
+add_alert(dry, "shop", limit=-5)
+for call in dry.calls:
+    print("would send", *call)
+```
+
+```text
+would send /projects {'name': 'shop'}
+would send /alerts {'project': '<unknown until it runs>', 'limit': -5}
+```
+
+Nothing was sent, and the limits of the method are on your screen. The second call needs an id that only the first can give, so it gets a placeholder. Whether `-5` is a legal limit, or whether you're allowed to create a project, only the server knows. If it offers its own validate or dry-run mode, use that. Otherwise, say in the output what wasn't checked. Our remote commands do that with a field, `authorization_checked: false`.
+
+## Give your agent a result to check
+
+Print the result as data: `dry_run: true`, the changed files, the diff and whatever went unchecked.
+
+Then tie the real run to what was read. The folder or the data may have changed since the preview, so print a hash of the diff, and let the real run take it, for example as `--expect <hash>`. The command works the change out again and refuses if the hash differs. This needs output that's the same every time, so keep timestamps and random ids out of the diff.
+
+A dry run costs you a copy of the folder and a second run of the work. When that's more than the command itself, printing the plan is a fair choice, as long as you call it a plan and the real run reads the same plan.

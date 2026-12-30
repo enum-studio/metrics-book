@@ -1,0 +1,98 @@
+{
+  "title": "Pick a semantic layer for your agent",
+  "page": "/blog/semantic-layer-for-ai-agents/",
+  "made": "2026-12-30",
+  "about": "A shop sold 350. Split by product, Cube and Malloy return rows that add up to 850 with no warning, while MetricFlow refuses the question.",
+  "steps": [
+    "Three orders come to 350. The money is on the order, and the products are on its lines.",
+    "Asked for revenue by product, MetricFlow refused: No valid join paths exist.",
+    "Cube Core and Malloy returned shirt 350, hat 300 and mug 200, which add up to 850, with no warning.",
+    "They give the revenue of orders that hold each product. For shirt revenue, define it on the order lines."
+  ],
+  "note": "Made-up orders, run with dbt-metricflow 0.16.0, Cube Core 1.8.49 and Malloy 0.0.443 on DuckDB. All three got revenue and averages by region right, MetricFlow after a model change.",
+  "still": {
+    "hook": "Test it with one question",
+    "art": [
+      ["box", 10, 240, 200, 210, "good", 16],
+      ["text", "350", 110, 372, 80, "ink"],
+      ["text", "sold", 110, 210, 48, "good"],
+      ["box", 390, 60, 240, 390, "bad", 16],
+      ["text", "850", 510, 290, 96, "ink"],
+      ["text", "by product", 510, 28, 44, "bad"],
+      ["icon", "bot", 300, 330, 130, "warn"],
+      ["arrow", 232, 420, 370, 420, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "head": ["Order", "Products", "Amount"],
+      "beats": [
+        {
+          "cap": "Your shop sold 350. / Now split it by product.",
+          "rows": [
+            ["1", "shirt, hat", "100"],
+            ["2", "shirt", "50"],
+            ["3", "shirt, hat, mug", "200"],
+            ["= Total", "", "350"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "MetricFlow",
+      "beats": [
+        {
+          "cap": "MetricFlow refuses / your question",
+          "lines": [
+            {
+              "ask": "revenue by product"
+            },
+            {
+              "good": "No valid join paths exist"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Revenue by product",
+      "most": 850,
+      "beats": [
+        {
+          "cap": "Cube and Malloy answer you / with no warning",
+          "bars": [
+            ["shirt", 350, "350", ""],
+            ["hat", 300, "300", ""],
+            ["mug", 200, "200", ""]
+          ]
+        },
+        {
+          "cap": "Your rows add up to 850, / but you sold 350",
+          "bars": [
+            ["Sum of rows", 850, "850", "low"],
+            ["Real total", 350, "350", "soft"]
+          ],
+          "hold": 0.8
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "For shirt revenue, / define it on your lines",
+          "steps": [
+            ["They answer", "revenue of orders with a shirt"],
+            ["You may mean", "money paid for shirts"],
+            ["So define it", "on the order lines", "good"]
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["Pick the layer that fits", "The post has a pick for each setup."],
+  "seconds": 27
+}

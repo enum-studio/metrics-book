@@ -1,0 +1,101 @@
+{
+  "title": "Split your yearly target so it adds up",
+  "page": "/blog/split-yearly-target-into-months/",
+  "made": "2026-12-30",
+  "about": "Copy last year's dates into a plan and Easter lands in the wrong month. Weight each day by the matching day last year, and the days add up to the year.",
+  "steps": [
+    "A made-up shop doubles its sales before Easter and has a target of 12,000,000 for 2027.",
+    "Easter Sunday was 5 April in 2026 and is 28 March in 2027.",
+    "Copying dates gives March 1,075,000 and April 1,022,222. Moving Easter gives March 1,198,059 and April 898,544.",
+    "Rounding each day on its own gives 12,000,000.25. Handing out the leftover cents gives 12,000,000.00."
+  ],
+  "note": "A made-up shop. The figures are printed by the script in the post.",
+  "still": {
+    "hook": "Plan Easter in its month",
+    "art": [
+      ["box", 0, 40, 280, 300],
+      ["box", 0, 40, 280, 86, "good"],
+      ["text", "March", 140, 103, 56, "ink"],
+      ["text", "28", 140, 282, 140, "ink"],
+      ["box", 360, 40, 280, 300, "soft"],
+      ["text", "April", 500, 103, 56, "ink"],
+      ["text", "5", 500, 282, 140, "ink"],
+      ["strike", 438, 262, 562, 208],
+      ["arrow", 470, 374, 170, 374, "warn", -44],
+      ["text", "Easter 2027", 320, 456, 60, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "Your Easter peak moves: / April 2026, March 2027",
+          "cards": [
+            ["Easter 2026", "5 April"],
+            ["Easter 2027", "28 March", "good"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "2027 plan, same dates",
+      "most": 1198059,
+      "beats": [
+        {
+          "cap": "Copy your dates, and April / gets Easter money",
+          "bars": [
+            ["March", 1075000, "1,075,000", "soft"],
+            ["April", 1022222, "1,022,222", "low"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "2027 plan, Easter moved",
+      "most": 1198059,
+      "beats": [
+        {
+          "cap": "Move your event too, / and March gets it",
+          "bars": [
+            ["March", 1198059, "1,198,059"],
+            ["April", 898544, "898,544", "soft"]
+          ],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The days, added up",
+      "beats": [
+        {
+          "cap": "Round each day alone, / and your year is off",
+          "lines": [
+            {
+              "dim": "target          12,000,000.00"
+            },
+            {
+              "out": "rounded by day  12,000,000.25"
+            }
+          ],
+          "bad": ["12,000,000.25"]
+        },
+        {
+          "cap": "Hand out the last cents, / and your year adds up",
+          "lines": [
+            {
+              "out": "days add up to  12,000,000.00"
+            }
+          ],
+          "mark": ["days add up to  12,000,000.00"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Run it on yours", "The script is under the video."],
+  "seconds": 24
+}

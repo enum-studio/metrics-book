@@ -1,0 +1,77 @@
+---
+title: "Hover a metric in Metrics Book to see what it means"
+description: "Point at a name in a report and read what it means in one sentence. How it works in Metrics Book, and how to write a first sentence that can stand alone."
+headline: "Hover a metric in Metrics Book to see what it means"
+lede: "Show your team what each number means, right where they read it."
+topic: Metrics
+published: 2027-01-03
+related: [glossary/net-sales, blog/two-right-numbers-one-wrong-query, blog/shorten-large-numbers-in-a-table]
+---
+
+import Flow from "../../components/article/drawings/Flow.astro";
+
+Somebody on your team looks at a number and asks "does this include VAT?" You can put the answer on the number: they point at the name, read one sentence and carry on.
+
+<Flow
+  caption="One sentence, written once, shown where your team reads the number."
+  steps={[
+    { icon: "file-text", name: "The metric's file", note: "you write the description once" },
+    { icon: "mouse-pointer-2", name: "Its first sentence", note: "shows on hover in the report", look: "good" },
+    { icon: "search", name: "The same words", note: "in the catalog, in search and for AI agents" },
+  ]}
+/>
+
+In Metrics Book, our open-source BI platform, every metric's name on a report does this. Open the [Management overview](https://demo.metricsbook.io/pages/management/overview?period=last_month) in the demo and rest your pointer on "Net sales" above the first figure. On a phone, tap it: that opens the metric's page, which starts with the same sentence.
+
+> **Total net sales excl VAT**
+> What customers paid for items, after sale prices, discounts and refunds.
+
+Since version 0.8.0 the links inside a definition do the same. On the page for net sales, the formula reads "Net sales before refunds less Refunds". Point at "Refunds" and you read: "Money paid back for bought items after they were ordered." So you can look up a word inside the explanation of another word.
+
+Click to go further, to the metric's page. This video shows an agent and a report giving your team the same number, and the definition behind both:
+
+<Film film="check-a-number" title="Check a number: from the report to its definition" />
+
+## Write each sentence once
+
+The text on hover is the first sentence of the metric's own description. That description stands in the file that defines the calculation, so your team reviews the two together. The same sentence appears in the catalog and in search, and an AI agent reads it before it asks for figures.
+
+Copy this part, whatever tool you use. If you type a tooltip into each report, after a year your team reads different ones.
+
+## Write a first sentence that stands alone
+
+Your one line has to do the work, so it matters what goes first. This was our description of net sales until version 0.7.0, shortened:
+
+```text
+Definition:  What customers paid for items after sale prices, discounts and refunds.
+When to use: To see sales. (then four other metrics to use instead)
+Formula:     ... Gift cards, cancelled and test orders left out. Shipping and VAT excluded.
+Not for:     ... It excludes shipping and VAT ...
+Caveats:     ... Gift cards, cancelled and test orders, shipping and VAT are left out.
+```
+
+The first sentence was fine. After it, the text said three times that VAT is left out, in three places your team has to keep the same. Now each fact has one place:
+
+```text
+Definition:  What customers paid for items, after sale prices, discounts and refunds.
+Question:    How much did we sell, once refunds are taken off?
+Formula:     Net sales before refunds less Refunds, on the day the order was placed.
+Left out:    shipping, VAT, gift cards, cancelled orders, test orders
+Watch out:   Recent weeks read high. A refund counts on the day of the order,
+             so it can still arrive.
+```
+
+Four things help you with the first sentence:
+
+- **Say what is counted, in the reader's words.** "What customers paid for items", not "sum of net line amount".
+- **Open with something other than the name.** "Net sales is the net sales amount" uses up your line.
+- **Save warnings for later.** They need more than one line, and your reader may only want the meaning.
+- **Test it on somebody outside the data team.** Show them the sentence with the name hidden and ask which number it is.
+
+## Send readers to the whole page
+
+Some names need more than one sentence. "Return rate" can mean the share of items or the share of money, and your meeting needs to settle which. There the hover says which of the two this is, and the page has a list called "Looking for another number?" with the other one and its value.
+
+You'd notice two limits. The names in a chart's legend don't react, because the chart is drawn as one picture. And nothing on the page tells you that a name can be pointed at until your pointer is on it. We chose not to put a dotted underline under the names, since a report with one under every heading is hard to read. The price is that your team has to find it once.
+
+To use it in your own project, start the metric's description with its `Definition`, `Question` and `Formula` lines. `mb check` asks for all three, and the first sentence of the definition is what shows on hover. [How to describe a metric](/docs/concepts/metrics/) has the full template.
