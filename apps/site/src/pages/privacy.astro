@@ -1,0 +1,121 @@
+---
+// The Privacy page: what the visitor counter (COUNTER in src/links.ts) keeps,
+// what it does not, and the switch that stops it in this browser. The counter
+// is Umami, which reads the stored value "umami.disabled" itself. Each claim
+// here is what Umami 3.5 stores as we run it; check them again when it is
+// raised. test_privacy.py holds the page, the switch and the counter together.
+import Page from "../components/Page.astro";
+import { LINKS } from "../links";
+
+const title = "Privacy | Metrics Book";
+const description =
+  "What metricsbook.io counts when you visit, what it does not, and the switch that turns it off. No cookies, no ads.";
+
+const kept = [
+  "The address of the page you opened, its title, and the time",
+  "The address of the page that linked you here, if your browser tells us",
+  "Your country, language, browser, system, kind of device and screen size",
+  "A click on a link to the live demo or to GitHub",
+];
+---
+
+<Page title={title} description={description} path="/privacy/">
+  <article class="privacy">
+    <h1>We count visits, without cookies.</h1>
+    <p class="first">
+      We want to know which pages people read. So metricsbook.io and its docs count visits with{" "}
+      <a href={LINKS.umami}>Umami</a>, an open-source counter we run on our own server in the EU.
+    </p>
+
+    <h2>What we keep</h2>
+    <ul>
+      {kept.map((line) => <li>{line}</li>)}
+    </ul>
+
+    <h2>How we tell visitors apart</h2>
+    <p>
+      Umami turns your IP address and browser into a code, and keeps the code. We do not keep the address in the counts.
+      The code changes every month, so we cannot follow you from one month to the next.
+    </p>
+
+    <h2>What we do not do</h2>
+    <p>
+      We set no cookies, show no ads and sell nothing we count. No analytics company gets the counts. The counter's
+      traffic goes through Cloudflare, which sees your IP address as it passes the request on.
+    </p>
+
+    <h2>How long we keep it</h2>
+    <p>We keep the counts, and daily copies of them, for as long as we run the site.</p>
+
+    <h2>Turn it off</h2>
+    <p>
+      The switch stores one setting in this browser, and nothing is counted from then on. It covers the docs too.
+    </p>
+    <button type="button" class="btn btn-secondary" data-counter-switch aria-pressed="false" hidden>
+      Do not count my visits
+    </button>
+    <p class="state" role="status" data-counter-state></p>
+    <noscript><p class="state">Without JavaScript, nothing is counted.</p></noscript>
+
+    <h2>Who is responsible</h2>
+    <p>
+      Enum Studio ApS, the company behind Metrics Book. The counts name nobody. If you have a question
+      about them,{" "}
+      <a href={LINKS.enumStudioContact}>write to us</a>.
+    </p>
+    <p>
+      This page covers metricsbook.io and its docs. The counter is not on the live demo, and no Metrics Book you install
+      sends us anything.
+    </p>
+  </article>
+</Page>
+
+<script>
+  import "../scripts/counter-switch.ts";
+</script>
+
+<style>
+  .privacy {
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: clamp(3.5rem, 8vw, 7rem) var(--space-6) 0;
+  }
+  h1 {
+    font-size: var(--type-display);
+    line-height: 1.08;
+    letter-spacing: -0.022em;
+  }
+  h2 {
+    margin-top: var(--space-8);
+    font-size: var(--type-heading);
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  p,
+  ul {
+    margin: var(--space-3) 0 0;
+    font-size: var(--type-body);
+    line-height: 1.6;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+  .first {
+    margin-top: var(--space-6);
+    font-size: var(--type-lede);
+  }
+  ul {
+    padding-left: var(--space-5);
+  }
+  li + li {
+    margin-top: var(--space-2);
+  }
+  .btn {
+    margin-top: var(--space-5);
+  }
+  .btn[hidden] {
+    display: none;
+  }
+  .state:empty {
+    display: none;
+  }
+</style>

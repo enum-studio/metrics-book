@@ -45,6 +45,7 @@ PAGES = [
     "/plan/notes/",
     "/pricing/",
     "/manifesto/",
+    "/privacy/",
     "/compare/",
     "/compare/power-bi/",
     "/compare/tableau/",

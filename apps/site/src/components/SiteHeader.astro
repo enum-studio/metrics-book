@@ -159,7 +159,7 @@ const chevron =
             <div class="note">
               <b>See it on sample data</b>
               <p>The demo is open to anyone, with no sign-in.</p>
-              <a class="btn btn-primary btn-small" href={LINKS.demo}>Open the live demo</a>
+              <a class="btn btn-primary btn-small" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
             </div>
           </div>
         </div>
@@ -199,11 +199,11 @@ const chevron =
     <div class="end">
       <slot name="tools" />
       <ThemeSwitch />
-      {repository && <a class="plain github" href={repository}>
+      {repository && <a class="plain github" href={repository} data-umami-event="github">
             <Logo name="GitHub" size={16} />
             GitHub
           </a>}
-      <a class="btn btn-primary btn-small" href={LINKS.demo}><span class="long">Open the live demo</span><span class="short">Live demo</span></a>
+      <a class="btn btn-primary btn-small" href={LINKS.demo} data-umami-event="demo"><span class="long">Open the live demo</span><span class="short">Live demo</span></a>
       {
         phoneMenu && (
           <details class="phone" data-phone-menu>
