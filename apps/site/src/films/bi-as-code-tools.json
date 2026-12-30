@@ -1,0 +1,93 @@
+{
+  "title": "Check what Superset restores from git",
+  "page": "/blog/bi-as-code-tools/",
+  "made": "2026-12-30",
+  "about": "Superset 6.1.0 answers OK when you import a committed dashboard with overwrite, but the changed metric and chart title stay as they were.",
+  "steps": [
+    "You commit a Superset dashboard export, then change its metric to SUM(amount) + 1 and a chart title on screen.",
+    "You import the committed export with overwrite, and Superset answers OK.",
+    "The metric is still SUM(amount) + 1 and the title is still Changed on screen.",
+    "An assets export sent to the assets import put both back. It also writes over what's on screen."
+  ],
+  "note": "We ran this on Superset 6.1.0 with a test database. The commands are shortened.",
+  "still": {
+    "hook": "Check what git brings back",
+    "art": [
+      ["text", "in git", 0, 42, 46, "soft", "start"],
+      ["box", 0, 62, 520, 100],
+      ["mono", "SUM(amount)", 34, 132, 58, "ink"],
+      ["arrow", 130, 180, 130, 268],
+      ["text", "import: OK", 190, 240, 50, "good", "start"],
+      ["text", "on screen", 640, 300, 46, "soft", "end"],
+      ["box", 0, 320, 640, 120],
+      ["mono", "SUM(amount) + 1", 30, 400, 56, "ink"],
+      ["ring", 519, 382, 92, 54]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Superset 6.1.0",
+      "beats": [
+        {
+          "cap": "You commit a dashboard, / then edit it on screen",
+          "lines": [
+            {
+              "dim": "# committed: SUM(amount)"
+            },
+            {
+              "dim": "# then edited on screen"
+            }
+          ]
+        },
+        {
+          "cap": "You import your file, / with overwrite",
+          "lines": [
+            "gap",
+            {
+              "code": "POST /dashboard/import/  overwrite=true"
+            },
+            {
+              "out": "{'message': 'OK'}"
+            }
+          ],
+          "mark": ["'OK'"]
+        },
+        {
+          "cap": "You get OK, but the edits / stay on screen",
+          "lines": [
+            "gap",
+            {
+              "out": "SUM(amount) + 1"
+            },
+            {
+              "out": "Changed on screen"
+            }
+          ],
+          "bad": ["SUM(amount) + 1", "Changed on screen"],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "After each import",
+      "head": ["", "Dashboard", "Assets"],
+      "beats": [
+        {
+          "cap": "Commit your assets export / to get both back",
+          "rows": [
+            ["Metric", "SUM + 1", "SUM"],
+            ["Title", "Changed", "Revenue"]
+          ],
+          "mark": ["SUM", "Revenue"]
+        },
+        {
+          "cap": "It also writes over / your screen edits"
+        }
+      ]
+    }
+  ],
+  "end": ["Keep your BI in git", "One pick per team, in the post."],
+  "seconds": 22
+}

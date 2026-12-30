@@ -1,0 +1,79 @@
+{
+  "title": "See what a typo does to your deny rule",
+  "page": "/blog/cerbos-opa-cedar-openfga/",
+  "made": "2026-12-30",
+  "about": "One rule that takes access away, with closed misspelled, written for five authorization tools. Three let the closed order be read.",
+  "steps": [
+    "A rule says nobody reads closed orders, but closed is written as clsoed.",
+    "Cerbos by default, OPA and Cedar let a closed order be read. OpenFGA and Postgres refuse to load the typo.",
+    "Cerbos with strict evaluation refuses closed orders and open ones too, so test that an open order is allowed.",
+    "For OPA, opa check --schema catches the typo. For Cedar, cedar validate does."
+  ],
+  "note": "Made-up shop, run on Cerbos 0.58.0, OPA 1.23.3, Cedar 4.16.0, OpenFGA 1.23.1 and Postgres 18.6. For OpenFGA a relation was misspelled. OPA needs a JSON Schema you write.",
+  "still": {
+    "hook": "Choose by where facts live",
+    "art": [
+      ["tile", "lock", 320, 80, 150, "warn"],
+      ["arrow", 250, 150, 120, 230],
+      ["arrow", 320, 165, 320, 230],
+      ["arrow", 390, 150, 520, 230],
+      ["tile", "database", 110, 310, 150],
+      ["tile", "braces", 320, 310, 150, "good"],
+      ["tile", "network", 530, 310, 150],
+      ["text", "rows", 110, 438, 52],
+      ["text", "app", 320, 438, 52, "good"],
+      ["text", "sharing", 530, 438, 52]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Deny rule: no reading clsoed orders",
+      "head": ["Tool", "Order read?"],
+      "beats": [
+        {
+          "cap": "Say your deny rule / spells closed as clsoed",
+          "rows": [
+            ["Cerbos, default", "yes"],
+            ["OPA", "yes"],
+            ["Cedar", "yes"]
+          ]
+        },
+        {
+          "cap": "With three of these, your / closed order gets read"
+        },
+        {
+          "cap": "Two refuse to load / the typo at all",
+          "rows": [
+            ["OpenFGA", "doesn't load"],
+            ["Postgres", "doesn't load"]
+          ],
+          "mark": ["doesn't load"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "What catches the typo",
+      "head": ["Tool", "Catches it"],
+      "beats": [
+        {
+          "cap": "So check your rules / against a schema",
+          "rows": [
+            ["OPA", "opa check"],
+            ["Cedar", "cedar validate"]
+          ],
+          "mark": ["cedar validate", "opa check"]
+        },
+        {
+          "cap": "In Cerbos strict mode, / test your open orders too",
+          "rows": [["Cerbos, strict", "an allow test"]],
+          "mark": ["an allow test"],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Pick your rule engine", "All five are compared in the post."],
+  "seconds": 22
+}
