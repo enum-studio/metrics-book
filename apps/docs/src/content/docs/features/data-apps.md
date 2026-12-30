@@ -1,6 +1,6 @@
 ---
 title: Data apps
-description: A data app is a small app built around one team's job, on your governed metrics. It answers a question, helps a decision and leads to an action. Build it as a page or as an HTML file.
+description: "A data app is a small app for one team's job, on your governed metrics: a question, a decision and an action. Build it as a page or as an HTML file."
 ---
 
 ## Start from a job, not a chart

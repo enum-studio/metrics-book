@@ -1,6 +1,6 @@
 ---
 title: Access
-description: People sign in as themselves and an agent asks as the person using it. Cerbos checks every request against policies in your git repository before any data is read.
+description: People sign in as themselves and an agent asks as its user. Cerbos checks every request against policies in your git repository before any data is read.
 ---
 
 ## Decide who reads each dataset

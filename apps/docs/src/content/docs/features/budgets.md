@@ -1,6 +1,6 @@
 ---
 title: Budgets
-description: A metric's target owners set each day, month, quarter or year in Metrics Book. Each write is checked and logged, and where the metric has a plan, every page, agent and API reads it there.
+description: A target that a metric's owners set by day, month, quarter or year. Each write is checked and logged; pages, agents and the API read it as the plan.
 ---
 
 ## Set the plan beside the metric

@@ -1,6 +1,6 @@
 ---
 title: Build your own frontend
-description: Sign a person in to a frontend of your own in five steps, then serve the web app whole, turn off sections, or replace it with your own on the same governed contract.
+description: Sign a person in to your own frontend in five steps, then serve the web app whole, turn off sections, or replace it on the same governed contract.
 ---
 
 Metrics Book runs headless. The web app is one client of the API, and a project can serve it, turn off sections of it, or turn it off and bring its own frontend. Access does not change: Cerbos, row rules, masking and audit run in the API, so every frontend sees exactly what its credential may see. A frontend the project declares as an app signs each person in and shows them their own numbers; one that calls as a service account shows every viewer what that account may see.

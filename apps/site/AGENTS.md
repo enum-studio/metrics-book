@@ -71,6 +71,18 @@ verified-sources commit with the pin. It imports dlt's private
   `scripts/page-files.mjs` from the built pages. A page's title and
   description are what a search result and an assistant show, so write them
   to stand alone. The docs keep their own under `/docs/`.
+- What search engines read beyond the text is in `src/lib/seo.ts`: a title
+  past 60 characters loses "| Metrics Book", each page under the front one
+  gets a breadcrumb under its name there (name a new product page), and the
+  front page names the organisation, the site and the software. The docs' own
+  head writes theirs (`apps/docs/src/components/Head.astro`). Schema says only
+  what the page shows or links: no rating, review or person.
+- `sitemap.xml` dates blog posts only, by `updated` or `published`. The image
+  build has no git history, so no other page has a true date.
+- `/blog/rss.xml` is the blog's feed. A post and a glossary term link the ones
+  before and after them under "Keep reading".
+- `nginx.conf` compresses text and sends `/x/index.html` to `/x/`.
+  `src/pages/test_search.py` holds all of this.
 - Every address the page links to is in `src/links.ts`; `src/links.test.ts`
   fails when a docs link has no page. A link with nothing real behind it is
   left out.
@@ -110,7 +122,10 @@ verified-sources commit with the pin. It imports dlt's private
 12. A drawing in a post is a component in `components/article/drawings/`: bars,
     days, lanes or two programs talking. It shows one idea and reads without
     colour. Use one of these before you draw a new kind.
-13. Without a post `/blog/` isn't built and no menu may link it;
+13. Draw the page's shared picture: `uv run python
+    apps/cli/scripts/site_social.py` writes it to `public/og/`. Run it again
+    when a headline or a cover changes. Without one the page shows `og.png`.
+14. Without a post `/blog/` isn't built and no menu may link it;
     `test_page_list.py` holds both.
 
 ## Make a film

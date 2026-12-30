@@ -22,7 +22,7 @@ const path = `/glossary/${entry.id}/`;
 const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.replace(".", "/")}`;
 ---
 
-<Page title={`${word.title} | Metrics Book`} description={word.description} path={path}>
+<Page title={`${word.title} | Metrics Book`} description={word.description} path={path} crumb={word.term}>
   <script
     slot="head"
     type="application/ld+json"
