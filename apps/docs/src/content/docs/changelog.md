@@ -7,13 +7,19 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- **The sidebar takes your brand's colour.** It is now a deep version of your palette's main colour, with white pages beside it, in light and dark mode. Orange, yellow and olive have no good deep version, so those brands get a near-black sidebar with the current page in their own colour. Every text on it stays readable, whatever the colour. Reports, PDFs and exports do not change. [The sidebar](/docs/guides/appearance/#set-typography-shape-and-colour-mode)
+Nothing yet.
+
+## 0.10.0 (2026-12-31)
+
+Project format 7. To upgrade: `mb upgrade 0.10.0`. This is a breaking change.
+
+- **The sidebar takes your brand's colour.** It is now a deep version of your palette's main colour, with white pages beside it, in light and dark mode. Orange, yellow and olive have no good deep version, so those brands get a near-black sidebar with the current page in their own colour. Every text on it stays readable, whatever the colour. A page printed from the browser keeps it. Reports, PDFs and exports do not change. [The sidebar](/docs/guides/appearance/#set-typography-shape-and-colour-mode)
 - **Your sidebar changes at this upgrade, unless you have set its style.** To keep the light one, add `components: { rail: { style: light } }` under `brand:` in `stack.yml`. A project that sets `light` or `dark` sees no change. If your logo would not be readable on the new colour, the sidebar keeps your palette's own colours and `mb check` warns with the fix, such as a `brand/logo-dark.svg`. With `material: glass`, the phone's top bar is now solid in the sidebar's colour, and `style: light` keeps it frosted.
 - **The phone menu opens without a frame around your logo.** An iPhone drew the keyboard's focus frame there, because the logo is the menu's first link.
 - **A palette's `selected` colours now mark Home too.** Until now they marked every current item in the sidebar but Home.
 - **`codex mcp add` ends cleanly on a project that is open without sign-in,** such as the public demo. The connector still told a client where to sign in, although such a project takes no new client, so Codex ended with "Dynamic client registration not supported". It now offers no sign-in there. Nothing changes on a project where people sign in.
 - **A Page refuses a filter it cannot read.** `get_page`, the page read of the API and every export left out an unknown filter and read `last month` as the Page's own period, without a word, so an agent could quote the wrong month. They now refuse, and the refusal says what the Page takes and gives a call that works. `get_page` and the Markdown export also refuse a value that no row has, such as a misspelled country, and a currency the numbers are not in. [Filters in a call](/docs/guides/pages/#filters-in-a-call)
-- **Check what your own client sends.** A call that worked before can now answer 400: an unknown filter (`pages.filter_not_offered`), a period or comparison that is no name the Page knows (`pages.filter_value_unknown`), and a `parameter` for a Page that is not about one entity (`pages.parameter_unused`). Leave such a filter out to get the answer you got before. Links in the web app still open: a period or filter the Page no longer has is left out there, as before.
+- **Upgrade notes.** Check what your own client sends. A call that worked before can now answer 400: an unknown filter (`pages.filter_not_offered`), a period or comparison that is no name the Page knows (`pages.filter_value_unknown`), and a `parameter` for a Page that is not about one entity (`pages.parameter_unused`). Leave such a filter out to get the answer you got before. Links in the web app still open: a period or filter the Page no longer has is left out there, as before.
 - **A period may be sent as a list of one,** as a dimension's value is: `{"period": ["last_month"]}`. It was read as the default.
 - **An assistant's `search` refuses a label the project does not have** and names the ones there are, where it answered an empty list.
 
