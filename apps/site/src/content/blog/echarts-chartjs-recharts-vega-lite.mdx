@@ -1,6 +1,6 @@
 ---
 title: "The best JavaScript chart libraries for dashboards in 2027"
-description: "One chart in six libraries: lines of code, bundle size, drawing on a server without a browser and 100,000 points. ECharts and Chart.js suit most dashboards."
+description: "Our pick is ECharts. Compare it with Chart.js, Recharts, Vega-Lite, Plot and D3 on size, speed, server pictures and missing months, with our test figures."
 headline: "The best JavaScript chart libraries for dashboards in 2027"
 lede: "Pick the chart library that fits your dashboard, and keep every month on it."
 topic: Choosing tools
@@ -9,36 +9,68 @@ related: [blog/last-year-line-wrong-month, blog/shorten-large-numbers-in-a-table
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-You want charts your team can read, from a library that fits your app. Here's our pick for each situation:
+A chart library turns your numbers into lines and bars in a web page. For a dashboard, our pick is ECharts. It draws the line and bar charts in Metrics Book, the free, open-source data stack that we make, in the browser and in the pictures our server sends.
 
-- **You also draw pictures on a server:** ECharts.
-- **You want ready-made charts in the smallest bundle:** Chart.js.
+ECharts is a good first choice when your team needs many kinds of chart and wants the same picture in an email or an AI agent's answer. It costs you a larger download than some of the others, and a little work on legends and screen readers. We tell you exactly how much below.
+
+If what you want is a finished dashboard, you can skip the library. Metrics Book has the charts, the filters and the numbers behind them ready, and you can build your own pages on its API.
+
+## Pick the library that fits your app
+
+- **You want many chart types and pictures from a server:** ECharts.
+- **You want a few common charts in a small download:** Chart.js.
 - **Your React app only draws charts in the browser:** Recharts.
-- **You want a chart described as data:** Vega-Lite.
-- **You're doing quick analysis:** Observable Plot.
-- **You need a chart that no library has:** D3.
+- **You want each chart stored as plain data:** Vega-Lite.
+- **You're exploring data or writing an analysis:** Observable Plot.
+- **You need a drawing that no library has:** D3.
+- **You want a dashboard your team can open today:** Metrics Book, with ECharts inside.
 
-We built one chart in all six: this year's line with April missing, last year dotted, and a label at the end of this year's line. We use ECharts in our open-source data stack, Metrics Book. Whichever you take, fill in missing months yourself. With month names as labels, all six silently left April off the axis when its row was missing.
+## See why the choice matters more now
 
-| Tool | Best for | Watch out for | Price | Licence |
-|---|---|---|---|---|
-| [ECharts](https://github.com/apache/echarts/blob/6.1.0/LICENSE) 6.1.0 | Many chart types, server pictures | Importing all of it | Free | Apache 2.0 |
-| [Chart.js](https://github.com/chartjs/Chart.js/blob/v4.6.4/LICENSE.md) 4.6.4 | Small, common charts | Canvas only; labels need a plugin | Free | MIT |
-| [Recharts](https://github.com/recharts/recharts/blob/v3.11.3/LICENSE) 3.11.3 | React apps | Empty output on the server | Free | MIT |
-| [Vega-Lite](https://github.com/vega/vega-lite/blob/v6.5.0/LICENSE) 6.5.0 | Charts written as JSON | Largest bundle | Free | BSD 3-Clause |
-| [Observable Plot](https://github.com/observablehq/plot/blob/v0.6.19/LICENSE) 0.6.19 | Exploring data | No built-in zoom | Free | ISC |
-| [D3](https://github.com/d3/d3/blob/v7.9.2/LICENSE) 7.9.2 | Custom drawings | You build everything | Free | ISC |
+A chart used to be something a person wrote, looked at and fixed. Now you can ask Claude Code, Codex or Cursor for ten charts before lunch. These six libraries are all well known, so your agent is likely to give you something that draws.
 
-These were the newest versions on 29 December 2026.
+The hard part moved. You now need a library whose mistakes are easy to spot and whose charts your agent can change without rewriting them. It should also hand a picture to someone with no browser open. A chat answer, a Monday email and a PDF all need that.
 
-## Add missing months before you draw
+## Ask six questions of any chart library
 
-Check this first, whichever you pick. When April has no sales, your database query usually returns no April row at all. We dropped the row and drew all six again. Every chart went from March straight to May, with one unbroken line and no April on the axis, and no warning.
+Ask these of every library on your list, ours included.
 
-With real dates on a time axis it's harder to spot: the three we tried (ECharts, Vega-Lite and Plot) kept April on the axis and drew a straight line across it.
+1. **What does it do with a missing month?** This one can change what your team believes, so test it first.
+2. **Can it draw without a browser?** You'll need that for email, chat and agents.
+3. **What does it add to your page?** Measure with the parts you import.
+4. **How much is a setting, and how much is code you write?** Code you write is code you keep.
+5. **Can a keyboard and a screen reader use it?** Some of your readers need that.
+6. **How does it cope with your largest result?** Count the points your biggest chart really draws.
 
-So build the list of months yourself and fill it from the result:
+## Compare the six libraries
+
+We built one chart in all six: this year's sales as a line with April missing, last year dotted, and a label at the end of this year's line. These are the figures from that one chart.
+
+| Library | Best for | Lines we wrote | Download, gzipped | 100,000 points | Price and licence |
+|---|---|---|---|---|---|
+| ECharts 6.1.0 | Dashboards with many chart types | 30 | 166 KB | 53 ms on canvas | Free, [Apache 2.0](https://github.com/apache/echarts/blob/6.1.0/LICENSE) |
+| Chart.js 4.6.4 | A few common charts | 47 | 53 KB | 29 ms | Free, [MIT](https://github.com/chartjs/Chart.js/blob/v4.6.4/LICENSE.md) |
+| Recharts 3.11.3 | React apps | 28 | 182 KB, React included | 149 ms | Free, [MIT](https://github.com/recharts/recharts/blob/v3.11.3/LICENSE) |
+| Vega-Lite 6.5.0 | Charts kept as JSON | 35 | 290 KB, Vega included | 112 ms on canvas | Free, [BSD 3-Clause](https://github.com/vega/vega-lite/blob/v6.5.0/LICENSE) |
+| Observable Plot 0.6.19 | Analysis | 27 | 95 KB | 42 ms | Free, [ISC](https://github.com/observablehq/plot/blob/v0.6.19/LICENSE) |
+| D3 7.9.2 | Custom drawings | 45 | 21 KB | 23 ms, path only | Free, [ISC](https://github.com/d3/d3/blob/v7.9.2/LICENSE) |
+
+All six are free to use. These were the newest versions of each on 31 December 2026, when we checked the package registry. We ran the tests on 29 December.
+
+The download column is our chart bundled with esbuild, minified and compressed. The lines are one file per library, formatted the same way, with blank lines and comments left out.
+
+## Keep every month on your chart
+
+Do this first, whichever library you take. When your shop has no sales in April, a database query usually returns no April row at all. Your result says February 97, March 108, May 117, and the chart draws what it's given.
+
+We dropped the April row and drew all six again, with month names as labels. All six charts went from March straight to May, in one unbroken line, with April gone from the axis and no warning. A reader sees steady growth where there was a hole.
+
+With real dates on a time axis it's harder to see. We tried that with ECharts, Vega-Lite and Plot. All three kept April on the axis and drew a straight line across it, as if the month had a value.
+
+The fix is yours to make, and it's short. List every month you want to show and fill each one from the result. Put `null` in the gaps:
 
 ```js
 const rows = months.map(
@@ -46,44 +78,61 @@ const rows = months.map(
 );
 ```
 
-With a `null` in place, ECharts, Chart.js, Recharts, Vega-Lite and Plot left a gap with their default settings. D3 didn't. Its line generator [treats every point as defined](https://github.com/d3/d3-shape/blob/v3.2.1/src/line.js) unless you say otherwise, and in JavaScript `null` becomes 0 in arithmetic. Compare the same five values with and without `.defined()`:
+<Flow
+  caption="Make the list of months yourself, so a quiet month still has its place."
+  steps={[
+    { icon: "calendar", name: "Every month", note: "your list" },
+    { icon: "database", name: "The result", note: "April has no row" },
+    { icon: "circle-check", name: "Fill the gaps", note: "April is null" },
+    { icon: "chart-line", name: "The chart", note: "shows a gap" },
+  ]}
+/>
 
-```js
-// gap.mjs
-import { line } from "d3-shape";
+With `null` in place, ECharts, Chart.js, Recharts, Vega-Lite and Plot left a gap with their default settings. D3 is the one to watch. Its line generator [treats every point as defined](https://github.com/d3/d3-shape/blob/v3.2.1/src/line.js) until you say otherwise, and JavaScript reads `null` as 0 in arithmetic.
 
-const sales = [90, 97, 108, null, 117];
-const path = line()
-  .x((value, i) => i * 10)
-  .y((value) => value);
+So our D3 line dived to zero at April. Adding `.defined()` told D3 to leave April out, and May's value of 117 then stood on its own. Turn on point markers, so a single month between two gaps stays visible.
 
-console.log(path(sales));
-console.log(path.defined((value) => value != null)(sales));
-```
+A `null` can also mean two different things. Your shop may have sold nothing in April, which is a zero, or the April data may never have arrived, which is a gap. Decide which with the person who knows the data, and write it down.
 
-```sh
-npm install d3-shape@3.2.1 && node gap.mjs
-```
+## 1. ECharts, our pick
 
-```text
-M0,90L10,97L20,108L30,0L40,117
-M0,90L10,97L20,108M40,117Z
-```
+ECharts is an open-source charting library from the Apache Software Foundation. You describe a chart in one object, called the option: the axes, the series, the legend, the tooltip. ECharts draws it as SVG or on a canvas.
 
-The first path dives to 0 at the fourth point. The second lifts the pen. Its last value now stands alone, `M40,117Z`. To see a single point between two gaps, turn on point markers.
+**Why it's good.** One object holds the whole chart. A person can read it, and an agent can write it and change one key without touching the rest. It works with any framework, or with none. Here's why we took it for a whole product.
 
-## Compare lines of code and bundle size
+### Draw the same chart on your server
 
-Each program is one file that draws the chart, formatted with Prettier. We counted non-blank lines, imports included, and bundled it with esbuild 0.28.2, minified, then gzipped. The package has `"type": "module"`. With `"commonjs"`, esbuild keeps code you don't use, and D3 goes from 21 KB to 47.
+ECharts draws without a browser. You switch on [its server mode](https://echarts.apache.org/handbook/en/how-to/cross-platform/server) and ask for an SVG string. The handbook says this mode needs no other packages.
 
-| Tool | Lines | Gzipped | The end label is |
-|---|---|---|---|
-| ECharts | 30 | 166 KB | a setting, `endLabel` |
-| Chart.js | 47 | 53 KB | a plugin you write |
-| Recharts | 28 | 182 KB | a label function |
-| Vega-Lite | 35 | 290 KB | a third layer with a transform |
-| Plot | 27 | 95 KB | `Plot.selectLast` |
-| D3 | 45 | 21 KB | text you place |
+That's how Metrics Book gives an AI agent a picture. The server builds the option, [draws it as SVG and turns it into a PNG](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/metric-values.ts) when asked. So an agent can read the chart a person sees, with the same colours.
+
+Two things to know when you try it. SVG comes straight out of ECharts, while a PNG needs a converter; we use resvg. And close the chart with `dispose()` when you're done. Without it, our small script wrote its picture and was still running a minute later, held open by a timer.
+
+### Reach for another chart type without another library
+
+The 6.1.0 source holds [23 kinds of series](https://github.com/apache/echarts/tree/6.1.0/src/chart). Besides lines, bars and pies you get funnels, heatmaps, maps, Sankey flows, treemaps, gauges and candlesticks. There's also a custom series where you draw each mark yourself.
+
+That counts on the day somebody asks for a funnel. You add it to the same chart code, with the same colours and tooltip.
+
+### Label a line with one setting
+
+Our test chart needed a name and value at the end of this year's line. In ECharts that's `endLabel`, a setting. Plot has a short helper for this. In the other four we had to add code.
+
+Small things like this add up over 30 charts. Each setting you use is code you don't maintain.
+
+### Draw a long series quickly enough
+
+We drew one line of 100,000 points, with markers and animation off, in headless Chrome on a recent Mac. ECharts took 53 ms on canvas and 72 ms as SVG, both under a tenth of a second. Metrics Book's screens use the SVG one.
+
+D3, Chart.js and Plot were faster in the same test, and Vega-Lite and Recharts were slower. ECharts is fast enough for a dashboard, so choose it for the other reasons. When your data outgrows the screen, ECharts has [a `sampling` setting](https://echarts.apache.org/en/option.html#series-line.sampling) that thins a line, and its `lttb` choice keeps the trend and the peaks. We haven't measured it.
+
+These are the middle of three runs on a machine doing other work, so compare them roughly. A phone is much slower.
+
+### Import only the parts you draw
+
+This is the one setting to get right. Importing all of ECharts gave us a 380 KB download. Importing `echarts/core` and registering only the parts our chart used gave 166 KB.
+
+Metrics Book loads ECharts [in one file](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/charts/echarts.ts) that names each chart type and component. If a chart asks for a part that isn't on the list, the code check fails.
 
 <Bars
   caption="The same chart, bundled and gzipped, 29 December 2026. Recharts includes React and React DOM."
@@ -99,117 +148,117 @@ Each program is one file that draws the chart, formatted with Prettier. We count
   ]}
 />
 
-If your app already ships React, Recharts adds 114 KB. ECharts is the one where the import line matters most: `import * as echarts from "echarts"` more than doubles it. Import `echarts/core` and register the parts you draw, as [we do in one file](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/charts/echarts.ts).
+### Know what we gave up
 
-## Get to know each library
+A product finds the rough edges that a demo misses. These are ours, from the decisions we wrote down while building reports.
 
-### ECharts
+- **The download is bigger than Chart.js.** 166 KB against 53 KB for the same chart. If your app already has React, Recharts adds 114 KB.
+- **A wrapped legend can cover the plot.** On a phone, long legend names wrap onto more lines, and ECharts keeps the plot where it was. Each of our reports measures the legend and moves the plot down.
+- **The screen reader text needed work.** Accessibility is [switched off until you turn it on](https://echarts.apache.org/handbook/en/best-practices/aria). The description it generated for us read "the 0 series" and raw numbers, so we wrote our own.
+- **The keyboard is yours to build.** We added arrow keys that move along the points and read each tooltip aloud. Recharts has keyboard support built in.
+- **Line markers need a setting in dark mode.** The default hollow dot showed a white centre, so we use solid ones.
+- **Street maps took a second library.** ECharts draws country outlines. For streets we added MapLibre.
 
-You configure this charting engine with one large option object. What sets it apart is that the same option draws in the browser and on a server.
+With all that, we'd pick it again for a dashboard: one engine draws most of the charts on screen, in the reports and in the server pictures.
 
-It's for dashboards with many chart types. Look elsewhere if you want to restyle every mark in CSS or JSX, or if 166 KB is too much for your page.
+### Skip the library if you want the dashboard
 
-### Chart.js
+A library draws the last step. Before it, somebody has to load the data, build the tables, agree what net sales means, decide who sees which rows and build the filters. With Metrics Book, which we make, those sit together with the charts on one server, and it's free and open source, Apache 2.0.
 
-A canvas library with a short list of common charts. It's small and quick to learn, for internal tools and simple dashboards.
+<Shot
+  shot="overview"
+  alt="The management overview of the sample shop in Metrics Book: net sales, orders and profit against plan."
+/>
 
-Look elsewhere if you need SVG, or if labels on lines matter a lot to you. Our label was a plugin that finds the last point and writes on the canvas.
+- **Charts you write as a short file.** A [page](/docs/features/dashboards/) names its metrics and its tiles, trends, tables and maps. Your agent edits the file, a check tests it, and it goes live when a person merges the change.
+- **Missing months handled.** In a [page's trend](/docs/guides/pages/#arrange-sections-filters-and-exports), a step without rows is a gap.
+- **Filters and downloads included.** Readers pick a period, filter, save a view and download a chart or its numbers.
+- **The same access on every number.** A reader sees only what their roles allow, in the chart and in the export.
+- **Your own screens when you want them.** Keep our web app, turn parts of it off, or [build your own frontend](/docs/guides/build-your-own-frontend/) on the API with our typed client. Then you can draw with any library on this list.
 
-### Recharts
+The price of that is a server to run and a metric to define before it shows on a chart.
 
-React components: `<LineChart>` with `<Line>` inside. What sets it apart is that a chart reads like the rest of a React app, and it took few lines. If you render pages on a server, the chart is missing from the server's HTML, for now.
+**Choose ECharts if** you're building a dashboard into your own product, with several chart types and pictures that leave the browser. **Choose Metrics Book if** your team wants the numbers more than the chart code.
 
-### Vega-Lite
+## 2. Chart.js, for a few plain charts
 
-You describe the chart as JSON, and it compiles to Vega, which draws it. That makes a chart easy to store, check and have a program write.
+Chart.js draws the common charts on a canvas. Its docs list [line, bar, bubble, doughnut, pie, polar area, radar and scatter](https://github.com/chartjs/Chart.js/tree/v4.6.4/docs/charts), and you can mix them.
 
-Watch your bundle budget, since this is the largest here. The end label took five transform steps.
+**Why it's good.** It's small and quick to learn. Our chart was 53 KB, a third of ECharts, and it drew 100,000 points in 29 ms. Tooltips work from the start. Your internal tool can have charts this afternoon.
 
-### Observable Plot
+**Where our pick is better.** For the label at the end of the line we wrote a short plugin of our own. In ECharts it's one setting. To draw on a server, Chart.js [needs a canvas package](https://www.chartjs.org/docs/latest/getting-started/using-from-node-js.html) beside it, where ECharts writes SVG by itself. A canvas is also a flat picture to a screen reader, and Chart.js asks you to [add the description yourself](https://www.chartjs.org/docs/latest/general/accessibility.html). ECharts can write one once you switch that on, though we replaced its wording.
 
-A short, consistent way to make charts from rows, by the people behind D3. It's for analysis and reports, and needed the fewest lines here. It has tooltips. If your readers expect to zoom, pick another for now: its docs say that's [planned for a later release](https://github.com/observablehq/plot/blob/v0.6.19/docs/features/interactions.md).
+**Choose it if** you need a handful of ordinary charts and every kilobyte counts.
 
-### D3
+## 3. Recharts, for React apps
 
-D3 gives you the parts to build a chart library: scales, axes and path generators. It's for a chart that libraries leave out. If your team needs twelve ordinary charts by Friday, pick another.
+Recharts gives you charts as React components: a `LineChart` with a `Line` and an `XAxis` inside it.
+
+**Why it's good.** A chart reads like the rest of your React code, and ours took 28 lines. If your app already ships React, Recharts added 114 KB to it. Your developers can [swap a tick or a tooltip](https://recharts.github.io/en-US/guide/customize/) for a component of their own. Its support for keyboard and screen reader users is [on by default](https://github.com/recharts/recharts/blob/v3.11.3/src/util/types.ts), which puts it ahead of ECharts there.
+
+**Where our pick is better.** Server pictures. With a fixed width and height, Recharts 2.15.4 wrote an SVG on our server, and 3.11.3 wrote an empty wrapper. There's [an open issue](https://github.com/recharts/recharts/issues/5997), where a maintainer says server rendering has never been explicitly supported. We did get the SVG by mounting the chart in jsdom, a browser stand-in, and waiting a moment. It was also the slowest of the six with 100,000 points, at 149 ms.
+
+**Choose it if** your app is React and your charts stay in the browser.
+
+## 4. Vega-Lite, for charts as data
+
+In Vega-Lite a whole chart is a piece of JSON. It's turned into Vega, a second library, which draws it.
+
+**Why it's good.** Of the six, this is the cleanest to store, compare and have a program write. The chart is data, so you can keep it in a database and check it against [a published schema](https://vega.github.io/schema/vega-lite/v6.json). If an assistant makes charts for your users, look hard at it.
+
+**Where our pick is better.** Size and effort on a dashboard. Our chart was 290 KB against 166, and drew 100,000 points in 112 ms against 53. The end label took an extra layer and five transform steps. Server drawing works well in both, through Vega's [view API](https://vega.github.io/vega/docs/api/view/).
+
+**Choose it if** the chart itself has to be a document that software passes around.
+
+## 5. Observable Plot, for analysis
+
+Plot comes from the people behind D3. You give it rows and name the marks you want.
+
+**Why it's good.** It needed the fewest lines of the six, 27, and came to 95 KB. Its makers say it's [built for finding insights quickly](https://github.com/observablehq/plot/blob/v0.6.19/docs/why-plot.md). A report or a notebook is its home ground, and it has tooltips.
+
+**Where our pick is better.** A dashboard reader often wants to zoom. Plot's docs say zoom is [planned for a future release](https://github.com/observablehq/plot/blob/v0.6.19/docs/features/interactions.md), and ECharts has [a zoom component](https://echarts.apache.org/en/option.html#dataZoom) today. On a server, Plot needed jsdom to stand in for the browser.
+
+**Choose it if** your charts explain an analysis and readers mostly look.
+
+## 6. D3, for a drawing of your own
+
+D3 gives you the parts that chart libraries are made of: scales, axes, shapes and layouts.
+
+**Why it's good.** You can draw anything. It was the smallest and fastest in our test, 21 KB and 23 ms for the path alone, without axes. If your product's special chart is the reason people pay, build it here.
+
+**Where our pick is better.** You write the legend, the tooltip, the labels and the resizing. Our plain chart took 45 lines and the gap needed `.defined()`. Twelve ordinary charts by Friday are a job for a library that has them ready.
+
+**Choose it if** the drawing you need exists in your head and in no library.
 
 ## Draw your charts on a server
 
-You'll need this for email, PDFs, chat messages and AI agents that ask for a picture.
+You'll want this sooner than you think. A weekly email, a Slack message, a PDF and an agent's answer all need a picture made with no screen.
 
-| Tool | What it took in Node 24 |
+| Library | What it took in Node 24 |
 |---|---|
-| ECharts | [`ssr: true`](https://echarts.apache.org/handbook/en/how-to/cross-platform/server), then `renderToSVGString()` |
-| Chart.js | A canvas package, as [its docs say](https://www.chartjs.org/docs/latest/getting-started/using-from-node-js.html); we got a PNG from `@napi-rs/canvas` |
-| Recharts | `renderToStaticMarkup` gave an empty `div` |
-| Vega-Lite | A view with `renderer: "none"`, then [`toSVG()`](https://vega.github.io/vega/docs/api/view/) |
-| Plot | Its `document` option, with jsdom |
+| ECharts | Server mode, then one call for the SVG |
+| Chart.js | A canvas package, which gave us a PNG |
+| Vega-Lite | A view with no renderer, then its SVG call |
+| Plot | Its `document` option with jsdom |
 | D3 | jsdom, since our code selects elements |
+| Recharts | An empty wrapper until we mounted it in jsdom |
 
-Recharts surprised us. With a fixed width and height, 2.15.4 wrote an SVG and 3.11.3 wrote only the wrapper. There's [an open issue](https://github.com/recharts/recharts/issues/5997), where a maintainer says server rendering has never been explicitly supported. Mounting the chart in jsdom with `createRoot`, and giving it a moment to draw, did give us the SVG.
+All six can be made to do it. The difference is how much you carry along to get there.
 
-With ECharts, end your script with `chart.dispose()`. Without it, our script wrote the picture and was still running a minute later, held open by a timer. This one does it right:
+## Try your pick in a week
 
-```js
-// chart.mjs
-import * as echarts from "echarts";
-import { writeFileSync } from "node:fs";
+One week is enough to know, if you use your own data.
 
-const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-const lastYear = [80, 84, 95, 92, 101, 108, 99, 104, 118, 121, 140, 165];
-const thisYear = [90, 97, 108, null, 117, 126, 119, 128, 139]; // April is missing
+1. **Pick your hardest chart.** Take the one with two series, a gap and long names.
+2. **Drop a month from the data.** See what your reader would see, then fill the list yourself.
+3. **Ask your agent to change it.** Add a series and a label, and read what it wrote.
+4. **Make the same picture on a server.** Send it to yourself in an email.
+5. **Open it on a phone.** Look at the legend and the axis names.
+6. **Use it with the keyboard.** Then listen to it with a screen reader.
+7. **Measure the download.** Use your real imports, and compare with your page today.
 
-const chart = echarts.init(null, null, {
-  renderer: "svg",
-  ssr: true,
-  width: 600,
-  height: 300,
-});
-chart.setOption({
-  animation: false,
-  grid: { left: 40, right: 90, top: 20, bottom: 30 },
-  xAxis: { type: "category", data: months },
-  yAxis: { type: "value" },
-  series: [
-    {
-      type: "line",
-      data: thisYear,
-      endLabel: { show: true, formatter: "This year {c}" },
-    },
-    {
-      type: "line",
-      data: lastYear,
-      lineStyle: { type: "dotted" },
-      showSymbol: false,
-    },
-  ],
-});
-writeFileSync("chart.svg", chart.renderToSVGString());
-chart.dispose();
-```
+Steps 2 and 4 usually settle it. If you'd like to see ECharts at work in a dashboard first, [open the live demo](https://demo.metricsbook.io/) without signing in, or [set up the sample shop](/docs/quickstart/) on your own computer.
 
-`npm install echarts@6.1.0 && node chart.mjs` writes `chart.svg`. Our own server [does the same](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/metric-values.ts) and turns the SVG into a PNG when asked.
+## Know what we left untested
 
-## Check speed with 100,000 points
-
-We drew one line of 100,000 points, with no point markers or animation, in headless Chrome 159 on an Apple M5 Pro. These are the middle of three runs on a machine doing other work, so compare them roughly.
-
-| Tool | Time to draw |
-|---|---|
-| D3 (path only, no axes) | 23 ms |
-| Chart.js (canvas) | 29 ms |
-| Plot (SVG) | 42 ms |
-| ECharts, canvas and SVG | 53 and 72 ms |
-| Vega-Lite, canvas and SVG | 112 and 118 ms |
-| Recharts (SVG) | 149 ms |
-
-All of them coped with one line. A phone is much slower, and markers are another matter: in SVG each one is an element. A screen 600 pixels wide has room for far fewer than 100,000 values, so group them in your query.
-
-## Choose a library for your team
-
-- Choose ECharts if you want many chart types and the same picture in the browser and from a server.
-- Choose Chart.js if a few plain charts in a small bundle are enough for you.
-- Choose Recharts if your app is React and charts are only drawn in the browser.
-- Choose Vega-Lite if charts should be data that people or programs write and check.
-- Choose Plot if you're exploring data or writing a report.
-- Choose D3 if the chart you need has yet to be built.
+We tested one line chart. We left tooltips, zoom feel, phones, slower machines and screen readers out of the six-way test, so try those with your own readers. The "best for" column is our judgement from building the same chart six times and running one of the libraries in a product.

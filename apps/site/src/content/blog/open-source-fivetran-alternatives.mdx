@@ -1,207 +1,258 @@
 ---
 title: "The best Fivetran alternatives to run yourself in 2027"
-description: "dlt, Sling, ingestr, Meltano and Airbyte, with licences. An upsert keeps a row your source has deleted and still reports success. What each tool does with it, and how to catch it."
+description: "Our pick is dlt. We compare it with Fivetran, Airbyte, Sling, ingestr and Meltano, test a deleted row, and count the whole bill from loading to BI."
 headline: "The best Fivetran alternatives to run yourself in 2027"
-lede: "Pick a tool to load your data, and check what it does with deleted rows."
+lede: "Pick your loading tool, check its deletes, and count what the whole chain costs you."
 topic: Choosing tools
 published: 2026-12-31
 related: [blog/dlt-empty-source, blog/dlt-child-tables-or-json, blog/dlt-duckdb-memory]
 ---
 
+import Bars from "../../components/article/drawings/Bars.astro";
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-You're replacing Fivetran with a library or a command line tool, so check deletes first. An upsert keeps a row your source has deleted and still reports success. Reload the whole table, or use a mode that compares the full list and marks what's missing.
+Fivetran copies your data from the places it starts, such as your shop or your ad accounts, into a database where you can ask questions of it. You pay for the rows that change. When that bill grows, you start to look for a tool you can run yourself.
 
-## Pick a tool for your sources
+Our pick is dlt, a free Python library. It's the loader we chose for Metrics Book, the open-source data stack we make. In Metrics Book, dlt is already set up beside the tables, the metrics, the reports and the access rules on one server. That matters, because loading is only one of the four things you pay for.
 
-- **Your sources are APIs and your team writes Python:** dlt.
-- **You copy tables between databases:** Sling, if you can reload whole tables or pay for delete capture.
-- **You load for yourself from a source on its list:** ingestr.
-- **The Singer tap you need exists and you've tried it:** Meltano.
-- **People who don't write code need a UI, and you have a server to give it:** Airbyte. We only read its pages.
+## Pick the tool for your team
+
+- **An agent builds your pipelines and you want the whole chain:** dlt, inside Metrics Book.
+- **You have a warehouse and BI you're happy with:** dlt on its own.
 - **Nobody has time to own a failed sync:** keep Fivetran.
+- **People who skip code need a screen, and you have a server for it:** Airbyte.
+- **You copy tables between databases:** Sling.
+- **You want one command per table, for your own company:** ingestr.
+- **You already rely on a Singer connector:** Meltano.
 
-Metrics Book, which we make, is left off this list: it's our open-source data stack, and it uses dlt to load.
+## See what a replacement has to do
 
-## Compare prices and licences
+Loading sounds simple: read from one place and write to another. The work is in the days after the first run.
+
+- **Fetch only what changed,** so tonight's run takes minutes.
+- **Cope with a new column** that appears on a Tuesday.
+- **Deal with deleted rows,** so a cancelled customer leaves your numbers.
+- **Start again safely** after a run that stopped halfway.
+- **Tell somebody** when a source stops sending.
+
+Fivetran does much of this for you. A tool you run yourself hands some of it back to you, so decide who owns it.
+
+Agents change that sum. Claude Code, Codex and Cursor can write a connector, run it and read the error. So the best tool is often the one whose pipeline is ordinary code, which you read before it counts.
+
+## Ask six questions before you choose
+
+1. **Does it have your sources?** Make your list first, and check each name in the tool's catalogue.
+2. **What happens to a deleted row?** Test it yourself. It's the quietest way to get a wrong total.
+3. **What can your agent change and test?** Code and text files are easy. Settings on a screen are harder.
+4. **What has to run all day?** A library runs when you call it. A platform needs a server of its own.
+5. **What may you do with the licence?** Free to use and open source are two different promises.
+6. **What else do you still pay for?** Your loader fills a warehouse, and somebody has to turn that into reports.
+
+## Compare all six tools
 
 | Tool | Best for | Watch out for | Price | Licence |
 |---|---|---|---|---|
-| dlt ([docs](https://dlthub.com/docs/intro)) | APIs, in Python | You write the code | Free library | Apache-2.0 |
-| Sling ([docs](https://docs.slingdata.io)) | Database and file copies | A source build reads no APIs | Free, or [from $79 a month](https://slingdata.io/cli-pro/) | GPL-3.0 |
-| ingestr ([code](https://github.com/bruin-data/ingestr)) | One command per table | Licence limits resale | Free to use yourself | FSL-1.1-ALv2 |
-| Meltano ([docs](https://docs.meltano.com)) | Singer connectors | Quality varies by connector | Free | MIT |
-| Airbyte ([prices](https://airbyte.com/pricing)) | A UI and many connectors | Heavy to run | Core free, cloud from $20 a month | ELv2 |
+| dlt | Teams whose agents write pipelines | You own the code and the runs | Free | Open, [Apache 2.0](https://github.com/dlt-hub/dlt/blob/devel/LICENSE.txt) |
+| Fivetran | Teams who want loading done for them | The bill follows your rows | Free to 500,000 rows a month, [then per row](https://www.fivetran.com/pricing) | Commercial |
+| Airbyte | A screen and a big catalogue | It's a platform to run | Self-hosted free, [cloud from $20 a month](https://airbyte.com/pricing) | Source you can read, [Elastic 2.0](https://docs.airbyte.com/community/licenses) |
+| Sling | Database and file copies | Delete capture is paid | Free, [or from $79 a month](https://slingdata.io/cli-pro/) | Open, [GPL 3.0](https://github.com/slingdata-io/sling-cli/blob/main/LICENSE) |
+| ingestr | One command per table | The licence limits resale | Free to use yourself | Source you can read, [FSL](https://github.com/bruin-data/ingestr/blob/main/LICENSE) |
+| Meltano | Singer connectors | Quality varies by connector | Free | Open, [MIT](https://github.com/meltano/meltano/blob/main/LICENSE) |
 
-Prices are from [Sling's](https://slingdata.io/cli-pro/) and [Airbyte's](https://airbyte.com/pricing) own pages, read on 29 December 2026.
+We read the linked pages on 31 December 2026. We ran dlt, Sling, ingestr and Meltano ourselves. For Fivetran and Airbyte we only read what each company writes.
 
-## See what happens to a deleted row
+## Check what happens to deleted rows
 
-We served a small customer list on localhost, two rows to a page, and loaded it into DuckDB twice. Between the runs one customer moved and got a new field, one was deleted and one was added. Airbyte we didn't run.
+This is the test to run on any loader, so we ran it first. We made a small customer list with four people: Ann in Oslo, Ben in Rome, Cam in Kyiv and Dee in Lima. We served it from our own machine and loaded it into DuckDB, a database that lives in one file.
 
-| Tool and mode | The deleted row on run two |
+Then Ben moved to Turin and got a new field, Dee was deleted at the source, and Eli joined. We ran each sync again.
+
+Most tools offer an upsert: update the rows that arrive, and add the new ones. With an upsert, dlt, Sling, ingestr and Meltano all kept Dee, and every run reported success. Your customer count would be one too high, with a green tick beside it.
+
+| Tool and mode | Dee after run two |
 |---|---|
 | dlt `replace` | Gone |
 | dlt `merge` | Still there |
-| dlt `merge` with `scd2` | Kept, marked with an end date |
-| Sling `full-refresh` (source build, CSV file) | Gone |
-| Sling `incremental`, primary key (same) | Still there |
-| ingestr `replace` (source build, CSV file) | Gone |
-| ingestr `merge`, primary key (same) | Still there |
-| ingestr `delete+insert` on `updated_at` (same) | Gone here, but not always |
-| Meltano, upsert on the key | Still there |
+| dlt `merge` with `scd2` | Kept, with an end date |
+| Sling `full-refresh` | Gone |
+| Sling `incremental` with a key | Still there |
+| ingestr `replace` | Gone |
+| ingestr `merge` with a key | Still there |
+| ingestr `delete+insert` by date | Gone here, because her date fell in the range that arrived |
+| Meltano upsert | Still there |
 
-All of them added the new column without being asked.
+dlt and Meltano read our list in pages, as a real API sends it. Sling and ingestr read it as one CSV file, so the comparison is a little uneven. We used dlt 1.34.0, Sling 1.6.10 and ingestr 1.1.106, the last two built from source, and Meltano 4.5.0. All of them added Ben's new column by themselves.
 
-The comparison isn't quite even. dlt and Meltano read the pages. The Sling and ingestr runs read the whole list as one CSV file from the same server, for reasons given below. That file also had an `updated_at` column.
+You have two safe answers. Reload the whole table each time, which is easy while it's small. Or use a mode that compares your full list and marks what's missing. That's what `scd2` does in dlt: it closed two rows, Ben in Rome and Dee in Lima.
 
-## Run the dlt test on your laptop
+## 1. dlt, our pick
 
-You can repeat the dlt part, with all three modes. Save it as `deletes.py`:
+dlt is a Python library. You describe a source, say how the rows should be written, and run it. There's nothing to install besides the library.
 
-```python
-import json, threading, dlt
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
-from dlt.sources.rest_api import rest_api_resources
+**Why it's good.** Your pipeline is a short piece of Python. An agent can write it, run it against a local database, read what failed and fix it, without an account anywhere. dltHub says its library and docs are [built for coding agents](https://github.com/dlt-hub/dlt#readme).
 
-first = [{"id": i, "name": n, "city": c} for i, n, c in
-         [(1, "Ann", "Oslo"), (2, "Ben", "Rome"), (3, "Cam", "Kyiv"), (4, "Dee", "Lima")]]
-# Later: Ben has moved and has a new field, Dee is deleted, Eli is new.
-later = [first[0], {"id": 2, "name": "Ben", "city": "Turin", "tier": "gold"},
-         first[2], {"id": 5, "name": "Eli", "city": "Cork"}]
-data = first
+Here's why we chose it over the others.
 
-class Api(BaseHTTPRequestHandler):
-    def do_GET(self):
-        page = int(parse_qs(urlparse(self.path).query).get("page", ["1"])[0])
-        body = json.dumps({"items": data[(page - 1) * 2 : page * 2]}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(body)
+### Run it wherever Python runs
 
-    def log_message(self, *args):
-        pass
+dlt [runs anywhere Python runs](https://dlthub.com/docs/intro): your laptop, a scheduled job, a serverless function or Airflow. You have no loading server to patch, and no second screen with its own logins. The licence is Apache 2.0, so you may use it in a product you sell.
 
-api = ThreadingHTTPServer(("127.0.0.1", 0), Api)
-threading.Thread(target=api.serve_forever, daemon=True).start()
+### Start from a source that exists
 
-def customers(disposition):
-    return rest_api_resources({
-        "client": {"base_url": f"http://127.0.0.1:{api.server_port}/",
-                   "paginator": {"type": "page_number", "base_page": 1, "total_path": None}},
-        "resources": [{"name": "customers", "primary_key": "id",
-                       "write_disposition": disposition,
-                       "endpoint": {"data_selector": "items"}}],
-    })[0]
+Your agent gets three starting points.
 
-for name, disposition in [("replace", "replace"), ("merge", "merge"),
-                          ("scd2", {"disposition": "merge", "strategy": "scd2"})]:
-    pipeline = dlt.pipeline(name, destination="duckdb", dataset_name="shop",
-                            dev_mode=True)
-    for data in (first, later):
-        pipeline.run(customers(disposition))
-    where = " where _dlt_valid_to is null" if name == "scd2" else ""
-    with pipeline.sql_client() as db:
-        rows = db.execute_sql(
-            f"select id, name, city, tier from customers{where} order by id, city")
-        print(name, [f"{r[1]} {r[2]} {r[3] or ''}".strip() for r in rows])
-        if name == "scd2":
-            gone = db.execute_sql("select name, city from customers "
-                                  "where _dlt_valid_to is not null order by id")
-            print("closed", [f"{n} {c}" for n, c in gone])
-```
+- **Core sources** for [REST APIs, SQL databases and files](https://dlthub.com/docs/dlt-ecosystem/verified-sources/), the places company data usually sits.
+- **Verified sources** for names such as Shopify, Stripe, HubSpot, Salesforce and Google Ads. Their [repository](https://github.com/dlt-hub/verified-sources/tree/master/sources) held 37 folders when we counted, a few of them examples.
+- **More than 10,000 [notes for agents](https://dlthub.com/context)** about other APIs. These help your agent write a source. They aren't tested connectors.
 
-Run it with `uv run --no-project --with "dlt[duckdb]==1.34.0" python deletes.py`. It writes three small DuckDB files where you stand. `dev_mode=True` gives every run of the script a fresh dataset, so you can repeat the example. Take it out of your real pipeline, or `scd2` never has an earlier load to compare with. It prints:
+This is what you give up. Fivetran lists [750 sources and more](https://www.fivetran.com/connectors), and Airbyte [700 and more](https://github.com/airbytehq/airbyte). If your source is rare, your agent writes the load and you look after it.
 
-```text
-replace ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Eli Cork']
-merge ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Dee Lima', 'Eli Cork']
-scd2 ['Ann Oslo', 'Ben Turin gold', 'Cam Kyiv', 'Eli Cork']
-closed ['Ben Rome', 'Dee Lima']
-```
+### Fetch only what changed
 
-We got this with dlt 1.34.0, the newest on the day, with DuckDB 1.5.6 and with 2.0.1.
+dlt can [remember the last value it saw](https://dlthub.com/docs/general-usage/incremental-loading), such as a change date, and ask only for newer rows. You choose how they land: add them, replace the table, or merge them on a key. When a source marks its own deleted rows, a `hard_delete` hint removes them for you.
 
-## dlt
+### Keep history, and see what's gone
 
-**What it is.** A Python library. You describe a source, pick how to write it and run it from any scheduler.
+With [`scd2`](https://dlthub.com/docs/general-usage/merge-loading), a changed or missing row gets an end date, and the current rows are the ones without one. You can still ask how many customers you had at an earlier load.
 
-**What sets it apart.** The `rest_api` source handled the pages from a small description, and [`scd2`](https://dlthub.com/docs/general-usage/merge-loading) keeps history: a changed or missing row gets an end date in `_dlt_valid_to`, and the current rows are the ones without one.
+Give it your full list each time, because `scd2` reads a missing row as deleted. If you fetch only changes, dlt's docs show how to tell it which missing rows count. We also tried a run where the source sent nothing at all. `replace` emptied the table, while `merge` and `scd2` left it alone. Read [how to keep your data when a source is empty](/blog/dlt-empty-source/) before you rely on `replace`.
 
-**Who it's for.** Teams that write Python and load from APIs.
+**Choose it if** your team or your agent writes Python, and you want to read every line that touches your data.
 
-**Skip it if** you want to click through a connector catalogue.
+## Get dlt set up with the rest
 
-We use dlt in Metrics Book ([version 1.31.0](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/pyproject.toml) at the moment).
+A loader gives you raw tables. You still need something to shape them, store them, agree what the numbers mean, show them and decide who may look. Metrics Book does all of that on one server, and it's free and open source, Apache 2.0.
 
-### Give `scd2` the full list
+<Flow
+  caption="Loading is the first step. Your people see the last one."
+  steps={[
+    { icon: "download", name: "Load", note: "dlt" },
+    { icon: "table", name: "Build the tables", note: "dbt" },
+    { icon: "database", name: "Store and answer", note: "DuckDB" },
+    { icon: "eye", name: "Show", note: "metrics and reports" },
+  ]}
+/>
 
-`scd2` treats every missing row as deleted, so give it the full list each time. If you only fetch what changed, it can't tell a deleted row from an unchanged one. With its `merge_key` set to your id, it closes no missing row at all: in our test, the deleted one stayed current. With `merge_key` set to a column such as the date, it closes only rows missing from the dates you fetched.
+Here's what you get around your pipeline.
 
-### Plan for an empty answer
+- **One project.** Each pipeline is a Python package in it, [reviewed in a pull request](/docs/project/why-these-tools/) and run in the same container as the table builds.
+- **A guard on bad runs.** When a load or an important test fails, [nothing new goes live](/docs/integrations/). Your people keep the last good numbers.
+- **A page about your sources.** You see each source's schedule, its recent loads and [whether it's late](/docs/concepts/how-it-works/).
+- **One change across every step.** A new column can travel from the pipeline to the metric to the report in one pull request that a person approves.
 
-We added a third run where the API returned nothing. `replace` emptied the table. `merge` and `scd2` left it as it was.
+<Shot
+  shot="tests"
+  alt="The order lines model in the live demo: six tests passing in the latest build, each with its severity, result and when it last ran."
+/>
 
-## Sling
+Metrics Book ships no connector of its own. Your agent starts from dlt's verified sources, and it was on dlt 1.31.0 in our version 0.9.1. If you have a warehouse and a BI tool you like, take dlt on its own and keep them.
 
-**What it is.** A Go program that copies between databases, files and APIs, set up with flags or YAML.
+## Count the whole bill
 
-**What sets it apart.** A copy is one command. But the source code isn't the whole product. We built version 1.6.10 from the source in its Go module, and pointing it at a YAML API spec ended with `please use the official sling-cli release for reading APIs`. In [the source](https://github.com/slingdata-io/sling-cli/blob/v1.6.10/core/dbio/api/api.go), that message stands where the API reader would be, and hooks, transforms and chunking are stubbed the same way. Sling's docs say [your own API specs are free](https://docs.slingdata.io/concepts/api-specs) in the official release, which we didn't run.
+Swapping your loader saves you the loading line. The other lines stay.
 
-**Watch out for deletes.** [`delete_missing`](https://docs.slingdata.io/examples/database-to-database/capture_deletes) should remove or mark rows the source no longer has. In the source build, it's missing. With a file as the source, ours printed a warning that it's `only supported for database-to-database run types`, then `execution succeeded`, and the deleted row stayed. From a database, [the code](https://github.com/slingdata-io/sling-cli/blob/v1.6.10/core/sling/task_run.go) only warns that you need the official release. Capturing deletes is listed under the paid plans. In the free version, use `full-refresh`.
+Here's one company: 1 TB of data, 3,000 questions a day and 50 people who read reports.
 
-**Who it's for.** Teams that move tables between databases or load files.
+| Step | A tool for it | A month | In Metrics Book |
+|---|---|---|---|
+| Load the data | [Fivetran](https://www.fivetran.com/pricing), four common sources | $511 | Included |
+| Build the tables | [dbt](https://www.getdbt.com/pricing) Starter, one seat | $100 | Included |
+| Store it and answer | BigQuery, [as we count it](/docs/cost/) | $843 | Included |
+| Show it to 50 people | Power BI Pro | $700 | Included |
+| **Total** | Four tools | **$2,154** | **$70 for the server** |
 
-**Skip it if** you need an open-source API loader.
+<Bars
+  caption="Dollars a month for the same company, from list prices. BigQuery and server prices were read in October 2026, the others in December."
+  unit="dollars"
+  bars={[
+    { name: "Fivetran, dbt, BigQuery, Power BI", value: 2154 },
+    { name: "The same with dlt as loader", value: 1643 },
+    { name: "Metrics Book, the server", value: 70, loud: true },
+  ]}
+/>
 
-## ingestr
+Replacing Fivetran alone takes you from $2,154 to $1,643, plus wherever you run dlt. The server price covers all four jobs, loading included.
 
-**What it is.** A Go program that takes your source address and your destination address, with [a long list of built-in sources](https://github.com/bruin-data/ingestr).
+The gap also grows with your questions. An agent can send 30 queries for one answer. At 30,000 queries a day, BigQuery alone costs about $5,787 a month, and our server costs $207.
 
-**What sets it apart.** You write the least. Know four things first.
+**What makes the others cheaper.** The $511 adds up Fivetran's own median figures for four marketing sources at companies with up to 200 people, and $425 of it is one of them. Fivetran is free for small volumes. dbt's free plan covers one developer and 3,000 model builds a month, which takes $100 off. You can also run dbt yourself at no cost. Power BI can keep a copy of the data so fewer questions reach BigQuery, and Microsoft 365 E5 already includes Power BI Pro.
 
-- **Its HTTP source reads one file.** Pointed at the first page of our paged API, it loaded that page as one row, with the customers inside a JSON column, and reported success.
-- **`delete+insert` replaces the rows within the range of dates that arrived.** Our deleted row went because its date fell inside that range. When we gave a deleted row an older date than anything in the next load, it stayed.
-- **It also has an `scd2` strategy.** Its [docs](https://github.com/bruin-data/ingestr/blob/v1.1.106/docs/getting-started/incremental-loading.md) say that without an incremental key it can close rows that are missing from the source. We didn't run that one.
-- **It can download a newer driver.** Our build of version 1.1.106 downloaded a DuckDB 2.0.1 driver into our user folder on its first load. The file it wrote couldn't be opened by DuckDB 1.5.6.
+**What our price leaves out.** Hosting and support. With us, setting up and running the server is your job. [Work out your own cost](/docs/cost/).
 
-The licence isn't an open-source one. The [Functional Source License](https://github.com/bruin-data/ingestr/blob/v1.1.106/LICENSE) lets you use it for your own work, forbids offering it as a competing product, and turns into Apache-2.0 two years after each release.
+## 2. Fivetran, if nobody can own a sync
 
-**Who it's for.** A small team loading from a source on its list.
+Fivetran is the hosted service you're thinking of leaving. It connects to your sources and keeps your warehouse up to date.
 
-**Skip it if** you're building a product that moves data for others.
+**Why it's good.** Somebody else fixes the connector when an API changes. It has the longest list of ready-made connectors here. It also handles deletes on many connectors: where it can capture them, it [marks the row as deleted](https://fivetran.com/docs/usage-based-pricing) instead of dropping it, and a history mode keeps every version.
 
-## Meltano
+**Where our pick is better.** dlt charges you nothing per row. Fivetran bills each row that's added or changed in a month, [deletes included](https://fivetran.com/docs/usage-based-pricing). Its [price page](https://www.fivetran.com/pricing) shows the climb in its median figures: 34,479 rows from Facebook Ads cost $22.06, and 847,574 from Marketo cost $424.54. Paid plans also add a $5 base charge for each small connection. With dlt, a busy month costs you some more computing time.
 
-**What it is.** A project file that installs and runs [Singer](https://hub.meltano.com) connectors: a tap reads, a target writes.
+The free plan is generous for a start: 500,000 rows a month. Check where you'll be in a year before you count on it.
 
-**What sets it apart.** You can pin every connector's version in `meltano.yml`, in git. We used [`tap-rest-api-msdk`](https://github.com/Widen/tap-rest-api-msdk) 1.4.2 and [`target-duckdb`](https://github.com/jwills/target-duckdb) 0.8.0, with Meltano 4.5.0.
+**Choose it if** your time is worth more than the bill, and a missed load on Saturday would go unnoticed without somebody paid to watch it.
 
-**Watch out for the install.** It reported success, then the first run stopped with `No module named 'pkg_resources'`. The tap depends on a package that needs a module that new versions of setuptools have dropped. Add `setuptools==80.9.0` to its `pip_url` to fix it.
+## 3. Airbyte, for a screen and many connectors
 
-After that it read all three pages and upserted on the key, so the deleted row stayed. `meltano run --full-refresh` kept it too: it forgets the saved state and keeps the table. `target-duckdb` can delete rows (`hard_delete`), but only when the tap marks them as deleted. This one left them unmarked.
+Airbyte is a platform with a web screen. You pick a source and a destination, and it runs the sync for you in containers.
 
-**Who it's for.** Teams that already rely on a Singer tap.
+**Why it's good.** People who don't write code can set up a sync. The catalogue is huge, database connectors can follow the change log to catch deletes, and [full refresh with overwrite](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite) removes what your source removed. Agents can reach it too, through an [Airbyte MCP server](https://github.com/airbytehq/airbyte#readme), a standard way to hand a tool to an assistant.
 
-**Skip it if** you expect each connector to be maintained like the runner is.
+**Where our pick is better.** The full product is a platform you run. It also has a Python library, [PyAirbyte](https://github.com/airbytehq/PyAirbyte), which we haven't tried. The platform [runs on Kubernetes](https://docs.airbyte.com/platform/using-airbyte/getting-started/oss-quickstart), even on one machine, and recommends 4 CPUs and 8 GB of memory, with a low-resource mode at 2 CPUs. The licence is Elastic 2.0, which keeps you from offering Airbyte to others as a hosted service. Its DuckDB destination is a marketplace connector [without the deduplicating modes](https://docs.airbyte.com/integrations/destinations/duckdb), and a local database file fails on Kubernetes.
 
-## Airbyte
+Airbyte's cloud price climbs in packages. Standard starts at $20 a month. The next plan, Plus, runs [from $189 for 40 credits to $4,999 for 2,000](https://airbyte.com/pricing). A gigabyte from a database [costs 4 credits](https://docs.airbyte.com/platform/cloud/managing-airbyte-cloud/manage-credits), and a million rows from an API cost 6.
 
-**What it is.** A service with a web UI that runs connectors in containers. We only read its pages.
+**Choose it if** the people setting up syncs want a screen, and somebody can look after the platform. We haven't run it.
 
-**What sets it apart.** The catalogue and the UI. [Full refresh with overwrite](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite) removes what your source removed. The [DuckDB destination](https://docs.airbyte.com/integrations/destinations/duckdb) is a marketplace connector without the deduped modes. Its docs say a local DuckDB file doesn't work on Kubernetes, which is what a self-hosted Airbyte runs on, so plan for MotherDuck or another warehouse.
+## 4. Sling, for copying databases
 
-**What it costs to run.** The [quickstart](https://docs.airbyte.com/platform/using-airbyte/getting-started/oss-quickstart) recommends 4 CPUs and 8 GB of memory, or 2 CPUs and the same memory in a low-resource mode. The [licence](https://docs.airbyte.com/community/licenses) is Elastic License 2.0, which forbids offering it to others as a hosted service. SSO and role-based access are in [paid plans](https://airbyte.com/pricing).
+Sling is a single program that copies between databases, files and APIs. You give it flags or a YAML file.
 
-**Who it's for.** Teams where people who don't write code set up syncs.
+**Why it's good.** Moving a table takes one command. In the official release you can [write your own API definitions free](https://docs.slingdata.io/concepts/api-specs).
 
-**Skip it if** one small server also has to run your database.
+**Where our pick is better.** Catching deletes is a paid feature. Sling's [delete option](https://docs.slingdata.io/examples/database-to-database/capture_deletes) is part of [CLI Pro at $79 a month](https://slingdata.io/cli-pro/), as are its 100 and more maintained API connectors. dlt gives you `scd2` and its verified sources free.
 
-## Test a delete before you trust it
+The free code also does less than the product. We built 1.6.10 from its source, and it declined to read an API, asking for the official release. We didn't run that one.
 
-Whichever you pick, run this once on a test source.
+Check the kind of source, too. We asked it to mark deletes from a file. It warned that this works only from one database to another, reported success and kept Dee.
+
+**Choose it if** your job is database to database, and reloading each table is fine or you're happy to pay.
+
+## 5. ingestr, for one command per table
+
+ingestr takes a source address and a destination address, and copies. It has [a long list of sources](https://github.com/bruin-data/ingestr#readme).
+
+**Why it's good.** You write almost nothing. It offers append, merge and delete-and-insert, and its docs describe an [`scd2` mode that closes missing rows](https://github.com/bruin-data/ingestr/blob/main/docs/getting-started/incremental-loading.md), which we didn't run.
+
+**Where our pick is better.** Four things surprised us.
+
+- Its web address reader takes one file. Pointed at page one of our list, it loaded the whole page as a single row and reported success.
+- `delete+insert` replaces only the range of dates that arrived. A deleted row with an older date stayed.
+- On its first load our build fetched a newer DuckDB driver, and our older DuckDB couldn't open the file.
+- The licence is the [Functional Source License](https://github.com/bruin-data/ingestr/blob/main/LICENSE). You may use it for your own work, but not to sell a competing service. Each release turns into Apache 2.0 after two years.
+
+**Choose it if** your sources are on its list, you load for your own company and you like short commands.
+
+## 6. Meltano, for Singer connectors
+
+Meltano runs Singer connectors: one reads a source, another writes to your database. Matatika has [maintained it since 2026](https://meltano.com/blog/looking-for-arch).
+
+**Why it's good.** Your project file pins every connector's version in git. The [hub lists more than 600](https://hub.meltano.com/) connectors and it's MIT licensed.
+
+**Where our pick is better.** Each connector has its own maintainer, so quality varies. Our install reported success, then the first run stopped on a missing Python module. Pinning an older `setuptools` fixed it. After that, an upsert kept Dee. So did `--full-refresh`, which reads everything again and leaves the old table in place. The database connector we used removes a row only when the source marks it as deleted. Others can overwrite a whole table, and we didn't try them. With dlt you get one library, one set of rules and `scd2` built in.
+
+**Choose it if** the Singer connector you need exists and you've tried it on your own data.
+
+## Try it in a week
+
+You can find out whether to leave Fivetran without switching anything off.
+
+1. **List your sources and their monthly rows.** Your Fivetran account shows them.
+2. **Pick the costliest source** and ask your agent to load it with dlt.
+3. **Run it beside Fivetran** for a few days, into a test database.
+4. **Compare the totals** that matter to your team, such as orders per day.
+5. **Delete one row on purpose** in a test account, run the sync and look for it.
+6. **Switch that one source** when the numbers match.
 
 <Flow
   caption="The check to run on your own sync."
@@ -211,3 +262,14 @@ Whichever you pick, run this once on a test source.
     { icon: "search", name: "Look for the row", note: "in your warehouse" },
   ]}
 />
+
+To see the rest of the chain, [open the live demo](https://demo.metricsbook.io/), a made-up shop you can click through without signing in.
+
+## Know what you take on
+
+- **You own the failures.** A changed API becomes your team's Tuesday. An agent helps, and somebody still has to approve the fix.
+- **You write the rare sources.** Check your list against the verified sources before you promise a date.
+- **You run the server.** Backups and updates are yours.
+- **Metrics Book is new.** Our first release came out in December 2026, and we have no customer story to show you yet.
+
+If that sounds like too much, keep Fivetran for now and watch the bill. If it sounds fine, start with your costliest source.

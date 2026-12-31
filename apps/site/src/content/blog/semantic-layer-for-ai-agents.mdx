@@ -1,89 +1,64 @@
 ---
 title: "The best semantic layers for AI agents in 2027"
-description: "MetricFlow if you're on dbt, Cube Core for your own apps, Malloy for new questions. A pick for your setup, from three tools run and the rest read."
+description: "Metrics Book, anfra, MetricFlow, Cube Core, Malloy, Snowflake, Databricks and Power BI: our pick, one test with three questions, and what each needs."
 headline: "The best semantic layers for AI agents in 2027"
-lede: "Pick the layer that fits your team, and test it before your agent answers with it."
+lede: "Pick what your agent asks for numbers, and test it with three questions first."
 topic: Choosing tools
 published: 2027-01-01
 related: [glossary/semantic-layer, glossary/fan-out, blog/same-total-on-every-row]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-A semantic layer lets your agent ask for "revenue by region" by name, and writes the SQL itself. Which one is best depends on your setup, so here's a pick for each. We make Metrics Book, which is on this list. It's a stack built on another of these layers, anfra.
+A semantic layer is where your team writes down what each number means, once. Your agent then asks for "revenue by region" by name, and the layer writes the query.
 
-## Pick the one that fits you
+Our pick is Metrics Book, and we make it. An agent needs more than a layer that writes SQL. It needs definitions your team reviews, access rules that hold for it as they do for people, and a record of what it asked. Your colleagues need reports on the same numbers.
 
-- Choose **MetricFlow** if your team lives in dbt and can pay for the hosted API, or only needs the SQL it writes.
-- Choose **Cube Core** if your own apps need an API and you can run one more server.
-- Choose **Malloy** if you want your agent to ask new things, and you'll review what it computes.
-- Choose **Snowflake** or **Databricks** if your data and your agents are already there.
-- Choose **Power BI** if your measures are there and people trust them.
-- Choose **anfra** if a coding agent will build your apps and a closed compiler is fine.
-- Choose **Metrics Book**, ours, if you have no stack yet and one server is enough.
+Inside Metrics Book, the layer that writes the SQL is anfra, by Holistics. You can use anfra by itself, and it's in the list below.
 
-We ran MetricFlow, Cube Core and Malloy on the same made-up orders. The rest we judge from their docs, and anfra and Metrics Book from our own use too.
+## Pick the one that fits your team
 
-All three we ran got revenue and averages by region right where the obvious SQL doesn't, MetricFlow after a model change. On revenue by product, MetricFlow refused, while Cube and Malloy returned rows that add up to 850 when the shop sold 350.
+- **You want the layer, access, reports and the data behind them as one:** Metrics Book.
+- **A coding agent builds your apps, and you have sign-in sorted:** anfra.
+- **Your team lives in dbt:** MetricFlow.
+- **Your own product needs a data API:** Cube Core.
+- **You want your agent to ask new kinds of questions:** Malloy.
+- **Your data is in Snowflake:** Snowflake semantic views.
+- **Your tables are in Databricks:** Databricks metric views.
+- **Your measures are in Power BI and people trust them:** Power BI.
 
-## Compare price, licence and limits
+## See what a semantic layer gives your agent
 
-| Tool | Best for | Watch out for | Price | Licence |
-|---|---|---|---|---|
-| MetricFlow (dbt) | Teams already on dbt | The hosted API for agents is paid | Free to run; the API from [$100 a user a month](https://www.getdbt.com/pricing), with 5,000 queried metrics | Apache 2.0 |
-| Cube Core | Your own apps over REST or SQL | A split that repeats money isn't flagged | Free; Cube's cloud has a free plan, then [$40 a developer a month](https://cube.dev/pricing) | Apache 2.0 and MIT |
-| Malloy | An agent that writes new questions | Like Cube, a split that repeats money isn't flagged | Free | MIT |
-| Snowflake semantic views | Data already in Snowflake | Ties definitions to Snowflake | Warehouse time; [Cortex Analyst per message](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst) | Proprietary |
-| Databricks metric views | Data already in Databricks | If a join that should find one row finds several, it takes the first | No separate price on the pages we read | Proprietary |
-| Power BI semantic models | Teams whose measures are in DAX | A total can repeat on each row | [Pro](https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing) $14 a user a month | Proprietary |
-| anfra | Agents that build data apps | Compiler source isn't published; no per-person rights when self-hosted | Free; hosted price not announced | Apache 2.0 repository |
-| Metrics Book | One server with loading, metrics and access rules | A young, one-server stack | Free; you pay the server | Apache 2.0 |
+Give an agent a database and ask for revenue. It reads the table names, guesses which columns to add and writes SQL that runs. The answer looks right. Whether it counted refunds, VAT or test orders is a guess too.
 
-Prices and pages were read on 29 December 2026.
+A semantic layer takes the guessing out. Your team writes "revenue" once, with its joins and its rules. The agent picks a name from a list, so two agents asking on two days get the same number.
 
-## Test your joins with three questions
+This matters more each month, because agents ask a lot. One question from a person can turn into many queries from an agent, each answered with the same confidence. You want the meaning settled before the first one.
 
-Three orders, six order lines. The money is on the order, the product on the line. This is what happens when you (or an agent) write the obvious join:
+## Test any layer with three questions
 
-```python
-import duckdb
+Our test is a tiny shop with three orders that come to 350. The money is on the order, and the products are on its lines. Order 1 holds a shirt and a hat, for 100. Order 2 holds a shirt, for 50. Order 3 holds a shirt, a hat and a mug, for 200. Orders 1 and 2 are from the North, and order 3 from the South.
 
-con = duckdb.connect()
-con.sql("""create table orders as from (values
-  (1,'North',100), (2,'North',50), (3,'South',200)) t(order_id, region, amount)""")
-con.sql("""create table items as from (values
-  (1,'shirt',1), (1,'hat',1), (2,'shirt',1),
-  (3,'shirt',2), (3,'hat',1), (3,'mug',1)) t(order_id, product, qty)""")
+1. **Revenue and units by region.** The obvious join counts an order once for each line. North comes out at 250 instead of 150, and South at 600 instead of 200.
+2. **Average order value.** The obvious join says 83.33 for North, and it's 75. In total the answer is 116.67. Averaging the two regions gives 137.50, which is off.
+3. **Revenue by product.** An order for 200 with three products has no true split until your team writes a rule for it.
 
-print(duckdb.__version__)
-con.sql("""select region, sum(amount) as revenue, sum(qty) as units,
-       round(avg(amount), 2) as avg_order
-from orders join items using (order_id) group by region order by region""").show()
+We gave these tables to three tools on 29 December 2026, all on DuckDB. They were dbt-metricflow 0.16.0, Cube Core 1.8.49 and Malloy 0.0.443. We haven't run the questions through Metrics Book or anfra, so our pick rests on the reasons further down, not on this table.
 
-con.sql("""select product, sum(amount) as revenue
-from orders join items using (order_id) group by product order by product""").show()
-```
-
-Save it as `traps.py` and run `uv run --no-project --with "duckdb==2.0.1" python traps.py`. DuckDB 1.5.6 and 2.0.1 print the same numbers.
-
-1. **Revenue and units by region.** The join says North 250 and South 600. The truth is 150 and 200, because each order is counted once per line. Units (3 and 4) are right.
-2. **Average order value by region and in total.** The join says 83.33 for North. It's 75. In total it's 116.67, and averaging the two regions gives a wrong 137.50.
-3. **Revenue by product.** The join says shirt 350, hat 300, mug 200. No split of an order's money by product is right unless somebody writes a rule for it.
-
-## See what each tool answered
-
-We gave these tables to the three we could get from a package registry: dbt-metricflow 0.16.0 with dbt Core 1.12.8, Cube Core 1.8.49 and Malloy 0.0.443, all the newest that day, all on DuckDB.
-
-| Question | MetricFlow | Cube Core | Malloy |
+| What we asked | MetricFlow | Cube Core | Malloy |
 |---|---|---|---|
-| Revenue and units | Refused at first, then 150/3 and 200/4 | 150/3 and 200/4 | 150/3 and 200/4 |
-| Average order value | 75, 200, 116.67 | 75, 200, 116.67 | 75, 200, 116.67 |
-| Revenue by product | Refused | 350, 300, 200 | 350, 300, 200 |
-| Misspelt field | Refused, suggests names | Refused | Refused |
+| Revenue and units by region | Refused at first. Right once we changed the model | Right: 150 and 3, 200 and 4 | Right: 150 and 3, 200 and 4 |
+| Average order value | Right: 75, 200, 116.67 | Right: 75, 200, 116.67 | Right: 75, 200, 116.67 |
+| Revenue by product | Refused: "No valid join paths exist" | Shirt 350, hat 300, mug 200 | Shirt 350, hat 300, mug 200 |
+| A misspelt field | Refused, and suggested names | Refused | Refused |
+
+Look at the third row. The shop sold 350, and the product rows add up to 850.
 
 <Bars
   unit=""
-  caption="Question 3 in Cube and Malloy: each product gets the full amount of every order it's in."
+  caption="Cube and Malloy give each product the full amount of each order it's in."
   bars={[
     { name: "shirt", value: 350 },
     { name: "hat", value: 300 },
@@ -93,74 +68,191 @@ We gave these tables to the three we could get from a package registry: dbt-metr
   ]}
 />
 
-Cube and Malloy add correctly here. "Revenue of the orders that hold a shirt" is a real question, and they answer it. The risk is your agent calling it "shirt revenue". If your team means shirt revenue, define it on the order lines.
+Cube and Malloy add correctly, and neither one warned us. They answer "what's the revenue of orders that hold a shirt?", which is a fair question. The risk is that your agent calls it shirt revenue and sends it to your boss. If you mean money paid for shirts, define it on the order lines.
 
-### MetricFlow
+## Ask six questions before you choose
 
-The open-source engine behind dbt's Semantic Layer. You write metrics in YAML beside your models. An agent can ask only for named metrics and for the dimensions that belong to them (`mf list dimensions --metrics units` shows them). It refused question 3: "No valid join paths exist", it said, and added that fan-out join support is pending.
+The test shows how a layer counts. These questions show what you get around the counting.
 
-It also refused question 1. We had put region in a customer table of its own, as you would in a real shop. Revenue and units then reached region by different paths, so no one name worked for both. Adding `customer_id` to the order lines, and this entity to their semantic model, fixed it. We used the older `semantic_models` YAML; dbt now tells users of 1.12 to move to its new form:
+1. **Where are the definitions, and who reads a change?** Files in git give your team a review and a way back.
+2. **Whose rights does the agent have?** Ask whether it reads as the person, as one shared database user, or with no sign-in.
+3. **How does the agent reach it?** MCP is the common way for an assistant to use a tool. Some layers include a server for it, and some leave that to you or a paid plan.
+4. **Can you see what was asked?** When a number looks odd on Monday, you want to know who asked what.
+5. **Can your colleagues see the same number?** A layer alone has no report to open.
+6. **What do you need behind it?** A layer answers from tables. Somebody has to load the data, build them and store them.
 
-```yaml
-- {name: customer, type: foreign, expr: customer_id}
-```
+## Compare the eight choices
 
-It's for teams that want metric and model changes in one pull request. If you expect agents to reach it for free over an API, pick another. dbt puts [defining and querying metrics in its platform](https://docs.getdbt.com/docs/use-dbt-semantic-layer/dbt-sl) on the Starter plan and up, and its [MCP server needs a platform account](https://docs.getdbt.com/docs/dbt-ai/about-mcp) for them. The `mf` command line is free.
+| Tool | Best for | Reach it from an agent | Watch out for | Price |
+|---|---|---|---|---|
+| Metrics Book | Layer, access and reports together | MCP included, with sign-in | A young stack on one server | Free; you pay the server |
+| anfra | Agents that build data apps | MCP included; a login you add decides who gets in | Everyone who signs in queries as one database user | Free to run |
+| MetricFlow | Teams already on dbt | Command line, or MCP through dbt's platform | Serving a team is paid | Command line free; platform from [$100 a user a month](https://www.getdbt.com/pricing) |
+| Cube Core | Your own apps over REST or SQL | MCP is documented for Cube's cloud | You connect your sign-in to its access rules | Free; cloud has a free plan, then [$40 a developer a month](https://cube.dev/pricing) |
+| Malloy | Agents that write new questions | MCP through its Publisher server | Publisher signs no person in | Free |
+| Snowflake semantic views | Data already in Snowflake | Snowflake's managed MCP server | Ties your definitions to Snowflake | Warehouse time, plus Cortex use |
+| Databricks metric views | Data already in Databricks | Databricks' managed MCP servers | Check your joins yourself | No separate price on the pages we read |
+| Power BI | Measures already in DAX | Microsoft's MCP server, read only | The agent writes the DAX | Pro [$14 a user a month](https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing) |
 
-### Cube Core
+Prices and pages were read on 31 December 2026.
 
-A server that turns a model in YAML or JavaScript into REST, SQL and GraphQL APIs. Give each cube a [primary key and the join's direction](https://docs.cube.dev/reference/data-modeling/joins) and it counts each row once. Its `/meta` endpoint listed each measure and dimension, with titles and the descriptions we wrote.
+## 1. Metrics Book, our pick
 
-It's for teams that build their own screens and want one set of numbers behind them. Look elsewhere if you want an MCP server out of the box. Cube documents [one for its platform](https://docs.cube.dev/docs/integrations/mcp-server), the free plan included. We found none in the Core packages we installed.
+Metrics Book is a free and open-source data platform under Apache 2.0, run on one server. It loads your data, builds tables with dbt, keeps them in DuckDB, defines metrics in anfra and answers agents through one MCP connector.
 
-### Malloy
+Here are six reasons it's our pick.
 
-A language for models and queries that compiles to SQL. Sums stay right across joins, and a vague one is an error. When a query said `sum(items.qty)` from orders, it answered: "Join path is required for this calculation; use `items.qty.sum()`".
+### Definitions go through your review
 
-It's for people who want an agent to explore, with nested results, beyond a fixed list of metrics. [Publisher](https://github.com/malloydata/publisher) serves models over MCP and REST. It has no sign-in of its own, so put it behind yours. We read its README and didn't run it. If your team may only report approved calculations, watch out: a query can define its own, as it can in anfra and so in Metrics Book. Access modifiers, still experimental, can hide the raw columns.
+Your metrics are text files in git. Your agent proposes a change, a check runs, and a person approves it before it goes live. No screen and no MCP tool writes or deletes a metric.
 
-### anfra
+Each metric also carries words the agent reads before it queries: a definition, the question it answers and the formula. You can add what's left out and which metric to use instead. So an agent can tell two look-alikes apart, such as net sales and checkout total. [How metrics work](/docs/concepts/metrics/).
 
-We didn't run anfra on these rows: it installs from release binaries or a Docker image, and we kept to package registries. This comes from [its docs](https://anfra.ai/docs/anfra-core/mcp-server) and from our own use of 0.30.0.
+### The agent gets your colleague's rights
 
-A layer in Holistics' AMQL language, with an app SDK. The MCP tools let an agent list datasets, search, trace a field's source, and query or compile. The [repository](https://github.com/holistics/anfra) is Apache 2.0. The compiler and query runner it downloads are built from two other repositories that we couldn't open.
+Your colleague signs in from Claude, ChatGPT, Codex or Cursor. Each call then runs with that person's current roles, checked before the question reaches the layer. A dataset they may not read answers like one that doesn't exist.
 
-It's for teams that want a coding agent to build apps on shared metrics. Pick another if you must read the compiler's source, or need per-person rights from the free server. `anfra serve` has [no sign-in of its own](https://anfra.ai/docs/self-host/authentication), and the hosting image's login decides who gets in, not what each person sees.
+Your rules can also limit rows, such as one market for one sales team, and mask columns such as an email address. They're files in git, with tests beside them.
 
-## Read about the three hosted platforms
+<Shot
+  shot="access"
+  alt="A dataset's access tab in Metrics Book: you can read the dataset, and the customer email field is masked for you."
+/>
 
-For Snowflake, Databricks and Power BI, we only read their pages.
+### You can see what was asked
 
-### Snowflake semantic views
+Every data request, allowed or refused, leaves a row before an answer goes out. It says who asked, through which way in, for which dataset and which metrics, and what was decided. It keeps the size of the answer, and the rows of data stay out of it. [About the audit log](/docs/features/audit-log/).
 
-Metrics and relationships stored in your schema. It refuses a dimension that's finer than the metric. The [rule](https://docs.snowflake.com/en/user-guide/views-semantic/querying) is that the dimension's table must have "an equal or lower level of granularity". By that rule our question 3 should fail.
+### Your reports use the same numbers
 
-It's for teams on Snowflake that use Cortex. If your data is in more than one warehouse, pick another.
+A layer alone gives your agent a number and gives your colleagues nothing to open. In Metrics Book the pages, goals, alerts and the agent all use one definition. When the agent says net sales and the board page says net sales, it's the same metric.
 
-### Databricks metric views
+<Flow
+  caption="One definition serves the report and the agent."
+  steps={[
+    { icon: "file-text", name: "A metric file", note: "reviewed in git" },
+    { icon: "shield-check", name: "Access check", note: "as that person" },
+    { icon: "layers", name: "anfra", note: "writes the SQL" },
+    { icon: "eye", name: "Page or agent", note: "same number" },
+  ]}
+/>
 
-Measures and fields defined in Unity Catalog. You group by any field and the engine works out the SQL. Genie can use synonyms and display names you add.
+### The data behind it is already there
 
-It's for teams whose tables are already in Unity Catalog. Check your joins yourself. Its [join page](https://docs.databricks.com/aws/en/uc-semantics/metric-views/joins) says a many-to-one join that matches many rows takes the first one, and that the optional `at_most_one_match` hint isn't validated.
+A semantic layer answers from tables. If you have none ready, you buy the steps before it. Here's what they cost for 1 TB of data and 3,000 questions a day.
 
-### Power BI semantic models
+| Step | A tool for it | A month | In Metrics Book |
+|---|---|---|---|
+| Load the data | [Fivetran](https://www.fivetran.com/pricing), four common sources | $511 | Included |
+| Build the tables | [dbt](https://www.getdbt.com/pricing) Starter, one seat | $100 | Included |
+| Store it and answer | BigQuery, [as we count it](/docs/cost/) | $843 | Included |
+| **Before the first report** | Three tools | **$1,454** | **$70 for the server** |
 
-Tables, relationships and DAX measures. Microsoft's [Fabric IQ MCP server](https://learn.microsoft.com/en-us/fabric/iq/connectors/fabric-iq-mcp) is read-only, keeps row-level security and lets an agent read the model and run DAX. The agent writes that DAX, so it isn't held to your measures.
+A layer's own price and your BI tool come on top of the $1,454. The bill grows with use, too. At 30,000 queries a day, BigQuery alone costs about $5,787 a month, and our server costs $207.
 
-It's for teams with years of measures in Power BI. If you expect a split to be refused, pick another. With filters that run one way, a measure can show [the same total on every row](/blog/same-total-on-every-row/).
+You can spend less than the table says. Load with a free tool, run dbt yourself and cache some answers. dbt's free plan covers one developer and 3,000 model builds a month, which takes $100 off. Our price also leaves out your time to run the server. [Work out your own cost](/docs/cost/).
 
-## Metrics Book
+### A doubtful split comes with a warning
 
-Our open-source data stack: it loads data, builds tables with dbt, keeps them in DuckDB, defines metrics in anfra and serves one MCP connector. It checks each person's rights before a question reaches anfra. A metric's page can say what the number leaves out and which metric to use instead. On 29 December we asked the [public demo](https://demo.metricsbook.io) for ad spend by order ID. Ad spend has no order:
+On 29 December we asked our [public demo](https://demo.metricsbook.io/) for ad spend by order ID. Ad spend isn't tied to an order, so that split means nothing. It returned the total, 2,407,375.86, on each row, with two warnings: `repeated_total` and `breakdown_not_applied`.
 
-```text
-ord_202312300025   2407375.8600
-ord_202312300071   2407375.8600
-ord_202312300013   2407375.8600
-```
+It warns where a stricter layer would refuse, so your agent has to read the warning. The warning covers metrics asked for by name. A sum the agent writes itself in the query language gets none.
 
-It didn't refuse. It returned the total on each row with two warnings, `repeated_total` and `breakdown_not_applied`. An agent that skips warnings will still report nonsense. And only metrics asked for by name are checked: a sum the agent writes itself isn't.
+### Know what you take on
 
-It's for a small team that wants the whole chain on one server. If you already have a warehouse and a BI tool and only need a metrics API, pick another. And we've had to work around anfra: in 0.30.0, the version we use, some measure pairs give a wrong number with no warning ([issue 267](https://github.com/holistics/anfra/issues/267), closed on 30 December), so [our API refuses to send them together](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/shared-lists.ts). Query anfra some other way and that guard isn't there.
+- **You run the server.** Your agent helps, and backups and updates are your job.
+- **It's new.** The first release came out in December 2026, and we have no customer story to show you yet.
+- **It's one stack.** If you want only an API over a warehouse you already run, another choice here is simpler.
 
-Whichever you pick, put your own question 3 to it before your agent does.
+**Choose it if** your team wants agents and people to read the same governed numbers, and somebody can look after a server.
+
+## 2. anfra, the layer inside our pick
+
+anfra is a server and app kit from Holistics, the BI company. Your metrics are written in AMQL, the language Holistics uses, and your coding agent builds data apps on them.
+
+**Why it's good.** One server gives you the layer, an SDK for apps, and [an MCP server](https://anfra.ai/docs/anfra-core/mcp-server) that lets an agent search fields, run a query or compile one to SQL. It's young and moving fast: version 0.32.0 came out on 31 December.
+
+**Where our pick is better.** The plain server [needs no sign-in](https://anfra.ai/docs/anfra-core/mcp-server). anfra's hosting image [adds a login](https://anfra.ai/docs/self-host/authentication) for people and agents, and everyone who gets in then queries as one database user. Holistics' hosted anfra BI Cloud adds permissions for each member. In Metrics Book they come with the server you run, and each request is recorded.
+
+**Choose it if** an agent builds your apps, your warehouse is ready and everyone who signs in may see all of it.
+
+## 3. MetricFlow, for teams who live in dbt
+
+MetricFlow is the engine behind dbt's Semantic Layer. You write metrics in YAML beside your dbt models, and an agent asks for named metrics and their dimensions.
+
+**Why it's good.** It was the careful one in our test. It refused to split revenue by product and said why. A change to a model and its metric can go in one pull request.
+
+It also refused our first question until we changed the model. Region sat in a customer table, and revenue and units reached it by different paths. Adding the customer id to the order lines fixed it.
+
+**Where our pick is better.** The command line is free, and a coding agent can run it on your computer. Serving your team is another matter. dbt says you need [a Starter plan or above](https://docs.getdbt.com/docs/use-dbt-semantic-layer/dbt-sl) to define and query metrics with its Semantic Layer. The Starter price we read is $100 a user a month, with 5,000 queried metrics. Metrics Book serves your agents over MCP on your own server.
+
+**Choose it if** your data team already runs on dbt and will pay for the platform, or only needs the SQL.
+
+## 4. Cube Core, for your own apps
+
+Cube Core is a server that turns a model in YAML or JavaScript into REST, SQL and GraphQL APIs.
+
+**Why it's good.** It's made for developers who build their own screens. Tell it each table's key and [how the joins run](https://docs.cube.dev/reference/data-modeling/joins), and it counts each row once. It has [access rules](https://docs.cube.dev/docs/data-modeling/data-access-policies) down to rows, written beside the model.
+
+**Where our pick is better.** In Cube Core those rules see no user groups [until you map them yourself](https://docs.cube.dev/docs/data-modeling/data-access-policies). Cube documents [its MCP server](https://docs.cube.dev/docs/integrations/mcp-server) for its cloud, on all plans, and we found none in the Core packages we installed. Reports are yours to build. In Metrics Book the sign-in, the MCP connector and the reports come set up.
+
+**Choose it if** your product needs a fast data API and your developers will wire the sign-in.
+
+## 5. Malloy, for new questions
+
+Malloy is a language for models and queries that turns into SQL. It's made for asking things nobody listed in advance.
+
+**Why it's good.** Sums stay right across joins, and an unclear one gets a helpful refusal. When we asked for quantity from the orders side, it told us the exact form to use. Its [Publisher](https://github.com/malloydata/publisher) server offers your model over MCP and REST, with rules for who may query what.
+
+**Where our pick is better.** Publisher signs no person in. It can ask for a shared token, and you put your own gateway in front so its rules hold for each person. An agent can also write its own calculation in a query, so check what your team treats as approved. Metrics Book includes the sign-in. Its agents can write queries too, in AQL, so named metrics are the safe habit there as well.
+
+**Choose it if** your analysts want an agent that explores, and somebody reviews what it computes.
+
+## 6. Snowflake semantic views
+
+A semantic view stores your metrics and joins inside Snowflake, next to the data.
+
+**Why it's good.** Your data stays put, and Snowflake's roles apply. It has a [managed MCP server](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp) that serves semantic views through Cortex Analyst. Its [query rules](https://docs.snowflake.com/en/user-guide/views-semantic/querying) stop a split finer than the metric, so we expect it to refuse our third question. We haven't run it.
+
+**Where our pick is better.** Your definitions live in Snowflake, and each answer uses warehouse time, with [Cortex Analyst billed by message](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst). Our server is priced by its size, without a charge for each question.
+
+**Choose it if** your data is in Snowflake and your company already manages rights there.
+
+## 7. Databricks metric views
+
+A metric view defines measures and fields in Unity Catalog, the Databricks place for data rights.
+
+**Why it's good.** Your tables, rights and definitions sit together, and you can add synonyms so an assistant finds the right measure. Databricks offers [managed MCP servers](https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp) that use your Unity Catalog permissions.
+
+**Where our pick is better.** Its [join page](https://docs.databricks.com/aws/en/uc-semantics/metric-views/joins) says a join finds one match per row unless you say otherwise, and takes the first when there are more. A setting that promises one match isn't checked when the query runs, and a broken promise gives wrong totals. Test your joins first. Our pick answers from DuckDB on your server, so questions add no warehouse bill, and it warns when a total repeats on each row.
+
+**Choose it if** your tables are already in Unity Catalog.
+
+## 8. Power BI semantic models
+
+A Power BI model holds tables, links between them and measures written in DAX, Microsoft's formula language.
+
+**Why it's good.** Your team may have years of trusted measures there. Microsoft's [Fabric IQ MCP server](https://learn.microsoft.com/en-us/fabric/iq/connectors/fabric-iq-mcp) is read only, keeps row-level security and lets an agent run DAX as the signed-in person.
+
+**Where our pick is better.** The agent writes DAX, so it isn't held to your measures. Our agents can write their own queries too. The difference is that ours get a warning when a named metric [repeats its total on every row](/blog/same-total-on-every-row/). We didn't test whether Microsoft's server warns. Costs climb in steps as your use grows: see [the full comparison](/compare/power-bi/).
+
+**Choose it if** your company runs on Microsoft and the measures you have are good.
+
+## Try your pick in one week
+
+A demo shows a layer at its best. Your own three questions show it on your data.
+
+1. **Choose five numbers your team argues about.** Write each in words first.
+2. **Build those five, and no more.** Include one join that can repeat rows.
+3. **Ask your agent the three questions** in your own terms: a total by group, an average and a split that has no rule.
+4. **Sign in as a colleague with less access.** Check that the agent sees what they see.
+5. **Read the log.** Find your own questions in it.
+6. **Compare with the report people trust today.** Switch when the numbers match.
+
+To try ours first, [open the live demo](https://demo.metricsbook.io/) without signing in, or [set up the sample shop](/docs/quickstart/) and [connect your agent](/docs/guides/connecting-mcp/).
+
+## Choose your layer
+
+If you already have a warehouse, rights and reports you're happy with, add the layer that lives there. If you're putting the pieces together, Metrics Book gives your agent governed numbers and your colleagues the reports, on one server.
+
+Whichever you choose, ask it question 3 before your agent does. For the words behind this, see [semantic layer](/glossary/semantic-layer/) and [fan-out](/glossary/fan-out/). For where to keep descriptions of tables, see [our guide to data catalogs](/blog/open-source-data-catalogs/).

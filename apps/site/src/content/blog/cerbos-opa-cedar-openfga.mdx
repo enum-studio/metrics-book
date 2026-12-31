@@ -1,6 +1,6 @@
 ---
 title: "Cerbos vs OPA vs Cedar vs OpenFGA"
-description: "One access rule written and tested in all four and in Postgres row-level security, and what each answers to a typo. Choose by where your facts live."
+description: "Our pick is Cerbos. See how it compares with OPA, Cedar, OpenFGA and Postgres row-level security, and what each did with one misspelled deny rule."
 headline: "Cerbos vs OPA vs Cedar vs OpenFGA"
 lede: "Choose an authorization tool for your app, and test its rules for typos."
 topic: Choosing tools
@@ -9,22 +9,53 @@ related: [blog/access-test-passes-on-a-typo, blog/row-level-security-bi-tools, g
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-Your app has to answer "may this person do this to that thing?", and all five of these can. Choose mostly by where your facts live. If the rule only filters rows in one Postgres database, use row-level security. If your app already holds the user and the object, use Cerbos, OPA or Cedar. If access follows chains of relationships, such as folders, teams and sharing, look at OpenFGA.
+An authorization tool answers one question for your app: may this person do this to that thing? For most apps that already know the person and the thing, our pick is Cerbos.
 
-| Tool | Best for | Watch out for | Price | Licence |
+Cerbos decides every data request in Metrics Book, the free, open-source data stack that we make. So if what you want to protect is company numbers, the job is already set up there, with rules, tests and an audit log. If you're building your own app, this guide shows where Cerbos is better and where another tool is.
+
+One result surprised us. We misspelled one word in a rule that takes access away. Three of the five tools let the person read what they shouldn't, until we turned on the check that catches it.
+
+## Pick the tool that fits your rules
+
+- **Your app knows the user and the object:** Cerbos.
+- **Access follows chains, such as folders, teams and sharing:** OpenFGA.
+- **The rule only filters rows in one Postgres database:** row-level security.
+- **The same team also writes rules for infrastructure:** OPA.
+- **You want a policy language made to be analysed:** Cedar.
+- **You want governed company numbers with access already built in:** Metrics Book, with Cerbos inside.
+
+## See why this choice matters more now
+
+Access rules used to be scattered through the code, as an `if` here and a filter there. An authorization tool moves them to one place, where your reviewer can read them.
+
+That matters more when an agent writes the code. Claude Code, Codex and Cursor can add a page or an export in minutes. A rule in one place applies to the new page too, and a change to it shows up as a small diff that a person can check. Your agent can also write the rules, so you need a tool that catches its mistakes.
+
+## Ask six questions before you choose
+
+1. **Where do your facts live?** In the request, in a database, or in a web of who-shares-what.
+2. **What happens with a typo?** Try one in a rule that takes access away.
+3. **Can your reviewer read a rule?** They're the last check before it goes live.
+4. **Can you test rules with nothing running?** Then every change can be tested in seconds.
+5. **How do you list what a person may see?** One question per row is slow on a long page.
+6. **What else do you have to run?** A server, a database, or a copy of your data.
+
+## Compare all five
+
+| Tool | Best for | You write rules in | What caught our typo | Price and licence |
 |---|---|---|---|---|
-| Cerbos | App permissions in YAML | Turn strict evaluation on | Free; [Hub](https://www.cerbos.dev/pricing) $0 up to 100 monthly active principals (users or services), then from $25 a month | Apache 2.0 |
-| OPA | One policy language for apps and infrastructure | No answer isn't the same as `false` | Free | Apache 2.0 |
-| Cedar | Typed policies inside your own program | A policy that errors is skipped | Free; [Amazon Verified Permissions](https://aws.amazon.com/verified-permissions/pricing/) $5 per million single requests | Apache 2.0 |
-| OpenFGA | Sharing and nested ownership | You have to keep a copy of the relationships in it | Free; [Auth0 FGA](https://auth0.com/fine-grained-authorization) is hosted, no price on the page | Apache 2.0 |
-| Postgres RLS | Rows in one database | Owners, views and role inheritance | Part of Postgres | PostgreSQL |
+| Cerbos 0.58.0 | Permissions in an app | YAML with conditions in CEL | Strict mode, with an allow test | Free, [Apache 2.0](https://github.com/cerbos/cerbos) |
+| OpenFGA 1.23.1 | Sharing and nested ownership | A model and stored relationships | The server refused the model | Free, [Apache 2.0](https://github.com/openfga/openfga) |
+| Postgres RLS 18 | Rows in one database | SQL policies | Postgres refused the policy | Part of Postgres |
+| OPA 1.23.3 | One engine for apps and infrastructure | Rego | A schema check you set up | Free, [Apache 2.0](https://github.com/open-policy-agent/opa) |
+| Cedar 4.16.0 | Typed, analysable policies | Cedar | `cedar validate` | Free, [Apache 2.0](https://github.com/cedar-policy/cedar) |
 
-Prices were read on 29 December 2026. We use Cerbos in our open-source data stack, Metrics Book.
+Versions of the four engines were their newest releases on 31 December 2026. We ran Postgres 18.6. Postgres 19 is the newest major version, and we haven't tried this on it.
 
-## Write one rule and test it in all five
+## What we tested
 
-The rule, in a made-up shop: a store manager reads orders of their own stores, finance reads all orders, and nobody deletes. Mia manages the north store, Finn works in finance, order 1 is north and order 2 is south. We ran every file below on Cerbos 0.58.0, OPA 1.23.3, Cedar 4.16.0, OpenFGA 1.23.1 with CLI 0.9.0, and Postgres 18.6.
+We wrote the same rule for all five, in a made-up shop. A store manager reads the orders of their own stores, finance reads all orders, and nobody deletes. Mia manages the north store, Finn works in finance, order 1 is north and order 2 is south.
 
 <Flow
   caption="The question your app asks on each request."
@@ -35,336 +66,187 @@ The rule, in a made-up shop: a store manager reads orders of their own stores, f
   ]}
 />
 
-## Catch a typo in your deny rule
+All five could express it, with tests. Then we added a second rule that takes access away, "no reading closed orders", and spelled `closed` as `clsoed`.
 
-A typo in a deny rule can let people in. We added a condition that takes something away, "no reading closed orders", and wrote `clsoed` for `closed`. The policies come below.
-
-| Tool | A closed order is read? | What catches the typo |
+| Tool | A closed order gets read? | What catches the typo |
 |---|---|---|
-| Cerbos, default | yes | |
-| Cerbos, strict evaluation | no, and neither is an open one | a policy test that an open order may be read |
-| OPA | yes | `opa check --schema`, with a JSON Schema you write |
-| Cedar | yes | `cedar validate` |
-| OpenFGA | doesn't load | the model is refused |
-| Postgres | doesn't load | `create policy` fails |
-
-Strict evaluation turns the typo into a refusal of every order the rule touches. So a test that only expects "denied" passes and hides it. Test that an open order is allowed too.
-
-For OpenFGA we misspelled a relation; a misspelled parameter in one of its [conditions](https://openfga.dev/docs/modeling/conditions) is refused the same way. Cedar documents its choice: if a policy fails while it runs, it [is skipped](https://docs.cedarpolicy.com/auth/authorization.html), so that one faulty policy can't deny every request. So run the schema check in your CI, and in Cerbos set `engine.strictEvaluation: true`.
-
-## Cerbos
-
-Your app sends the user's roles and attributes and the object's attributes to a Cerbos server, and gets allow or deny. Rules are YAML with conditions in CEL.
-
-```yaml
-# order.yaml
-apiVersion: api.cerbos.dev/v1
-resourcePolicy:
-  version: default
-  resource: order
-  rules:
-    - actions: [read]
-      effect: EFFECT_ALLOW
-      roles: [finance]
-    - actions: [read]
-      effect: EFFECT_ALLOW
-      roles: [store_manager]
-      condition:
-        match:
-          expr: R.attr.store in P.attr.stores
-    - actions: [delete]
-      effect: EFFECT_DENY
-      roles: ["*"]
-```
-
-```yaml
-# order_test.yaml
-name: Orders
-principals:
-  mia: {id: mia, roles: [store_manager], attr: {stores: [north]}}
-  finn: {id: finn, roles: [finance]}
-resources:
-  north: {id: "1", kind: order, attr: {store: north}}
-  south: {id: "2", kind: order, attr: {store: south}}
-tests:
-  - name: Who reads and deletes what
-    input: {principals: [mia, finn], resources: [north, south], actions: [read, delete]}
-    expected:
-      - {principal: mia, resource: north, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
-      - {principal: mia, resource: south, actions: {read: EFFECT_DENY, delete: EFFECT_DENY}}
-      - {principal: finn, resource: north, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
-      - {principal: finn, resource: south, actions: {read: EFFECT_ALLOW, delete: EFFECT_DENY}}
-```
-
-Save both files in a folder called `policies`, and run this from the folder above it, so npm's own files don't end up among the policies:
-
-```sh
-npm install cerbos@0.58.0
-npx cerbos compile --strict-evaluation policies
-```
-
-It ends with `8 tests executed [8 OK]`. What sets it apart is that your tests sit beside the policies and need no server. It's for app teams who want rules a reviewer can read. Skip it if you don't want another service in the request path, or if access depends on long chains of sharing that you'd have to look up and send along. Our own setup turns [strict evaluation on](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/cerbos/config.yaml).
-
-## OPA
-
-OPA evaluates Rego, a query language, against whatever JSON you give it. It runs as a server or inside a Go program.
-
-```rego
-# order.rego
-package order
-
-default allow := false
-
-allow if {
-	input.action == "read"
-	"finance" in input.user.roles
-}
-
-allow if {
-	input.action == "read"
-	"store_manager" in input.user.roles
-	input.order.store in input.user.stores
-}
-```
-
-```rego
-# order_test.rego
-package order_test
-
-import data.order
-
-mia := {"roles": ["store_manager"], "stores": ["north"]}
-
-finn := {"roles": ["finance"]}
-
-ask(user, action, store) := {"user": user, "action": action, "order": {"store": store}}
-
-test_manager_reads_own_store if order.allow with input as ask(mia, "read", "north")
-
-test_manager_not_other_store if not order.allow with input as ask(mia, "read", "south")
-
-test_finance_reads_all if {
-	order.allow with input as ask(finn, "read", "north")
-	order.allow with input as ask(finn, "read", "south")
-}
-
-test_nobody_deletes if {
-	not order.allow with input as ask(mia, "delete", "north")
-	not order.allow with input as ask(finn, "delete", "north")
-}
-```
-
-`opa test order.rego order_test.rego -v` ends with `PASS: 4/4`. OPA's strength is reach: the same language can judge an API call or a deployment file. It's for platform teams with many kinds of rules. Skip it if you only need "who can do what" and don't want to learn Rego.
-
-`default allow := false` only applies if you spell the rule's name right. Ask for `data.order.alow` and you get no result at all, `{}` from the server. Treat only a literal `true` as yes.
-
-## Cedar
-
-Cedar is a policy language with a schema, used as a Rust library or through bindings and a CLI. It's what Amazon Verified Permissions runs.
-
-```cedar
-// order.cedar
-permit (
-  principal in Role::"finance",
-  action == Action::"read",
-  resource is Order
-);
-
-permit (
-  principal in Role::"store_manager",
-  action == Action::"read",
-  resource is Order
-)
-when { principal.stores.contains(resource.store) };
-
-forbid (principal, action == Action::"delete", resource is Order);
-```
-
-```text
-// order.cedarschema
-entity Role enum ["store_manager", "finance"];
-entity User in [Role] { stores: Set<String> };
-entity Order { store: String };
-action read, delete appliesTo { principal: User, resource: Order };
-```
-
-```json
-[
-  {"uid": {"type": "Role", "id": "store_manager"}, "attrs": {}, "parents": []},
-  {"uid": {"type": "Role", "id": "finance"}, "attrs": {}, "parents": []},
-  {"uid": {"type": "User", "id": "mia"}, "attrs": {"stores": ["north"]},
-   "parents": [{"type": "Role", "id": "store_manager"}]},
-  {"uid": {"type": "User", "id": "finn"}, "attrs": {"stores": []},
-   "parents": [{"type": "Role", "id": "finance"}]},
-  {"uid": {"type": "Order", "id": "1"}, "attrs": {"store": "north"}, "parents": []},
-  {"uid": {"type": "Order", "id": "2"}, "attrs": {"store": "south"}, "parents": []}
-]
-```
-
-Save that as `entities.json`, and this as `test.sh`:
-
-```sh
-# test.sh
-cedar validate --schema order.cedarschema --policies order.cedar || exit 1
-check() {
-  got=$(cedar authorize --schema order.cedarschema --policies order.cedar \
-    --entities entities.json --principal "User::\"$1\"" \
-    --action "Action::\"$2\"" --resource "Order::\"$3\"" | grep -oE 'ALLOW|DENY')
-  [ "$got" = "$4" ] || { echo "FAIL: $1 $2 $3 gave $got"; exit 1; }
-}
-check mia  read   1 ALLOW
-check mia  read   2 DENY
-check finn read   1 ALLOW
-check finn read   2 ALLOW
-check mia  delete 1 DENY
-check finn delete 1 DENY
-echo ok
-```
-
-`cargo install cedar-policy-cli --version 4.16.0`, then `sh test.sh` prints `ok`. The CLI also has `cedar run-tests` for tests in JSON. Cedar's schema is what sets it apart: it checks your policies, entities and requests against the same types. It's for teams who want authorization inside their program, or hosted on AWS. Skip it if you'd rather not build entity JSON and keep the schema current.
-
-## OpenFGA
-
-OpenFGA follows Google's Zanzibar design. You store facts such as "mia is manager of store north" and ask whether a path leads from a user to an object. You mostly don't send attributes, though a condition can read values sent with the question.
-
-```yaml
-# store.fga.yaml
-model: |
-  model
-    schema 1.1
-
-  type user
-
-  type company
-    relations
-      define finance: [user]
-
-  type store
-    relations
-      define company: [company]
-      define manager: [user]
-      define finance: finance from company
-
-  type order
-    relations
-      define store: [store]
-      define can_read: manager from store or finance from store
-
-tuples:
-  - {user: "user:mia", relation: manager, object: "store:north"}
-  - {user: "user:finn", relation: finance, object: "company:shop"}
-  - {user: "company:shop", relation: company, object: "store:north"}
-  - {user: "company:shop", relation: company, object: "store:south"}
-  - {user: "store:north", relation: store, object: "order:1"}
-  - {user: "store:south", relation: store, object: "order:2"}
-
-tests:
-  - name: Who reads what
-    check:
-      - user: user:mia
-        object: order:1
-        assertions: {can_read: true}
-      - user: user:mia
-        object: order:2
-        assertions: {can_read: false}
-      - user: user:finn
-        object: order:1
-        assertions: {can_read: true}
-      - user: user:finn
-        object: order:2
-        assertions: {can_read: true}
-```
-
-`fga model test --tests store.fga.yaml` reports `Checks 4/4 passing`. The model leaves out a delete relation, so asking `can_delete` is an error, which your app must treat as a refusal.
-
-What sets it apart is that "who can see this?" and "what can Mia see?" are built-in questions. It's for products with sharing and nested ownership. It's too much for this shop: your app has to write a fact for every new order, and your database and OpenFGA can drift apart.
-
-## Postgres row-level security
-
-Here the rule is part of your table. A query returns only the rows the current role may see.
-
-```sql
--- setup.sql
-create table orders (id int primary key, store text not null);
-insert into orders values (1, 'north'), (2, 'south');
-
-create role store_manager;
-create role finance;
-grant select on orders to store_manager, finance;
-
-alter table orders enable row level security;
-
-create policy manager_reads on orders for select to store_manager
-  using (store = any (string_to_array(current_setting('app.stores', true), ',')));
-
-create policy finance_reads on orders for select to finance
-  using (true);
-```
-
-```sql
--- test.sql
-\set ON_ERROR_STOP on
-begin;
-set local role store_manager;
-set local app.stores = 'north';
-do $$ begin
-  assert (select array_agg(id) from orders) = '{1}', 'manager sees store north only';
-end $$;
-set local role finance;
-do $$ begin
-  assert (select count(*) from orders) = 2, 'finance sees all';
-end $$;
-do $$ begin
-  delete from orders;
-  raise 'finance could delete';
-exception when insufficient_privilege then null;
-end $$;
-rollback;
-\echo ok
-```
-
-Use an empty database, a superuser and a server without these two roles. Run `psql -f setup.sql`, then `psql -f test.sql`. It ends with `ok`. It's for reporting tools and apps that send SQL your code controls. If people type the SQL themselves, this setup doesn't hold them: they can set `app.stores`, or switch to any role their login was granted. Give each of them a login of their own, and let the policy look up their stores by `current_user`. Look elsewhere for rules about actions beyond rows, such as "may refund", or for data in several systems.
-
-Check who's asking, because that's where the traps are:
-
-- [Superusers and roles with `BYPASSRLS`](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) always skip policies.
-- A table's owner skips them unless you run `alter table orders force row level security`.
-- Set the role and `app.stores` with `set local`, inside one transaction per request, or the next request on a pooled connection inherits them.
-- A view applies the policies of its [owner](https://www.postgresql.org/docs/18/sql-createview.html) unless you create it `with (security_invoker = true)`: in our run the manager saw both rows through a view.
-- If your app's login role is granted both roles the usual way, it inherits both, and a query that forgot `set role` returned both orders. Grant them `with inherit false, set true` (Postgres 16 and newer). Then the same query is refused.
-
-## See what a misspelled request gets you
-
-Here the policies are right and your request is wrong.
-
-| Misspelled | Cerbos | OPA | Cedar with schema | OpenFGA | Postgres |
-|---|---|---|---|---|---|
-| The role | deny | `false` | error | role isn't sent | error |
-| The action or relation | deny | `false` | error | error | error |
-| The object type or table | deny | `false` | error | error | error |
-| The store attribute | deny | `false` | error | no attributes | error on a column, no rows on a setting |
-| The user's id | no effect, the policy uses roles | not sent | deny | `false` | not sent |
-
-None of these typos gives anyone access they shouldn't have, because this rule only grants. A rule that takes something away is different. Add "no closed orders", misspell `closed` in the request, and OPA and Cerbos by default let the closed order be read. Strict evaluation in Cerbos stops it. So does a schema that requires the field: with `schema.enforcement: reject`, Cerbos denies and says which attribute is wrong.
-
-A deny also hides bugs: a misspelled request looks like a rule that works. Test each denial next to an allowed case one step away, as in [a test that passes on a typo](/blog/access-test-passes-on-a-typo/).
-
-## Compare how each one lists orders
-
-Your page of orders needs "which may Mia read?", and you want better than one question per order. This is where the five differ most.
-
-- Postgres does it by itself.
-- Cerbos has a [query plan](https://docs.cerbos.dev/cerbos/latest/api/index.html): always, never, or a condition you turn into a filter.
-- OPA's [compile API](https://github.com/open-policy-agent/opa/blob/v1.23.3/docs/docs/rest-api.md) can return SQL. We got `WHERE orders.store IN (E'north')` for Mia and an empty string for Finn, meaning everything. A misspelled role gave an answer without a `query`, meaning zero rows. Code that turns a missing query into an empty one shows that person every row.
-- OpenFGA lists object ids. By default the server stops at 1,000 results or 3 seconds.
-- Cedar's partial evaluation is behind an `experimental` build feature in the CLI we installed.
-
-## Choose by where your facts are
-
-- Choose Postgres RLS if every read goes through one Postgres and the rule is about rows.
-- Choose Cerbos if your developers and reviewers should read the rules as YAML and test them without code.
-- Choose OPA if your team already writes Rego, or one engine has to judge infrastructure too.
-- Choose Cedar if you want a typed policy check inside your program, or a hosted service on AWS.
-- Choose OpenFGA if your users share things with each other and ownership nests.
-
-They combine well: an engine decides whether the person may open your report, and row-level security keeps the database from returning other stores' rows if the app gets its filter wrong.
+| Cerbos, default settings | Yes | Only a warning in the server log |
+| Cerbos, strict evaluation | No, and open orders are refused too | A test that an open order is allowed |
+| OPA | Yes | `opa check --schema`, with a JSON Schema you write |
+| Cedar | Yes | `cedar validate` |
+| OpenFGA | The model doesn't load | The server, at once |
+| Postgres | The policy doesn't load | `create policy` |
+
+For OpenFGA we misspelled a relation, since its rules work on relationships more than fields.
+
+Strict evaluation in Cerbos turns the typo into a refusal of every order the rule touches. A test that only expects "denied" passes and hides it. So test that an open order is allowed, one step from each denial. We go through that habit in [a test that passes on a typo](/blog/access-test-passes-on-a-typo/).
+
+We also misspelled the request while the rules were right: a role, an action, the kind of object, a field. With this rule, which only grants, each tool that was sent the misspelling refused or raised an error, and no typo gave anyone access. The risk sits in rules that take away.
+
+## 1. Cerbos, our pick
+
+Cerbos is a small service that runs beside your app. Your app sends the person, their roles, the object and the action. Cerbos answers allow or deny, from rules you keep as YAML files.
+
+**Why it's good.** Your reviewer can read a rule. It names the action, the role and, where needed, a condition such as "the order's store is one of yours", written as a short expression. Here are the reasons we took it.
+
+### Keep rules and their tests together
+
+Policies are files in your repository, and their tests sit beside them as more YAML. [One command compiles the policies and runs the tests](https://docs.cerbos.dev/cerbos/latest/policies/compile.html), with no server running. In our shop it ran eight tests, all passing.
+
+That suits an agent. It changes a rule, runs the tests, reads the failure and tries again, all before anything is deployed. A person then reads two short diffs, the rule and the test.
+
+### Refuse a misspelled field
+
+You can give each kind of object [a schema](https://docs.cerbos.dev/cerbos/latest/policies/schemas.html) that lists the fields a request may carry. With one that allows no extra fields and [enforcement set to `reject`](https://docs.cerbos.dev/cerbos/latest/configuration/schema.html), a request with a misspelled field is denied. Turn it on yourself, because the default is `none`.
+
+The second setting is [strict evaluation](https://docs.cerbos.dev/cerbos/latest/configuration/engine.html). By default, a rule whose condition raises an error, such as a missing field, counts as unmet. Cerbos's own docs warn that a deny rule can then be silently skipped. Strict mode refuses the action when that happens, and it's off until you switch it on.
+
+The schema is for typos in requests. A typo in a rule, like ours, shows once you switch on strict evaluation and write an allow test. Cedar's validator tells you sooner.
+
+### Run one service and keep your data where it is
+
+Cerbos [keeps no state of its own](https://docs.cerbos.dev/cerbos/latest/deployment/index.html). Your app sends the facts with each question, from the database you already have. You run one more container, copy nothing into it and have no second list to keep up to date.
+
+It's Apache 2.0 and free to run yourself. There are [client libraries for Go, Java, JavaScript, .NET, PHP, Python, Ruby and Rust](https://docs.cerbos.dev/cerbos/latest/api/index.html), so your app's language is likely covered.
+
+### List what a person may see
+
+A page of orders needs "which may Mia read?". Asking once per order gets slow. Cerbos has [a query plan](https://docs.cerbos.dev/cerbos/latest/api/index.html): you name the person, the action and the kind of object, and get back one of three answers. Always, never, or a condition your code turns into a database filter.
+
+The same page names sample adapters for tools such as Prisma, Drizzle and SQLAlchemy, to use or adapt. If you use something else, you translate the condition yourself.
+
+### See it working in Metrics Book
+
+In Metrics Book, which we make, you get Cerbos set up beside loading, tables, metrics, reports and access, all on one server.
+
+<Shot
+  shot="access"
+  alt="The Access screen of the sample shop in Metrics Book, showing people and their roles."
+/>
+
+Here's what's ready when you start.
+
+- **Every data request is decided first.** The API [asks Cerbos before it reads](/docs/concepts/security/#decisions-by-cerbos), for the web app, the API, the command line and AI assistants alike.
+- **Rules are files with tests.** `mb check` runs them with strict evaluation, and a skipped test or an empty suite fails the check.
+- **A change goes through review.** Policies reach your server through a pull request that a person approves.
+- **Roles count at once.** An admin assigns them on screen, and they're looked up on every request.
+- **Hidden data stays hidden quietly.** A dataset you may not read answers like one that doesn't exist.
+- **Every decision is on record.** It goes to an [audit log](/docs/features/audit-log/), and if the row can't be written, the request is refused.
+- **Rows and columns are covered too.** The API filters rows by values assigned to each person and [masks tagged columns](/docs/features/masking/).
+- **Your assistant can get less than you.** A project can [hold assistants to less than the people](/docs/guides/access-policies/#limit-what-assistants-may-do) who connect them.
+
+For actions such as a refund, [`mb access actions`](/docs/features/access/) lists which role may do what, on which rows and up to what amount.
+
+Metrics Book is free and open source, Apache 2.0. You run the server, and you define each number before anyone can ask for it.
+
+### Learn what running it taught us
+
+We've written down what we learned, so you can skip the lessons.
+
+- **Turn strict evaluation on in the server and in tests.** We loosened one type check in our own rules to try it without. A viewer could then read a dataset whose tags were plain text.
+- **Check that a field is there before a rule reads it.** Under strict mode, one broken rule blocks that action for everyone it covers, admins too. Our rules check the field and its type first. We don't use Cerbos schemas for that.
+- **Write every deny for all roles.** Cerbos decides each role of a person by itself and takes the first that allows. A deny for one named role doesn't stop someone whose other role allows the action. Use `roles: ["*"]` and name the role in the condition.
+- **Think before you turn on the decision log.** It's off by default. It records the whole question, which can hold an email address or what a person typed. We leave it off and record decisions in our own audit log.
+- **Count the questions.** A warm page in our app asked Cerbos 29 to 30 questions in 5 to 6 calls. We now keep answers for a few seconds, keyed on everything that was asked.
+
+### Know where Cerbos falls short
+
+- A typo in a rule passes the compile step, and only strict mode and an allow test caught ours.
+- Strict evaluation is off until you set it, and so is the schema check on requests.
+- It's one more service in the path of each request.
+- Listing who can see a given object isn't a built-in question. We found none in its API docs.
+- The hosted control plane, [Cerbos Hub](https://www.cerbos.dev/pricing), costs money as your user count grows.
+
+**Choose it if** your app knows the user and the object, and your reviewers should be able to read the rules.
+
+## 2. OpenFGA, for sharing and nested ownership
+
+OpenFGA follows [the design of Google's Zanzibar](https://openfga.dev/docs/authorization-concepts). You store facts such as "Mia manages the north store", and it answers whether a path of relationships leads from a person to an object.
+
+**Why it's good.** Sharing is what it's for. "Who can see this?" and "what can Mia see?" are [built-in questions](https://openfga.dev/docs/interacting/relationship-queries). A folder shared with a team, which holds documents, takes a few lines of model. Its tests in our shop reported four checks out of four, and it refused our misspelled relation before any question was asked.
+
+**Where our pick is better.** You keep a copy of your relationships inside OpenFGA. In our shop, every new order needs a fact written there, and your database and OpenFGA can drift apart. Cerbos reads what you send from your own database. OpenFGA can take [extra facts along with a question](https://openfga.dev/docs/interacting/contextual-tuples), which helps, but the model is built around stored ones. Its list of objects also stops at [1,000 results or 3 seconds by default](https://github.com/openfga/openfga/blob/v1.23.1/.config-schema.json); a streamed version drops the 1,000.
+
+**Choose it if** your users share things with each other and ownership sits several levels deep.
+
+## 3. Postgres row-level security, for rows in one database
+
+Here the rule is part of your table. You write a policy in SQL, and every query returns only the rows the current role may see.
+
+**Why it's good.** There's nothing new to run, and nothing to keep in step. A query that forgets its filter still gets only the right rows. It refused our misspelled column when we created the policy.
+
+**Where our pick is better.** Row-level security is about rows. "May this person refund this order?" or "may they open this report?" needs a place for rules about actions. It also has traps about who is asking. Know these before you rely on it.
+
+- Superusers and roles with `BYPASSRLS` [always skip policies](https://www.postgresql.org/docs/18/ddl-rowsecurity.html), and a table's owner usually does too.
+- A view applies the policies of [its owner](https://www.postgresql.org/docs/18/sql-createview.html), unless you create it with `security_invoker`. In our run a manager saw both stores' rows through a view.
+- A login granted both roles the usual way inherits both. In our test, a query that forgot to pick a role returned both orders.
+- If people type SQL themselves, a setting such as the store list is theirs to change.
+
+Each has a fix. Force the policy on the owner, grant roles without inheritance, and give people who type SQL a login of their own.
+
+**Choose it if** every read goes through one Postgres and the rule is which rows.
+
+They also work well together. An engine decides whether the person may open the report, and row-level security keeps the database from returning other stores' rows. Our [guide to row-level security in BI tools](/blog/row-level-security-bi-tools/) shows how reporting tools handle this.
+
+## 4. OPA, for one engine across your systems
+
+Open Policy Agent (OPA) judges any JSON you hand it, against rules written in Rego, its own query language. It runs as a server or [inside a Go program](https://www.openpolicyagent.org/docs).
+
+**Why it's good.** Its reach is the point. The same engine can judge an API call, a Kubernetes change and a build step. It's a [graduated project of the Cloud Native Computing Foundation](https://www.openpolicyagent.org/docs), and it has its own test runner. It can also return [a ready SQL filter](https://github.com/open-policy-agent/opa/blob/v1.23.3/docs/docs/rest-api.md) for a list, where Cerbos gives you a condition to translate.
+
+**Where our pick is better.** Rego is a whole language to learn. We find a YAML rule with a role and a condition easier to review. Watch the answers too. Ask OPA for a rule whose name you misspelled and you get an empty result instead of `false`. In our filter test, an empty SQL string meant "all rows", while a missing one meant "no rows". Code that treats the two alike shows every row. Cerbos names the two cases, always allowed and always denied.
+
+**Choose it if** your team already writes Rego, or one engine has to cover infrastructure as well as your app.
+
+## 5. Cedar, for policies you can analyse
+
+Cedar is a policy language with a schema. You use it as a Rust library, through bindings, or hosted as [Amazon Verified Permissions](https://docs.aws.amazon.com/verifiedpermissions/latest/userguide/what-is-avp.html).
+
+**Why it's good.** Cedar was [designed for automated analysis](https://github.com/cedar-policy/cedar): tools can prove facts about what your policies allow. Its validator checks policies, data and requests against one set of types, and it caught our typo with a clear message. On this point it's ahead of Cerbos.
+
+**Where our pick is better.** Run your validator, because Cedar [skips a policy that raises an error](https://docs.cedarpolicy.com/auth/authorization.html) while it decides. Its docs explain the choice, so that one faulty policy can't deny every request. Cerbos lets you choose refusal instead. The command line we installed kept its partial evaluation, which lists need, behind [an experimental feature](https://github.com/cedar-policy/cedar/blob/v4.16.0/cedar-policy-cli/Cargo.toml).
+
+**Choose it if** you want authorization inside your program with types checked, or a hosted service on AWS.
+
+## Count the cost of each
+
+All five engines are free to run yourself. You pay for the server they run on and the time to run it. The bills start with hosted services.
+
+| Hosted option | Starts at | How it climbs |
+|---|---|---|
+| Managed [Cerbos Hub](https://www.cerbos.dev/pricing) | $0 for up to 100 monthly active users or services | From $25 a month, and production from $933 with 5,000 included |
+| AWS [Verified Permissions](https://aws.amazon.com/verified-permissions/pricing/) | $5 for a million single questions | Grows with every call |
+| Auth0 FGA, the hosted OpenFGA-based service | A free trial, not for production | An enterprise contract, with no price on [its page](https://auth0.com/fine-grained-authorization) |
+
+Verified Permissions is cheap at small volumes. A team asking 100,000 questions a day makes about 3 million a month, which is $15. A batch call holds up to 30 questions and costs as much as 30 single ones, so half-empty batches cost more. Cerbos Hub adds management on top of the free engine; you can run Cerbos without it.
+
+Count your questions before you pick. One screen can ask dozens, and an agent asks many more than a person.
+
+Prices are list prices read on 31 December 2026.
+
+## Know what you take on
+
+With any of these, you own the rules. Somebody has to decide who may see what, write it down and keep the tests honest.
+
+- **Test both sides.** For every "no", keep a "yes" one step away.
+- **Treat anything but a clear yes as a no.** That includes errors and empty answers.
+- **Plan for the tool being down.** A request you can't decide should be refused.
+- **Keep the checks near the data.** A rule your app never asks about protects nothing.
+
+With Cerbos you also take on one more service to run and upgrade, and two settings to remember. With Metrics Book you take on a server.
+
+## Try your pick in a week
+
+1. **Write three rules in words.** Include one that takes access away.
+2. **Put them in the tool, with tests.** Ask your agent to do it, then read the result.
+3. **Misspell the deny rule.** See what tells you.
+4. **Misspell a field in the request.** See what tells you then.
+5. **List something.** Ask which orders Mia may read, and check the filter.
+6. **Time a real page.** Count the questions it asks.
+7. **Break the engine.** Stop it and check that your app refuses.
+
+Steps 3 and 5 usually settle it. If your goal is company numbers with access rules already in place, [open the live demo](https://demo.metricsbook.io/) without signing in, or [set up the sample shop](/docs/quickstart/) and read its policy tests.
+
+## Know what we left untested
+
+We measured no speed, ran no hosted service and tested no list at its size limits. The OpenFGA typo was a relation, so it isn't the same mistake as the other four. Our notes on who each tool suits are judgement from writing the same rule five times and running Cerbos in a product.

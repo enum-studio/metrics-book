@@ -1,159 +1,251 @@
 ---
 title: "The best open-source data catalogs in 2027"
-description: "What each open-source data catalog needs to run, where its lineage comes from, whether an AI agent can read it, and which one is archived."
+description: "Metrics Book, dbt docs, OpenMetadata, DataHub, Marquez and Amundsen: our pick, what each needs to run, and what an AI agent can read."
 headline: "The best open-source data catalogs in 2027"
-lede: "Pick the data catalog your team needs, or start with what you have."
+lede: "Pick the catalog that tells your team what a number means and where it comes from."
 topic: Choosing tools
 published: 2027-01-01
 related: [glossary/semantic-layer, glossary/mcp-server, compare/data-stack]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-Your team wants to know where a number comes from. Start with dbt docs if your data flows through one dbt project: it's a static site, with nothing to keep running. We ran only dbt for this guide. The other picks come from each project's pages and repositories, read on December 29, 2026.
+A data catalog is the place where your team looks up a number or a table. It says what it means, what it's built from and who to ask. An open-source one is software you can run yourself without paying for a licence.
 
-Here's our pick for each situation:
+Our pick is Metrics Book, and we make it. It's for a team that wants to read what a number means in the same place where people read the number. Its catalog describes your metrics, columns and lineage from the project itself, so you set up nothing to copy your systems into it.
 
-- **One dbt project builds your tables:** dbt docs.
-- **Many sources need one place for owners, terms and lineage:** OpenMetadata.
-- **You need column lineage worked out from SQL across tools:** DataHub.
-- **You only want to record what your jobs read and wrote:** Marquez, if you accept that it has had little recent activity.
-- **Your data, metrics and reports live in our stack:** Metrics Book, which is ours.
+It covers only what you build inside Metrics Book. For a whole company with many systems, pick OpenMetadata. For one dbt project on its own, pick dbt docs.
 
-Move to DataHub or OpenMetadata when the answer crosses tools dbt never sees, such as a BI tool, a queue or another team's warehouse. Skip Amundsen for anything new: its repository was [archived in September 2026](https://github.com/amundsen-io/amundsen).
+## Pick the catalog that fits your team
 
-## Start small and move up later
+- **Your data, metrics and reports should live together:** Metrics Book.
+- **One dbt project builds your tables, and that's the question:** dbt docs.
+- **Many systems, many teams, one catalog:** OpenMetadata.
+- **Your legal team rules out the Collate licence:** DataHub.
+- **You want a record of what your jobs read and wrote:** Marquez, with its slow pace in mind.
+- **You're starting something new:** skip Amundsen, which is archived.
+
+## See what a catalog gives your team
+
+Someone asks what "net sales" means on Monday's report. Without a catalog, the answer sits in one person's head, or in SQL that few people read. With one, your colleague reads a sentence, sees what's left out and follows the trail back to the source.
+
+Lineage is that trail. It shows which tables and columns a number is made from, and what else uses them. You need it in two directions. Upwards, it answers "where does this come from?". Downwards, it answers "what breaks if I change this?".
+
+Agents make both questions more urgent. Claude Code, Codex and Cursor can change 20 files in the time you change one. An agent that can read your catalog looks up the meaning before it picks a column. You also get a list of what its change touches.
+
+A catalog helps only when it matches what runs. A description typed into a separate tool starts to drift the day somebody edits the table. So ask where each word in your catalog comes from.
+
+## Ask six questions before you choose
+
+Every catalog here can show you a graph. These questions show what you'd get on a busy week.
+
+1. **Where do the descriptions come from?** Files you review, a crawler, or people typing on screen. Each needs different care.
+2. **How far does lineage reach?** Table to table is common. Column to column takes more work, and so does reaching a report.
+3. **Does it hold the metric, or only the table?** "Net sales" is a calculation. A list of columns leaves your colleague guessing.
+4. **Who may see what?** A catalog holds names that can be private. Check what a person without access can find.
+5. **What can an agent do with it?** Reading is one thing. Some servers hand agents tools that write, switched on from the start.
+6. **What do you have to keep running?** Count the services, the memory and the databases, then name the person who looks after them.
+
+## Compare the catalogs side by side
+
+| Tool | Best for | Lineage comes from | Watch out for | Latest release |
+|---|---|---|---|---|
+| Metrics Book | A team that wants meaning beside the numbers | The project's own files and its dbt build | Covers its own stack only | 0.9.1, Dec 2026 |
+| dbt docs | One dbt project | The `ref()` calls in your models | Knows what dbt knows | [dbt-core 1.12.8](https://pypi.org/project/dbt-core/1.12.8/), Dec 2026 |
+| OpenMetadata | A company with many systems | Connectors, query logs and dbt files | Connector code has its own licence | [2.1.2](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.2-release), Dec 2026 |
+| DataHub | Column lineage across a mixed stack | Connectors and parsed SQL | More services to run | [1.10.0](https://github.com/datahub-project/datahub/releases/tag/v1.10.0), Dec 2026 |
+| Marquez | Lineage that your jobs report | Events your jobs send | Little recent activity | [0.50.0](https://github.com/MarquezProject/marquez/releases/tag/0.50.0), Oct 2024 |
+| Amundsen | Nothing new | Loading jobs you run | Archived, says [its repository](https://github.com/amundsen-io/amundsen) | |
+
+We read each project's pages and repository on 31 December 2026. We ran dbt and Metrics Book ourselves. The rest is what each project writes about itself.
+
+## Count what each one needs to run
+
+This is where the tools differ most. A catalog server is a small system of its own, and your team looks after it.
+
+| Tool | What runs | Databases | Memory the project asks for |
+|---|---|---|---|
+| dbt docs | A folder of files on any web host | None | None to speak of |
+| Metrics Book | Seven services for the whole stack, plus monitoring | PostgreSQL and DuckDB | [A server with 2 CPUs and 8 GiB](/docs/deploy/vm/), stack and catalog together |
+| OpenMetadata | Server, database, search and a job runner | MySQL or PostgreSQL, and Elasticsearch or OpenSearch | [6 GiB and 4 vCPUs](https://docs.open-metadata.org/v2.1.x/quick-start/local-docker-deployment) to try it |
+| DataHub | Seven long-running containers in the quickstart | MySQL, OpenSearch and Kafka | [8 GB, 2 CPUs and 13 GB of disk](https://docs.datahub.com/docs/quickstart) to try it |
+| Marquez | A server and a web page | PostgreSQL, per [its quickstart](https://marquezproject.ai/docs/quickstart/) | We found no figure |
+
+Read the memory column with care. The OpenMetadata and DataHub figures are for trying a catalog on your own computer. The Metrics Book figure is the smallest server for loading, tables, metrics, reports and the catalog in one.
+
+## 1. Metrics Book, our pick
+
+Metrics Book is a free, open-source data platform that you run on one server, under Apache 2.0. It loads your data, builds the tables with dbt, defines your metrics, draws your reports and checks who may see what. The catalog is part of it.
+
+### Read the meaning beside the number
+
+Your colleague opens a metric and sees the number first. Beside it stand the definition, the question it answers and what it helps decide. Further down they see how it adds up, what it's built from and how fresh the data is.
+
+<Shot
+  shot="catalog"
+  alt="The net sales page of the sample shop: the definition and question beside the number, a chart against last year, and how the number adds up."
+/>
+
+Here are six reasons it's our pick.
+
+### The catalog is built from what runs
+
+In many setups a catalog sits beside the data system and copies from it. Somebody sets up a connection, gives it a password, schedules it and notices when it stops.
+
+In Metrics Book the catalog is a step in the same run that builds your tables. It reads your metric files, your terms, your reports and what dbt wrote during the build. A refresh replaces the whole catalog in one go. If it fails, your team keeps reading the last good one.
 
 <Flow
-  caption="Start small, and move up when your questions cross tools."
+  caption="One run builds the tables and the catalog that describes them."
   steps={[
-    { icon: "file-text", name: "One dbt project", note: "use dbt docs", look: "good" },
-    { icon: "network", name: "Across tools", note: "BI, queues, warehouses" },
-    { icon: "server", name: "A catalog server", note: "DataHub or OpenMetadata" },
+    { icon: "database", name: "Load", note: "your sources" },
+    { icon: "table", name: "Build", note: "dbt tables and tests" },
+    { icon: "book-open", name: "Describe", note: "metrics and lineage" },
+    { icon: "eye", name: "Read", note: "people and agents" },
   ]}
 />
 
-## Compare what each catalog needs
+### Lineage runs from the source to the report
 
-| Tool | Best for | Watch out for | Needs to run | Latest release | Price and licence |
-|---|---|---|---|---|---|
-| dbt docs | One dbt project | Only knows what dbt knows | A static file host | [dbt-core 1.12.8](https://pypi.org/project/dbt-core/1.12.8/), Dec 2026; [v2.0.15](https://github.com/dbt-labs/dbt-core/releases/tag/v2.0.15), Dec 2026 | Free, Apache 2.0 |
-| OpenMetadata | Many sources in one place | Database plus search cluster | [6 GiB and 4 vCPUs](https://docs.open-metadata.org/v2.1.x/quick-start/local-docker-deployment) to try it | [2.1.2](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.2-release), Dec 2026 | Free, Apache 2.0 |
-| DataHub | Column lineage across many tools | Several services, Kafka among them | [2 CPUs, 8 GB, 13 GB of disk](https://docs.datahub.com/docs/quickstart) to try it | [1.10.0](https://github.com/datahub-project/datahub/releases/tag/v1.10.0), Dec 2026 | Free, Apache 2.0 |
-| Marquez | Lineage that your jobs report | Little recent activity | [PostgreSQL](https://marquezproject.ai/docs/quickstart/) and the server | [0.50.0](https://github.com/MarquezProject/marquez/releases/tag/0.50.0), Oct 2024 | Free, Apache 2.0 |
-| Amundsen | Nothing new | Archived | | [databuilder 7.5.1](https://github.com/amundsen-io/amundsen/releases/tag/databuilder-7.5.1), Aug 2024 | Free, Apache 2.0 |
-| Metrics Book | Its own stack | Catalogs nothing outside it | One Linux server with 2 CPUs and 8 GiB, for the whole stack | New this month | Free, Apache 2.0 |
+The catalog is [one graph](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/catalog.md): sources, raw tables, dbt models, columns, datasets, metrics, terms and reports. It follows columns, so you can trace a figure on a report back to the column a source delivered.
 
-DataHub and others also sell hosted editions. We didn't price them. Metrics Book, the last entry, has its catalog inside.
+The same graph answers the other direction. Before you change a column, you see which metrics and reports hang on it. The project has a second guard, apart from the catalog: a check that reads all its files. We renamed the net sales metric in our sample shop, and the check named 52 places in 21 files that still used the old name. Some were on 11 pages, and others in the yearly goals, the budget form, a sales alert and the text on naming. That part of the check took under two seconds, on 31 December 2026 with version 0.9.1.
 
-## dbt docs
+### A definition has to say what it leaves out
 
-This is a site built from your project. `dbt docs generate` writes your models, column descriptions, tests and the graph of `ref()` calls to files. It's for a team whose tables are all built by one dbt project.
+A metric's description starts with three sections: Definition, Question and Formula. You can add what's left out, how the number can mislead and which metric to use instead. The check refuses a broken link or an alias that two metrics share. It also warns when an important metric says too little about what to watch.
 
-To see which dashboard reads a table, declare that dashboard as an [exposure](https://docs.getdbt.com/docs/build/exposures). With dbt Core 1.12 the lineage goes from model to model, not from column to column. dbt says [dbt Docs v2 shows column lineage](https://docs.getdbt.com/docs/build/documentation). When we ran `docs generate` with the open-source build, `dbt-oss` 2.0.15, it printed "no column lineage", and asking for static analysis answered that this build doesn't include the engine for it.
+So "net sales" in the sample shop says it leaves out shipping, VAT, gift cards, cancelled orders and test orders. A person reads that on the page, and an agent reads the same text. [How the metric text works](/docs/concepts/metrics/).
 
-Agents can read it in two ways. The files are JSON, and dbt's [MCP server](https://github.com/dbt-labs/dbt-mcp/blob/v2.10.4/README.md) has `get_lineage_dev`, which reads lineage from your local `manifest.json`.
+### Test results sit on the table they guard
 
-## OpenMetadata
+dbt tests are checks on your data, such as "this id appears once". The catalog keeps each result. Your colleague opens a table and sees which tests guard it, whether they pass and a short history.
 
-This is one server with connectors. You run it with a MySQL or PostgreSQL database, an Elasticsearch or OpenSearch cluster, and scheduled ingestion jobs. Lineage, [down to columns](https://docs.open-metadata.org/v2.1.x/how-to-guides/data-lineage/column), comes from [view definitions, query logs and dbt files](https://docs.open-metadata.org/v2.1.x/connectors/ingestion/lineage). It's for a company with many sources and someone to look after the catalog.
+A failing test with severity `error` stops publishing, so your team keeps reading the last build that passed. [What the catalog shows about tests](/docs/guides/catalog/).
 
-It's a lot for a side project. For production it [recommends at least](https://docs.open-metadata.org/v2.1.x/deployment/minimum-requirements) 4 vCPUs and 16 GiB for the database and 2 vCPUs and 8 GiB for each search node, of which it wants three, before you count the server and the ingestion jobs. An [MCP server ships switched on](https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp), and it has tools that write, so if agents should only read, turn on its [Read-only Mode](https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp/oauth#restricting-mcp-tools).
+### Agents read it with your colleague's rights
 
-## DataHub
+Claude, Codex, Cursor or ChatGPT connect through [MCP](/glossary/mcp-server/), the common way for an assistant to use a tool. Your agent can search, open a metric, look up a term and follow lineage up or down.
 
-DataHub has more parts to run than OpenMetadata. It takes metadata from its connectors, and for many tools [works out table and column lineage from SQL](https://docs.datahub.com/docs/generated/lineage/automatic-lineage-extraction). Its makers report 97-99% coverage of queries in their own benchmarks, and say correctness is measured separately. It's for teams that want column lineage across a mixed stack.
+It reads as the person who signed in. A dataset they may not see looks like one that doesn't exist. When a lineage trail passes something hidden, the agent gets a count of hidden neighbours, without names. So it knows the picture is partial. The connector offers no tool that writes a definition: a change goes live through a pull request that a person approves.
 
-If you want one process, look elsewhere. The quickstart starts MySQL, OpenSearch and Kafka along with DataHub, and the docs say it's [not for production](https://docs.datahub.com/docs/quickstart). Since 1.10.0 the [MCP server is built in](https://docs.datahub.com/docs/features/feature-guides/mcp), with write tools on by default. If the agent should only read, switch the write tools off on DataHub's MCP settings page, or set `TOOLS_IS_MUTATION_ENABLED=false` on the `datahub-ai-service` container. And keep a quickstart on your own machine.
+Each catalog request also writes a row to the audit log. See [the security model](/docs/concepts/security/).
 
-## Marquez
+### There's one system to look after
 
-This is a store for lineage events. Your jobs send [OpenLineage](https://openlineage.io/docs/integrations/dbt) events, from Airflow, Spark or dbt (with `dbt-ol run` in place of `dbt run`), and Marquez keeps them with their run history. Write your business definitions somewhere else. It also only knows about the jobs that report. It needs little to run, but the newest release listed on GitHub is from 2024 (there's a later tag from March 2025), and we saw no commits to the main branch in the three months before we looked.
+With a separate catalog you run the data system and then the catalog on top. Here the catalog comes with the server you already need for loading and reports. Our [cost page](/docs/cost/) puts that server at $70 a month for 1 TB of data and 3,000 questions a day. You still have to run it.
 
-## Amundsen
+### Know what you take on
 
-Amundsen was the search-first catalog that came out of Lyft. The notice on top of its repository says it was archived for inactivity. If you run it, you can keep running it, but plan where to move. Pick another one for a new install.
+- **It catalogs its own stack.** We found no connector in it for another BI tool, or for a warehouse or queue you run beside it. A Tableau workbook beside it stays outside the graph.
+- **You run the server.** Backups and updates are your job, with your agent's help.
+- **It's new.** The first release came out in December 2026, and we have no customer story to show you yet.
+- **Some things are kept on screen.** A metric's business owner and the questions people ask live in the app, outside git.
+- **A source nothing uses stays hidden.** The graph shows what leads to a metric or a report, so an unused raw table is absent from search.
 
-## Metrics Book
+**Choose it if** you want your data, metrics, reports and catalog in one place, and somebody can look after a server.
 
-This catalog is ours, and it sits inside a stack. The stack loads data, builds it with dbt and serves metrics, and its catalog is one graph over that project: tables, columns, metrics, terms and reports. People search it in the app, and an agent reads it over MCP. It's for a team that wants those in one repository on one server.
+## 2. dbt docs, for one dbt project
 
-It covers its own stack only. It has no connectors to other BI tools or warehouses you run beside it, so if your question crosses tools, use one of the others. It's also brand new. The [choices behind the catalog](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/catalog.md) are public.
+dbt is a tool that builds tables from SQL files. `dbt docs generate` turns your project into a website with your models, column descriptions, tests and the graph between them.
 
-## Try dbt docs on two models
+**Why it's good.** You have it already if you use dbt, and it's the lightest thing on this page. The result is a set of static files that any web host can serve. Descriptions live next to the SQL, so they go through the same review.
 
-This takes you a minute and needs Python 3.11 or newer. It builds two models on DuckDB and asks the docs files the question a catalog is for. Run it in an empty folder:
+It answers agents too. dbt's [MCP server](https://github.com/dbt-labs/dbt-mcp) has `get_lineage_dev`, which reads lineage from your local project files.
 
-```bash
-python3 -m venv venv && . venv/bin/activate
-pip install -q dbt-core==1.12.8 dbt-duckdb==1.12.0
-export DO_NOT_TRACK=1
-mkdir models
+**Where our pick is better.** dbt docs centres on tables. The newer version adds semantic layer details, while who may see a number and the report that shows it sit elsewhere. A report appears in the graph when somebody declares it as an [exposure](https://docs.getdbt.com/docs/build/exposures) and keeps that entry current. In Metrics Book the reports are files in the same project, so the catalog reads them itself.
 
-cat > dbt_project.yml <<'EOF'
-name: shop
-profile: shop
-EOF
-cat > profiles.yml <<'EOF'
-shop:
-  target: dev
-  outputs:
-    dev: { type: duckdb, path: shop.duckdb }
-EOF
-cat > models/stg_orders.sql <<'EOF'
-select * from (values (1, 'DK', 100), (2, 'SE', 50)) t(order_id, country, amount)
-EOF
-cat > models/sales_by_country.sql <<'EOF'
-select country, sum(amount) as sales from {{ ref('stg_orders') }} group by country
-EOF
-cat > models/schema.yml <<'EOF'
-models:
-  - name: sales_by_country
-    description: Sales per country, in DKK.
-    columns:
-      - name: sales
-        description: Sum of order amounts.
-EOF
-cat > lineage.py <<'EOF'
-import json, sys
+Column lineage depends on which dbt you install. dbt says its free [dbt v2 shows it](https://docs.getdbt.com/docs/build/view-documentation) once you switch on [strict static analysis](https://docs.getdbt.com/docs/build/about-static-analysis). That build isn't open source, and we didn't try it. The Apache 2.0 one, `dbt-oss` 2.0.15, printed "no column lineage" when we ran it. dbt's hosted catalog lists [column lineage on Enterprise plans](https://docs.getdbt.com/docs/explore/column-level-lineage).
 
-manifest = json.load(open("target/manifest.json"))
-nodes = manifest["nodes"]
-by_name = {n["name"]: key for key, n in nodes.items() if n["resource_type"] == "model"}
-node = nodes[by_name[sys.argv[1]]]
+**Choose it if** one dbt project builds your tables, and your team asks which model feeds which. It's also a fine first step before any of the others.
 
-print(node["name"] + ": " + (node["description"] or "(no description)"))
-print("built from:", [nodes[u]["name"] for u in node["depends_on"]["nodes"] if u in nodes])
-for column in node["columns"].values():
-    print("  column", column["name"] + ":", column["description"])
-EOF
+## 3. OpenMetadata, the pick for a whole company
 
-dbt run && dbt docs generate && python lineage.py sales_by_country
-```
+OpenMetadata is a catalog server that connects to your other systems. Its README counts [150+ connectors](https://github.com/open-metadata/OpenMetadata) for warehouses, BI tools, pipelines, queues and more.
 
-The last lines are:
+**Why it's good.** One place holds owners, glossary terms, tests and lineage for systems that share nothing else. Lineage goes [down to columns](https://docs.open-metadata.org/v2.1.x/how-to-guides/data-lineage/column), worked out from [view definitions, query logs and dbt files](https://docs.open-metadata.org/v2.1.x/connectors/ingestion/lineage). Access is set with [roles and policies](https://docs.open-metadata.org/v2.1.x/how-to-guides/admin-guide/roles-policies).
 
-```text
-sales_by_country: Sales per country, in DKK.
-built from: ['stg_orders']
-  column sales: Sum of order amounts.
-```
+An [MCP server is on from the start](https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp). It has tools that write, so turn on [Read-only Mode](https://docs.open-metadata.org/v2.1.x/how-to-guides/mcp/oauth) if your agents should only read.
 
-We got the same from dbt-core 1.12.6 with dbt-duckdb 1.11.0. The same script also read the manifest that `dbt-oss` 2.0.15 wrote. Sources and seeds live elsewhere in the file, so this little script leaves them out of "built from".
+**Why we pick it over DataHub.** It has fewer moving parts to learn, with no Kafka in the list. It asks for less memory to try, though more CPUs.
 
-## Check the folder before you publish
+**Where our pick is better.** OpenMetadata is one more system beside your data system. For production, its docs ask for [at least 4 vCPUs and 16 GiB for the database](https://docs.open-metadata.org/v2.1.x/deployment/minimum-requirements), and 2 vCPUs and 8 GiB for each search node. The server and the job runner come on top. Plan for that as a system of its own.
 
-`dbt docs serve` shows the same thing as a website. Before you publish the `target` folder somewhere, look at what's in it: it holds your compiled SQL, not only descriptions. If your table and column names are private, put it behind a sign-in.
+Read the licence too. The server is Apache 2.0, while the connector code carries the [Collate Community License](https://github.com/open-metadata/OpenMetadata/blob/main/ingestion/LICENSE). That licence lets you use and change the code. It bars you from offering it as an online service that competes with Collate, the company behind it. Your legal team may want a look.
 
-## Choose a catalog for your team
+**Choose it if** your question crosses many systems and you have a person to look after the catalog. If you'd rather not run it, Collate sells a hosted edition with a [free tier for 5 users](https://www.getcollate.io/pricing).
 
-- **Choose dbt docs** if one dbt project builds your tables and your question is which model feeds which.
-- **Choose OpenMetadata** if many sources need one place for owners, terms and lineage, and someone will run a database and a search cluster.
-- **Choose DataHub** if column lineage worked out from SQL across many tools matters most, and you can run several services.
-- **Choose Marquez** if you only want to record what your jobs read and wrote, and its pace suits you.
-- **Choose Metrics Book** if your data, metrics and reports live in that stack.
-- **Skip Amundsen** for anything new.
+## 4. DataHub, for column lineage across many tools
 
-## Keep your descriptions in dbt
+DataHub began at LinkedIn and is a catalog server with its own connectors. Its README counts [150+ integrations](https://github.com/datahub-project/datahub), and the licence is Apache 2.0.
 
-dbt docs and OpenMetadata combine. OpenMetadata reads dbt's files, so the descriptions you write for dbt docs come with you when you move up. Write them in your dbt project first. For what an agent needs beyond a catalog, see [what a semantic layer does](/glossary/semantic-layer/).
+**Why it's good.** For many tools it [works out lineage from SQL](https://docs.datahub.com/docs/generated/lineage/automatic-lineage-extraction). Its makers report coverage of 97 to 99% of queries in their own benchmarks, and say correctness is tested separately. Since version 1.10.0 the [MCP server is built in](https://docs.datahub.com/docs/features/feature-guides/mcp).
+
+**Where our pick is better.** You have more to run. The quickstart starts DataHub's server, web app and actions service beside MySQL, OpenSearch and Kafka, and its docs say it's [meant for trying, not production](https://docs.datahub.com/docs/quickstart).
+
+Take care with agents in a trial. The quickstart has sign-in switched off for MCP, and the write tools are on. Its docs say to [keep that server on your own machine](https://docs.datahub.com/docs/features/feature-guides/mcp). In production, switch sign-in on, so each call runs as the owner of its token. Turn the write tools off if your agents should only read.
+
+**Choose it if** column lineage across a mixed stack matters most, an Apache 2.0 licence matters and your team already runs Kafka.
+
+## 5. Marquez, for a record of your job runs
+
+Marquez stores lineage events. Your jobs send them in the [OpenLineage](https://openlineage.io/docs/integrations/dbt) format, from Airflow, Spark or dbt, and Marquez keeps them with the history of each run.
+
+**Why it's good.** It's small: a server, a web page and PostgreSQL. You learn what ran, what it read and what it wrote, which helps when a load goes missing overnight.
+
+**Where our pick is better.** Marquez knows about the jobs that report to it. The meaning of a number lives somewhere else. Metrics Book holds the metric, its definition and the run that built it together.
+
+Check its pace before you lean on it. The newest release we found on GitHub is from October 2024. The last commit we saw on its main branch was in April 2026.
+
+**Choose it if** you already send OpenLineage events and want a plain store for them.
+
+## 6. Amundsen, which is archived
+
+Amundsen was Lyft's search-first catalog for finding tables.
+
+**Why it's good.** Its idea still holds: a search box where your colleague finds a table and its owner.
+
+**Where our pick is better.** The notice at the top of [its repository](https://github.com/amundsen-io/amundsen) says it was archived in September 2026 because of inactivity. Start your new install elsewhere. If you run it today, you can keep running it while you plan the move.
+
+**Choose it if** you have it already and need time.
+
+## Know two other names
+
+You may meet these while you search. We read their README files and ran neither.
+
+- **[Apache Atlas](https://github.com/apache/atlas)** is a governance and catalog service built for the Hadoop world. Look at it if your data is there.
+- **[Unity Catalog](https://github.com/unitycatalog/unitycatalog)** is an Apache 2.0 catalog for tables, files and AI assets. Its README describes business definitions as a prototype coming in version 1.0.
+
+## See what we tested
+
+We ran dbt on two made-up models: a table of orders and a table of sales per country built on it. Then we asked dbt's own files about `sales_by_country`.
+
+| We asked | The files answered |
+|---|---|
+| What is this table? | Sales per country, in DKK |
+| What is it built from? | `stg_orders` |
+| What is the `sales` column? | Sum of order amounts |
+
+So for one dbt project, the files already hold a useful answer. We got the same from dbt-core 1.12.8 and 1.12.6, and from the file that `dbt-oss` 2.0.15 wrote. Column lineage was the piece missing from the open-source build.
+
+For Metrics Book, we ran the rename described above on our sample shop. We didn't run OpenMetadata, DataHub, Marquez or Amundsen, so their memory figures and features are the projects' own.
+
+## Try a catalog in one week
+
+A week and one number is enough to know whether a catalog suits your team.
+
+1. **Pick a number people argue about.** Net sales and active customers are good ones.
+2. **Write what it means in three lines.** What's counted, what's left out and who decides.
+3. **Put it in the catalog and follow it back.** Can you reach the source column? Can you reach the report?
+4. **Rename one column in a copy.** See what tells you, and how fast.
+5. **Ask your agent the same question.** Check that it reads your text before it answers.
+6. **Sign in as a colleague with less access.** See which names they can still find.
+7. **Count the upkeep.** Note each service you started and who will update it.
+
+If your tables come from one dbt project, start with dbt docs today. Your descriptions stay useful later, because OpenMetadata reads dbt's files, and Metrics Book builds its tables with dbt.
+
+## Choose your catalog
+
+Ask where your question ends. If it ends inside one dbt project, dbt docs is enough. If it crosses a company's many systems, run OpenMetadata, and give it an owner.
+
+If you want the answer beside the number, with reports and access on the same server, that's Metrics Book. You can [open the live demo](https://demo.metricsbook.io/) without signing in, or [set up the sample shop](/docs/quickstart/) yourself. For the layer that turns a metric into SQL, see [our guide to semantic layers for agents](/blog/semantic-layer-for-ai-agents/).
