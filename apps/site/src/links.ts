@@ -65,6 +65,7 @@ export const LINKS = {
   // Built once there is a post. The menus link it from then on.
   blog: "/blog/",
   glossary: "/glossary/",
+  news: "/news/",
   github: GITHUB,
   demo: "https://demo.metricsbook.io/",
   githubRepositoryApi:

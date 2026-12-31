@@ -1,0 +1,307 @@
+---
+// One month of product news, from its file in src/content/news. The large items
+// first, each with a two-part heading and a picture, then the small ones, then
+// what somebody who upgrades has to know. The changelog stays the full list.
+import { getCollection } from "astro:content";
+import Closing from "../../components/Closing.astro";
+import Page from "../../components/Page.astro";
+import NewsShow from "../../components/news/NewsShow.astro";
+import Shot from "../../components/product/Shot.astro";
+import { LINKS } from "../../links";
+import { isoDay } from "../../lib/articles";
+
+export async function getStaticPaths() {
+  const months = await getCollection("news");
+  return months.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { title, description, month, headline, lede, lead, posted, features, more, upgrade } = entry.data;
+const demo = (href: string) => (href.startsWith(LINKS.demo) ? "demo" : undefined);
+---
+
+<Page title={title} description={description} path={`/news/${entry.id}/`} article={isoDay(posted)} crumb={month}>
+  <section class="intro" aria-labelledby="page-h">
+    <div class="wrap">
+      <p class="eyebrow"><a href={LINKS.news}>What's new</a> in {month}</p>
+      <h1 id="page-h">{headline}</h1>
+      <p class="lede">{lede}</p>
+      <div class="lead" data-glow="home">
+        <Shot shot={lead.shot} alt={lead.alt} whole eager />
+      </div>
+      <nav aria-label="In this month">
+        {features.map(({ id, nav }) => <a href={`#${id}`}>{nav}</a>)}
+        <a href="#more">And more</a>
+      </nav>
+    </div>
+  </section>
+
+  {
+    features.map(({ id, title: [first, second], text, release, show, points, link }) => (
+      <section class="sec feature" id={id} aria-labelledby={`${id}-h`}>
+        <div class="wrap">
+          <div class="head">
+            <h2 id={`${id}-h`} class="h2">
+              <span>{first}</span> <span>{second}</span>
+            </h2>
+            <p>{text}</p>
+          </div>
+          <NewsShow month={entry.id} show={show} />
+          <ul class="points" style={`--n: ${points.length}`}>
+            {points.map((point) => (
+              <li>
+                <b>{point.title}</b> {point.text}
+              </li>
+            ))}
+          </ul>
+          <p class="foot">
+            <a class="text-link" href={link.href}>{link.label}</a>
+            <span>New in {release}</span>
+          </p>
+        </div>
+      </section>
+    ))
+  }
+
+  <section class="sec" id="more" aria-labelledby="more-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 id="more-h" class="h2">And there's more</h2>
+      </div>
+      <ul class="grid">
+        {
+          more.map((item) => (
+            <li class="panel">
+              <h3>
+                <a href={item.href} data-umami-event={demo(item.href)}>{item.title}</a>
+              </h3>
+              <p>{item.text}</p>
+              <small>New in {item.release}</small>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  {
+    upgrade && (
+      <section class="sec" id="upgrade" aria-labelledby="upgrade-h">
+        <div class="wrap upgrade">
+          <div>
+            <h2 id="upgrade-h" class="h2 small">Before you upgrade</h2>
+            <p>{upgrade.text}</p>
+            <p>
+              <a class="text-link" href={LINKS.changelog}>Read every change</a>
+            </p>
+          </div>
+          <dl>
+            {upgrade.items.map((item) => (
+              <div>
+                <dt>{item.release}</dt>
+                <dd>{item.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+    )
+  }
+  <Closing />
+</Page>
+
+<style>
+  .intro {
+    padding-top: clamp(1.5rem, 6vw, 5rem);
+    text-align: center;
+  }
+  .eyebrow {
+    margin: 0 0 var(--space-4);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .eyebrow a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+  h1 {
+    max-width: 16ch;
+    margin-inline: auto;
+    font-size: clamp(2.75rem, 7.2vw, 6rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+  }
+  .lede {
+    max-width: 38rem;
+    margin: var(--space-6) auto 0;
+    font-size: var(--type-lede);
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+  }
+  .lead {
+    margin-top: clamp(2rem, 5vw, 4rem);
+    padding: clamp(0.75rem, 3vw, 2.5rem);
+  }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding-inline: var(--space-5);
+    border-radius: var(--radius-pill);
+    background: var(--raised);
+    font-size: var(--type-ui);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  nav a:hover {
+    background: var(--accent-soft);
+  }
+  .feature {
+    scroll-margin-top: calc(-0.5 * var(--section-y));
+  }
+  .feature .head {
+    max-width: 52rem;
+  }
+  .feature .h2 {
+    font-size: clamp(2.25rem, 5.4vw, 4.25rem);
+    line-height: 1.04;
+    letter-spacing: -0.03em;
+  }
+  .feature .h2 span {
+    display: block;
+  }
+  .feature .h2 span + span {
+    color: var(--accent);
+  }
+  .feature .head p {
+    font-size: var(--type-lede);
+    line-height: 1.4;
+  }
+  .points {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    gap: var(--space-6) var(--space-7);
+    margin: var(--space-8) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .points li {
+    text-wrap: pretty;
+  }
+  .points b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-6);
+    margin: var(--space-6) 0 0;
+    font-size: var(--type-ui);
+  }
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: 500;
+  }
+  .text-link::after {
+    content: " \2192" / "";
+    white-space: pre;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .grid li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 15rem;
+    padding: var(--space-6);
+  }
+  .grid h3 {
+    font-size: var(--type-title);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .grid a {
+    color: inherit;
+    text-decoration: none;
+  }
+  /* The whole card opens its page. */
+  .grid a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sheet);
+  }
+  .grid li:hover a {
+    text-decoration: underline;
+  }
+  .grid p {
+    margin: var(--space-3) 0 var(--space-6);
+    text-wrap: pretty;
+  }
+  .grid small {
+    margin-top: auto;
+    font-size: var(--type-meta);
+  }
+  .upgrade {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-7);
+  }
+  dl {
+    margin: 0;
+  }
+  dl div {
+    display: grid;
+    grid-template-columns: 5rem minmax(0, 1fr);
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+    border-top: 1px solid var(--line);
+  }
+  dt {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  dd {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  @media (max-width: 959px) {
+    .points,
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .upgrade {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 639px) {
+    .points,
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .points {
+      margin-top: var(--space-6);
+    }
+    .grid li {
+      min-height: 0;
+    }
+  }
+</style>
