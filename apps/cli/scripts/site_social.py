@@ -10,6 +10,12 @@ serves. resvg reads no WOFF2, so Pillow, whose wheels bundle FreeType, draws the
 text and resvg draws the rest, as it draws every icon (site_icons.py). A person
 uploads og-github.png in the repository's settings; nothing here does.
 
+Each blog post, glossary term and comparison has a picture of its own too, in
+public/og/ under the page's path: the still of the film it opens with, or its
+kind and headline when its film is no story (apps/site/scripts/films/stories.py).
+A page without one shows og.png, so a new page breaks nothing; run this after
+you add or rename one, or draw a still again.
+
 With --check it changes nothing, lists what differs, and exits 1 if anything
 does.
 
@@ -18,10 +24,14 @@ does.
 
 import argparse
 import io
+import json
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
+import yaml
 from PIL import Image, ImageDraw, ImageFont
 
 from metrics_book.brand.raster import image, picture, rasterise
@@ -36,6 +46,8 @@ FONT = (
 )
 SHOT = ROOT / "apps/site/public/shots/overview-2560.webp"
 PUBLIC = ROOT / "apps/site/public"
+CONTENT = ROOT / "apps/site/src/content"
+FILMS = ROOT / "apps/site/src/films"
 SIZES = {"og.png": (1200, 630), "og-github.png": (1280, 640)}
 
 NAME = "Metrics Book"
@@ -44,6 +56,10 @@ HEADLINE = ("The open-source", "BI platform", "built for agents")
 ADDRESS = "metricsbook.io"
 # The overview's main column, sidebar left out, in the 2560 capture's pixels.
 CROP = (560, 0, 2560, 1600)
+
+
+# One run of text: x, baseline, words, face and tracking.
+Run = tuple[float, float, str, ImageFont.FreeTypeFont, float]
 
 
 def colours() -> dict[str, str]:
@@ -67,7 +83,7 @@ def width(text: str, face: ImageFont.FreeTypeFont, tracking: float) -> float:
     return sum(face.getlength(c) + tracking for c in text) - tracking
 
 
-def layer(size: tuple[int, int], colour: str, runs: list[tuple]) -> str:
+def layer(size: tuple[int, int], colour: str, runs: Sequence[Run]) -> str:
     """One colour's text as an <image> over the whole picture: each run is
     (x, baseline, text, face, tracking), drawn glyph by glyph for the tracking."""
     mask = Image.new("L", size, 0)
@@ -149,6 +165,123 @@ def draw(size: tuple[int, int]) -> bytes:
     return rasterise(picture(w, h, body, c["bg"]), w, h)
 
 
+def wrap(
+    text: str, face: ImageFont.FreeTypeFont, tracking: float, room: float
+) -> list[str]:
+    """The text's words in lines no wider than the room, one word at the least."""
+    lines: list[str] = []
+    for word in text.split():
+        joined = f"{lines[-1]} {word}" if lines else word
+        if lines and width(joined, face, tracking) <= room:
+            lines[-1] = joined
+        else:
+            lines.append(word)
+    return lines
+
+
+def fitted(
+    text: str, sizes: range, room: float, most: int
+) -> tuple[int, ImageFont.FreeTypeFont, list[str]]:
+    """The largest of the sizes at which the text takes at most `most` lines."""
+    for size in sizes:
+        face = font(size, 600)
+        tracking = -0.02 * size
+        lines = wrap(text, face, tracking, room)
+        if len(lines) <= most and all(
+            width(line, face, tracking) <= room for line in lines
+        ):
+            return size, face, lines
+    raise SystemExit(f"{text!r} does not fit a picture")
+
+
+def draw_page(kind: str, headline: str) -> bytes:
+    """One page's picture: the name, the page's kind and headline."""
+    w, h = SIZES["og.png"]
+    c = colours()
+    margin = round(h * 0.115)
+    tile = 48
+    size, face, lines = fitted(headline, range(64, 35, -2), w - 2 * margin, 4)
+    leading = round(size * 1.14)
+    kind_face = font(28, 600)
+    first = (h - leading * (len(lines) - 1)) / 2 + 0.727 * size / 2 + 14
+    ink: list[Run] = [
+        (margin + tile + 16, margin + tile / 2 + 13, NAME, font(36, 600), -0.36)
+    ]
+    ink += [
+        (margin, first + i * leading, line, face, -0.02 * size)
+        for i, line in enumerate(lines)
+    ]
+    accent = [(margin, first - 0.727 * size - 30, kind, kind_face, 0)]
+    quiet: list[Run] = [(margin, h - margin, ADDRESS, font(28, 500), 0)]
+    body = (
+        image("tile.svg", TILE.read_bytes(), margin, margin, tile, tile)
+        + layer((w, h), c["ink"], ink)
+        + layer((w, h), c["accent"], accent)
+        + layer((w, h), c["ink-3"], quiet)
+    )
+    drawn = Image.open(io.BytesIO(rasterise(picture(w, h, body, c["bg"]), w, h)))
+    return png(drawn.convert("RGB").quantize(128, dither=Image.Dither.NONE))
+
+
+def draw_still(film: str) -> bytes:
+    """A story's wide still on its own ground, with the name in the corner that
+    the page's play button takes. The title stands under the picture wherever a
+    link is shared, so the picture leaves it out."""
+    w, h = SIZES["og.png"]
+    still = Image.open(PUBLIC / f"films/{film}-wide.webp").convert("RGB")
+    still = still.resize(
+        (round(h * still.width / still.height), h), Image.Resampling.LANCZOS
+    )
+    ground = still.getpixel((2, 2))
+    drawn = Image.new("RGB", (w, h), ground)
+    x = (w - still.width) // 2
+    drawn.paste(still, (x, 0))
+    ImageDraw.Draw(drawn).text(
+        (x + round(still.width * 0.05), h - 48), NAME, "#ffffff", font(32, 600), "ls"
+    )
+    return png(drawn.quantize(128, dither=Image.Dither.NONE))
+
+
+def stories() -> dict[str, str]:
+    """The story each page opens with, by the page's path."""
+    films = {path.stem: json.loads(path.read_text()) for path in FILMS.glob("*.json")}
+    return {film["page"]: name for name, film in films.items() if "scenes" in film}
+
+
+def front(path: Path, *keys: str) -> dict[str, Any]:
+    """These fields from the head of a page's MDX file, each read on its own:
+    the site's YAML 1.2 takes lines of other fields that PyYAML refuses."""
+    head = path.read_text().split("---\n", 2)[1]
+    found: dict[str, Any] = {}
+    for key in keys:
+        block = re.search(rf"^{key}:.*\n(?:[ \t]+.*\n)*", head, re.M)
+        if block:
+            found |= yaml.safe_load(block[0])
+    return found
+
+
+def wanted_pages() -> dict[Path, bytes]:
+    """The pictures of the written pages, by path."""
+    files = {}
+    opening = stories()
+    for path in sorted(CONTENT.glob("*/*.mdx")):
+        folder = path.parent.name
+        keys = ("title", "topic", "headline", "shelf", "eyebrow")
+        page = front(path, *keys)
+        story = opening.get(f"/{folder}/{path.stem}/")
+        if story:
+            drawn = draw_still(story)
+        elif folder == "blog":
+            drawn = draw_page(page["topic"], page["headline"])
+        elif folder == "glossary":
+            kind = f"Glossary: {page['shelf']}"
+            drawn = draw_page(kind, page["title"])
+        else:
+            drawn = draw_page(page["eyebrow"], page["headline"])
+        files[PUBLIC / "og" / folder / f"{path.stem}.png"] = drawn
+    return files
+
+
 def wanted() -> dict[Path, bytes]:
     """Every file this script writes, by path, with what it holds."""
     if not FONT.is_file():
@@ -160,13 +293,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--check", action="store_true", help="change nothing")
     check = parser.parse_args().check
-    files = wanted()
+    files = wanted() | wanted_pages()
     stale = [
         p for p, data in files.items() if not p.is_file() or p.read_bytes() != data
     ]
     for path in stale:
         print(path.relative_to(ROOT))
         if not check:
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(files[path])
     return 1 if check and stale else 0
 

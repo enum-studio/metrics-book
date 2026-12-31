@@ -1,0 +1,123 @@
+---
+// Two to four steps joined by arrows, each an icon and a few words. A step's
+// note says what a colour says, so nothing hangs on colour.
+import icons from "../../../../scripts/films/icons.json";
+
+interface Props {
+  caption: string;
+  steps: {
+    icon: keyof typeof icons;
+    name: string;
+    note?: string;
+    look?: "good" | "bad";
+  }[];
+}
+const { caption, steps } = Astro.props;
+---
+
+<figure class="draw">
+  <ol style={`--steps: ${steps.length}`}>
+    {
+      steps.map(({ icon, name, note, look }) => (
+        <li class={look}>
+          <span class="tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true" set:html={icons[icon]} />
+          </span>
+          <span class="words">
+            <b>{name}</b>
+            {note && <small>{note}</small>}
+          </span>
+        </li>
+      ))
+    }
+  </ol>
+  <figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+  ol {
+    display: grid;
+    gap: var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* The article's own lists set their items apart; these stand in a row. */
+  figure ol > li,
+  figure ol > li + li {
+    margin: 0;
+  }
+  li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .tile {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    background: var(--accent);
+    color: var(--surface);
+  }
+  .good .tile {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .bad .tile {
+    background: var(--ink-3);
+  }
+  svg {
+    width: 28px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .words {
+    display: grid;
+    gap: 2px;
+    font-size: var(--type-ui);
+    line-height: 1.4;
+  }
+  b {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  small {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  li + li::before {
+    content: "";
+    position: absolute;
+    left: 23px;
+    top: calc(-1 * var(--space-6) + 5px);
+    width: 9px;
+    height: 9px;
+    border: solid var(--ink-3);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  @media (min-width: 640px) {
+    ol {
+      grid-template-columns: repeat(var(--steps), minmax(0, 1fr));
+    }
+    li {
+      grid-template-columns: none;
+      justify-items: center;
+      align-content: start;
+      gap: var(--space-3);
+      text-align: center;
+    }
+    li + li::before {
+      left: calc(-0.5 * var(--space-6) - 7px);
+      top: 23px;
+      transform: rotate(-45deg);
+    }
+  }
+</style>

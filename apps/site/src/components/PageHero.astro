@@ -18,7 +18,7 @@ const { lines, more = { label: "Read the docs", href: LINKS.docs } } = Astro.pro
     <h1 id="page-h">{lines[0]}<br />{lines[1]}</h1>
     <p><slot /></p>
     <div class="go">
-      <a class="btn btn-primary" href={LINKS.demo}>Open the live demo</a>
+      <a class="btn btn-primary" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
       <a class="btn btn-secondary" href={more.href}>{more.label}</a>
     </div>
   </div>

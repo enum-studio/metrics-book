@@ -1,8 +1,9 @@
 ---
 // One post, from its file in src/content/blog/: the topic, headline and date on
-// a soft band, then the text between the demo card and the post's contents.
-// Below 1200px the contents go above the text and the card is left out.
-import { getCollection, render } from "astro:content";
+// a soft band with what the post gives you, then its film and text between the
+// demo card and the contents. Below 1200px the card is left out, and the contents
+// are one line to open under the film: a phone's first screen is for the film.
+import { render } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import SourceFold from "../../components/SourceFold.astro";
@@ -11,21 +12,25 @@ import Table from "../../components/article/Table.astro";
 import WarehouseBill from "../../components/article/WarehouseBill.astro";
 import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { dayText, isoDay, jsonLd } from "../../lib/articles";
+import { storyOf } from "../../lib/films";
+import { livePosts } from "../../lib/live";
+import { socialImage } from "../../lib/seo";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
 
 export const getStaticPaths = async () =>
-  (await getCollection("blog")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+  (await livePosts()).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 
 const { entry } = Astro.props;
 const post = entry.data;
 const { Content, headings } = await render(entry);
 const path = `/blog/${entry.id}/`;
+const story = storyOf(path);
 const sections = headings.filter((heading) => heading.depth === 2);
 const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.site };
 ---
 
-<Page title={`${post.title} | Metrics Book`} description={post.description} path={path} article={isoDay(post.published)}>
+<Page title={`${post.title} | Metrics Book`} description={post.description} path={path} article={isoDay(post.published)} crumb={post.headline}>
   <script
     slot="head"
     type="application/ld+json"
@@ -35,6 +40,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       headline: post.headline,
       description: post.description,
       url: new URL(path, Astro.site),
+      image: new URL(socialImage(path), Astro.site),
       datePublished: isoDay(post.published),
       dateModified: isoDay(post.updated ?? post.published),
       author: publisher,
@@ -46,6 +52,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       <div class="wrap">
         <p class="crumb"><a href={LINKS.blog}>Blog</a> <span aria-hidden="true">/</span> {post.topic}</p>
         <h1>{post.headline}</h1>
+        <p class="lede">{post.lede}</p>
         <p class="by">
           Metrics Book, <time datetime={isoDay(post.published)}>{dayText(post.published)}</time>
           {post.updated && <>. Updated <time datetime={isoDay(post.updated)}>{dayText(post.updated)}</time></>}
@@ -56,7 +63,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       <aside class="panel try">
         <b>Who writes this</b>
         <p>We build Metrics Book, an open-source BI platform that runs dlt, dbt and DuckDB on one server. The demo is a sample shop, open to anyone.</p>
-        <a class="btn btn-primary btn-small" href={LINKS.demo}>Open the live demo</a>
+        <a class="btn btn-primary btn-small" href={LINKS.demo} data-umami-event="demo">Open the live demo</a>
       </aside>
       <nav aria-labelledby="contents-h">
         <p id="contents-h">In this post</p>
@@ -71,6 +78,19 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
         </ul>
       </nav>
       <div class="prose">
+        {story && <FilmPlayer story={story} />}
+        <details class="contents">
+          <summary>In this post <span aria-hidden="true">{sections.length}</span></summary>
+          <ul>
+            {
+              sections.map((heading) => (
+                <li>
+                  <a href={`#${heading.slug}`}>{heading.text}</a>
+                </li>
+              ))
+            }
+          </ul>
+        </details>
         <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer, WarehouseBill }} />
       </div>
     </div>
@@ -81,7 +101,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
 
 <style>
   .band {
-    padding-block: clamp(3rem, 6vw, 5rem);
+    padding-block: clamp(2rem, 4vw, 3rem);
     background: var(--raised);
   }
   .crumb,
@@ -91,6 +111,16 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
   }
   .crumb a {
     color: inherit;
+  }
+  .lede {
+    max-width: 44rem;
+    margin: 0 0 var(--space-5);
+    font-size: var(--type-lede);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+  .contents {
+    display: none;
   }
   h1 {
     max-width: 50rem;
@@ -106,7 +136,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
     justify-content: space-between;
     align-items: start;
     gap: var(--space-8);
-    margin-top: clamp(2.5rem, 5vw, 4.5rem);
+    margin-top: clamp(2rem, 4vw, 3rem);
   }
   .prose {
     grid-area: 1 / 2;
@@ -157,17 +187,80 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       grid-template-columns: minmax(0, 44rem);
       justify-content: center;
     }
-    .try {
+    .try,
+    nav {
       display: none;
     }
-    nav,
     .prose {
-      position: static;
       grid-area: auto;
     }
-    nav {
-      padding-bottom: var(--space-5);
-      border-bottom: 1px solid var(--line);
+    .contents {
+      display: block;
+      border-block: 1px solid var(--line);
+      font-size: var(--type-ui);
+    }
+    .contents summary {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--tap);
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+      list-style: none;
+    }
+    .contents summary::-webkit-details-marker {
+      display: none;
+    }
+    .contents summary::after {
+      content: "";
+      width: 8px;
+      height: 8px;
+      margin: -4px 4px 0 auto;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    .contents[open] summary::after {
+      margin-top: 4px;
+      transform: rotate(225deg);
+    }
+    .contents summary span {
+      font-weight: 400;
+      color: var(--ink-2);
+    }
+    .contents ul {
+      margin: 0;
+      padding: 0 0 var(--space-3);
+      list-style: none;
+    }
+    .contents li + li {
+      margin: 0;
+    }
+    .contents a {
+      display: flex;
+      align-items: center;
+      min-height: var(--tap);
+      color: var(--ink-2);
+      text-decoration: none;
+    }
+  }
+  /* On a phone the film starts on the first screen. */
+  @media (max-width: 639px) {
+    .band {
+      padding-block: var(--space-1) var(--space-3);
+    }
+    h1 {
+      margin: 0 0 var(--space-2);
+      font-size: 1.75rem;
+    }
+    .lede {
+      margin-bottom: var(--space-2);
+      font-size: 1rem;
+      line-height: 1.4;
+    }
+    .body {
+      margin-top: var(--space-4);
     }
   }
   @media (pointer: coarse) {
@@ -176,6 +269,7 @@ const publisher = { "@type": "Organization", name: "Metrics Book", url: Astro.si
       align-items: center;
       min-width: var(--tap);
       min-height: var(--tap);
+      margin-right: -14px;
     }
     nav a {
       display: flex;

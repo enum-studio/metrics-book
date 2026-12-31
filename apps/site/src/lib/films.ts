@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
 // What each film in public/films/ shows, in words: for a screen reader, a search
 // engine and an agent that reads the page. It is not on screen. The films themselves
 // are drawn by scripts/films/films.py; its shots and these steps say the same.
@@ -256,3 +259,40 @@ export const FILMS = {
 } satisfies Record<string, FilmText>;
 
 export type FilmName = keyof typeof FILMS;
+
+/** A film of a post's or a glossary word's own example. */
+export interface Story extends FilmText {
+  /** What the visitor gets to see. */
+  title: string;
+}
+
+// Each story is one file, named after its page's own: the words here and the
+// scenes that scripts/films/stories.py draws.
+const files: Partial<Record<string, Story>> = import.meta.glob<Story>(
+  "../films/*.json",
+  { eager: true, import: "default" },
+);
+
+/**
+ * The address of a file in public/films/. A browser keeps it for a week, so a
+ * file made again gets a new address.
+ */
+export const film = (name: string): string => {
+  const bytes = readFileSync(`public/films/${name}`);
+  const version = createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+  return `/films/${name}?v=${version}`;
+};
+
+/** The film that a post or a glossary word opens with, if it has one. */
+export const storyOf = (path: string): string | undefined =>
+  Object.entries(files)
+    .find(([, story]) => story?.page === path)?.[0]
+    .split("/")
+    .at(-1)
+    ?.replace(".json", "");
+
+export const storyText = (name: string): Story => {
+  const story = files[`../films/${name}.json`];
+  if (!story) throw new Error(`src/films/ has no story called ${name}`);
+  return story;
+};

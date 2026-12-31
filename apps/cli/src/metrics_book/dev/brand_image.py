@@ -22,12 +22,13 @@ from metrics_book.brand.assets import (
     safe_write,
 )
 from metrics_book.brand.check import check_brand
-from metrics_book.brand.edit import Brand, drawn, load
+from metrics_book.brand.edit import Brand, drawn, load, rail
 from metrics_book.brand.fonts import vendored
 from metrics_book.brand.icons import render_icons
 from metrics_book.brand.look import SIGN_IN_TEXT, modes_of, with_defaults
 from metrics_book.brand.look_css import stylesheet as look_stylesheet
 from metrics_book.brand.media import SERVED, kind_of, media_names
+from metrics_book.brand.rail import Rail
 from metrics_book.brand.tokens import app_pins, font_files, frame
 from metrics_book.conventions.load import load_conventions
 from metrics_book.conventions.model import DEFAULTS as DEFAULT_CONVENTIONS
@@ -44,6 +45,11 @@ SERVED_STYLES = "project.css"
 
 def checked_brand(root: Path) -> Brand:
     """Validate build inputs without rendering icons or writing the stage."""
+    return _checked(root)[0]
+
+
+def _checked(root: Path) -> tuple[Brand, Rail]:
+    """The brand that passed its checks, and the sidebar they resolved."""
     brand = load(root)
     support = {**DEFAULTS, **brand.settings}["support"]
     if support:
@@ -57,13 +63,15 @@ def checked_brand(root: Path) -> Brand:
         if not check.passed
     ]
     refusals.extend(finding.refusal for finding in rules.check(colours))
+    sidebar = rail(brand)
+    refusals.extend(sidebar.refusals())
     refusals.extend(
         style_refusal(problem)
         for problem in check_styles(root, colours, _conventions(root))[1]
     )
     if refusals:
         raise BrandError(refusals)
-    return brand
+    return brand, sidebar
 
 
 def _conventions(root: Path) -> Conventions:
@@ -74,14 +82,21 @@ def _conventions(root: Path) -> Conventions:
 def stage_brand(root: Path) -> Path:
     """Writes the brand folder for the api image under the project and returns it.
     Raises BrandError, with every refusal, when the brand fails its checks."""
-    brand = checked_brand(root)
+    brand, sidebar = _checked(root)
     colours = drawn(brand)
     settings = {**DEFAULTS, **brand.settings}
     support = settings["support"]
     link = support_link(str(support)) if support else ""
     # The core's dark logo and mark, which a dark rail shows, in
     # the drawn dark roles.
-    shown = effective(brand.files, colours)
+    shown = effective(brand.files, sidebar.colours)
+    # A sidebar in the brand's colour shows them in its white; the icons keep theirs.
+    on_rail = next(iter(sidebar.derived.values()), None)
+    logos = (
+        effective(brand.files, {**sidebar.colours, "dark": on_rail})
+        if on_rail
+        else shown
+    )
     look = with_defaults(brand.settings)
     # The project's own font files, and the vendored files of the pinned faces the
     # look draws, which no project file of the same name can stand in for.
@@ -102,7 +117,7 @@ def stage_brand(root: Path) -> Path:
     served = dict(media.values())
     files = {
         **fonts,
-        **{name: data for name, data in shown.items() if is_brand_file(name)},
+        **{name: data for name, data in logos.items() if is_brand_file(name)},
         **served,
         **render_icons(shown, brand.colours),
         # Written last, from checked settings, so no project file of these names
@@ -110,7 +125,12 @@ def stage_brand(root: Path) -> Path:
         "look.css": look_stylesheet(
             brand.settings, brand.files, brand.colours
         ).encode(),
-        "palette.css": stylesheet(colours, modes_of(brand.settings)).encode(),
+        "palette.css": stylesheet(
+            sidebar.colours,
+            modes_of(brand.settings),
+            derived=sidebar.derived,
+            tint=sidebar.tint,
+        ).encode(),
         # What an app on an origin of its own links.
         "app.css": app_stylesheet(brand.settings, brand.files, brand.colours).encode(),
     }
@@ -129,6 +149,8 @@ def stage_brand(root: Path) -> Path:
     pause_button = cast(dict[str, object], sign_in).get("pause_button")
     components = {
         **look["components"],
+        # Resolved to light or dark, the two the api and the app know.
+        "rail": {**look["components"]["rail"], "style": sidebar.style},
         "sign_in": {
             **{key: value for key, value in sign_in.items() if key in SIGN_IN_TEXT},
             **({"pause_button": False} if pause_button is False else {}),

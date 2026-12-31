@@ -196,15 +196,6 @@ export const SOURCES = [
     detail:
       "Cerbos' docs: `cerbos compile` checks the policies and runs the test suites beside them. Metrics Book runs it in `mb check` whenever a project's access rules change.",
   },
-  {
-    key: "closed",
-    publisher: "Holistics",
-    title: "anfra DEVELOPMENT.md",
-    href: LINKS.anfraDevelopment,
-    date: "Read 29 October 2026",
-    detail:
-      "anfra's own development guide: its compiler and query runner come from holistics/holistics-core and holistics/canal, whose releases are private.",
-  },
 ] as const;
 
 export type SourceKey = (typeof SOURCES)[number]["key"];

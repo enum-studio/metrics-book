@@ -4,7 +4,7 @@ the palette core's, so the number is the one the palette checks use."""
 
 import math
 
-from metrics_book.brand.png import read
+from metrics_book.brand.png import MAX_SIDE, read
 from metrics_book.brand.raster import image, picture, rasterise
 from metrics_book.brand.svg import size_of
 from metrics_book.palettes.colour import contrast
@@ -17,22 +17,32 @@ OPAQUE = 230
 def measure(name: str, data: bytes, surface: str) -> tuple[float, str] | None:
     """The median contrast on surface of the opaque pixels of the file, and the
     colour of a pixel at that median; None when it draws nothing opaque."""
+    return at_share(opaque_pixels(name, data), surface, 0.5)
+
+
+def opaque_pixels(name: str, data: bytes) -> list[str]:
+    """The colour of each opaque pixel of the file, drawn small."""
     if name.endswith(".svg"):
         width, height = size_of(data) or (1, 1)
     else:
         found = read(data)
         width, height = found.width, found.height
-    rows = max(1, round(WIDTH * height / width))
+    rows = min(MAX_SIDE, max(1, round(WIDTH * height / width)))
     body = image(name, data, 0, 0, WIDTH, rows)
     flat = read(rasterise(picture(WIDTH, rows, body), WIDTH, rows)).rgba()
-    opaque = [
+    return [
         f"#{flat[at]:02x}{flat[at + 1]:02x}{flat[at + 2]:02x}"
         for at in range(0, len(flat), 4)
         if flat[at + 3] >= OPAQUE
     ]
-    if not opaque:
+
+
+def at_share(pixels: list[str], surface: str, share: float) -> tuple[float, str] | None:
+    """The contrast on surface that all but this share of the pixels reach, and the
+    colour of a pixel there; None without pixels."""
+    if not pixels:
         return None
-    ratios = {colour: contrast(colour, surface) for colour in set(opaque)}
-    ordered = sorted(opaque, key=ratios.__getitem__)
-    middle = ordered[(len(ordered) - 1) // 2]
-    return math.floor(ratios[middle] * 100) / 100, middle
+    ratios = {colour: contrast(colour, surface) for colour in set(pixels)}
+    ordered = sorted(pixels, key=ratios.__getitem__)
+    found = ordered[int((len(ordered) - 1) * share)]
+    return math.floor(ratios[found] * 100) / 100, found

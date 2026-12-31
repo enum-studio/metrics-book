@@ -1,0 +1,94 @@
+{
+  "title": "Prefetch on hover and keep clicks fast",
+  "page": "/blog/prefetch-on-hover/",
+  "made": "2026-12-30",
+  "about": "In a simulation of 48 people, prefetching on every hover took the median wait from 202 ms to about 2 s. Three rules bring it back.",
+  "steps": [
+    "A simulated server runs four queries at once for 48 people, half with a mouse and half on phones.",
+    "With no prefetch, the median wait after a click is 202 ms.",
+    "Prefetching on every hover makes it 1813 ms for mouse users and 2063 ms on phones.",
+    "Wait for the pointer to rest, fetch one page per tab, and let a busy server answer 204. Both medians are 202 ms again."
+  ],
+  "note": "A simulation in Node.js 24.20.0 with 48 made-up people and a 200 ms query. No real database or people. With fewer people, prefetching helps the mouse.",
+  "still": {
+    "hook": "Keep clicks fast",
+    "art": [
+      ["icon", "users", 110, 110, 170],
+      ["text", "48 people", 110, 250, 50],
+      ["arrow", 230, 110, 330, 110, "warn"],
+      ["box", 350, 20, 280, 180, "soft", 22],
+      ["icon", "mouse-pointer-2", 430, 110, 90, "ink"],
+      ["icon", "hourglass", 550, 110, 90, "ink"],
+      ["text", "every hover", 490, 250, 50],
+      ["text", "202 ms", 110, 390, 66, "good"],
+      ["arrow", 236, 366, 330, 366, "warn"],
+      ["text", "2 s", 490, 396, 130, "bad"],
+      ["text", "median wait, simulated", 320, 470, 46, "soft"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "bars",
+      "title": "Median wait after a click, 48 people",
+      "most": 2063,
+      "beats": [
+        {
+          "cap": "48 simulated people click, / before any prefetch",
+          "bars": [
+            ["Mouse", 202, "202 ms", "soft"],
+            ["Phone", 202, "202 ms", "soft"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Prefetch on every hover",
+      "most": 2063,
+      "beats": [
+        {
+          "cap": "Now you fetch a page on / every hover",
+          "bars": [
+            ["Mouse", 1813, "1813 ms", "low"],
+            ["Phone", 2063, "2063 ms", "low"]
+          ]
+        },
+        {
+          "cap": "Phones never hover, / and they wait the longest",
+          "bad": ["2063 ms"],
+          "hold": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Make your guesses / much cheaper",
+          "steps": [
+            ["Rest", "act after 120 ms"],
+            ["One", "one page per tab"],
+            ["204", "refuse a guess when busy", "good"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "With all three rules",
+      "most": 2063,
+      "beats": [
+        {
+          "cap": "Both medians are back / at 202 ms",
+          "bars": [
+            ["Mouse", 202, "202 ms", ""],
+            ["Phone", 202, "202 ms", ""]
+          ],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Use three rules", "The program and browser code are below."],
+  "seconds": 20
+}

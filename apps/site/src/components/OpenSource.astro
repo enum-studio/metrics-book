@@ -30,7 +30,7 @@ const star =
       <h2 id="oss-h" class="h2">Built on the best <span class="keep">open-source</span> tool for each job</h2>
       <p>
         We chose each part because it does its job best in a stack an agent runs from files in git, on one server.
-        All of it is open source, apart from anfra's compiler and query runner.
+        Everything we wrote is open source under Apache 2.0.
       </p>
     </div>
     <div class="tools">
@@ -61,11 +61,6 @@ const star =
                 <b>Why this one</b>
                 {tool.why}
               </p>
-              {tool.closed && (
-                <p class="closed">
-                    anfra's compiler and query runner are closed binaries from Holistics. The rest of anfra's tooling is open.
-                </p>
-              )}
             </div>
             {tool.warehouse && <WarehousePlay />}
           </div>
@@ -86,7 +81,7 @@ const star =
       </div>
       <a class="btn btn-secondary" href={LINKS.cost}>See what it costs</a>
     </div>
-    <SourceFold cites={["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "closed", "stars", "cost"]} />
+    <SourceFold cites={["dlt", "dbtskills", "duckdb", "anfra", "cerbos", "stars", "cost"]} />
   </div>
 </section>
 
@@ -126,12 +121,6 @@ const star =
   }
   .why {
     color: var(--ink);
-  }
-  /* The one closed part, said plainly under the reason for its project. */
-  .why .closed {
-    margin-top: var(--space-2);
-    font-size: var(--type-ui);
-    color: var(--ink-3);
   }
   .name {
     display: flex;

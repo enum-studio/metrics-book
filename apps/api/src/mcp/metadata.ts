@@ -7,11 +7,18 @@ import { CONNECTOR_SCOPES } from "../auth/requested-scope.js";
  * RFC 9728: what a client learns about the connector before it has a token.
  * The authorization server is this api's own issuer, which is what a
  * token's `iss` must equal.
+ *
+ * A project open without sign-in has no document (`resourcesFor`): a client
+ * that finds one starts a sign-in, and registration is off there, so
+ * `codex mcp add` ended in an error although every tool answers without one.
  */
 export function protectedResourceMetadata(
   baseUrl: URL,
   resource: Resource,
 ): Handler {
+  if (resource.metadataUrl === null)
+    return (c) =>
+      c.json({ error: "not_found" }, 404, { "cache-control": "no-store" });
   const document = {
     resource: resource.url,
     authorization_servers: [`${baseUrl.origin}${AUTH_BASE_PATH}`],

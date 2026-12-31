@@ -159,6 +159,8 @@ import type { TableOpenRows } from "./block-choices.js";
 import type { Principal } from "../access/principal.js";
 import { linkTo } from "./links.js";
 import type { Ui } from "./ui.js";
+import { refuseOtherCurrency } from "./page-filter-refusals.js";
+import { refuseMissingValues } from "./page-filter-values.js";
 import type { GuideJob, GuideSection, PageAnswer } from "./pages.js";
 import type { QueryAnswer, QueryService } from "./query.js";
 import { ALERTS_PART } from "./alert-names.js";
@@ -1037,6 +1039,13 @@ export function createPageMarkdown(deps: Deps) {
       }
     }
 
+    refuseOtherCurrency(page, filters);
+    await refuseMissingValues(page, filters, {
+      dataset: (name) =>
+        read(() => deps.catalog.getDataset(principal, { name })),
+      query: (input) => query(input),
+      refused: refusal,
+    });
     const { days } = page;
     const barred = pageFilters(page.filter_definitions ?? [], filters, {
       ...days,

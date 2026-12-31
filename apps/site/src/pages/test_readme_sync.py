@@ -28,7 +28,7 @@ for entry in (
     [link] = re.findall(r"href: LINKS\.(\w+)", entry)
     SOURCES[LINKS[link]] = fields
 NOTES = dict(re.findall(r"^\[\^([^\]]+)\]: (.+)$", README, re.M))
-REQUIRED_SOURCES = {"cost": LINKS["cost"], "closed": LINKS["anfraDevelopment"]}
+REQUIRED_SOURCES = {"cost": LINKS["cost"]}
 # Captured from the built chart at 1 TB, 300 and 3,000 questions/day, then loop on.
 COST_FIGURES = ("5 to 37", "12 to 37", "$853", "$37,522")
 
@@ -66,7 +66,6 @@ def test_readme_cost_figures() -> None:
     ("claim", "note"),
     [
         (r"reruns the figures\.", "cost"),
-        (r"binaries from Holistics' private repositories\.", "closed"),
     ],
 )
 def test_readme_claim_source(claim: str, note: str) -> None:

@@ -1,26 +1,28 @@
 ---
 // The Budgets page, for the people who set and read a budget and whoever
-// picks their BI tool: the budget entered where the number is read, the team
-// that sets it, where they enter it and how it becomes the plan every reader
-// gets. The hero draws that path in plain words: the Budget tab and its paste,
-// Goals reading the plan, and budget, actual and variance. Every file
+// picks their BI tool: what a reader gets first, the budget beside the sales,
+// then the team that sets it, where they enter it and how it becomes the plan.
+// The figures are the live demo's net sales and plan. The files and the command
+// behind each result are folded under it (Behind.astro). Every file
 // shown is in the template (templates/ecommerce), shortened, and every claim
 // traces to the code: records/budget.yml, the budget_owner derived role,
 // record_apply's period checks and mb budgets (test_product_pages.py holds
-// the page's files and wording). The Budget tab is shown only to a signed-in
-// person, so the open demo has no capture of it: the page shows the files.
+// the page's files and wording). The Targets tab is shown only to a signed-in
+// person, so the open demo has no capture of it: the page draws its columns.
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
+import Months from "../../components/product/Months.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import Shot from "../../components/product/Shot.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { hangingLines } from "../../lib/code";
 import { LINKS } from "../../links";
 
@@ -28,13 +30,25 @@ const wrapPath = (path: string) => path.replaceAll("/", "/<wbr />");
 
 const title = "Budgets set by the team that owns them | Metrics Book";
 const description =
-  "Put the budget where everyone reads the number. The team that owns it enters each month, quarter or year on the metric, and Goals, agents and the API read it as the plan.";
+  "Put the budget where everyone reads the number. Its team enters each month, quarter or year on the metric, and Goals, agents and the API read it as the plan.";
 
-// The way a budget travels, in plain words.
-const steps = [
-  { who: "Finance's budget owners", what: "enter 2027 by month and country, or paste it from a spreadsheet" },
-  { who: "Goals", what: "paces net sales against it, day by day" },
-  { who: "Everyone who reads net sales", what: "sees it as the plan, beside the actual" },
+// The demo's net sales and plan by month, read there on 30 December 2026.
+const months = [
+  ["Sep 2026", "€302,733", "€247,975", "-18.1%"],
+  ["Oct 2026", "€316,698", "€283,072", "-10.6%"],
+  ["Nov 2026", "€491,882", "€442,643", "-10.0%"],
+] as const;
+
+const owners = [
+  { label: "Owns the number", value: "Commercial" },
+  { label: "Sets its budget", value: "Finance", line: "Finance's budget owners and admins may change it. The audit log keeps who did." },
+  { label: "Sees the plan", value: "Everyone who reads net sales", line: "The same plan on every page, and for every agent." },
+] as const;
+
+const takes = [
+  { label: "Months, quarters or years", line: "Enter the whole year at once, or a month at a time." },
+  { label: "One total, or split", line: "Net sales can be split by country or by channel." },
+  { label: "A comment with each number", line: "Say what the budget counts on." },
 ] as const;
 
 const budget = `attach:
@@ -75,11 +89,11 @@ const faq = [
   },
   {
     q: "Can an agent set a budget?",
-    a: "Only with a person's own sign-in, when that person asks for it. No MCP tool writes a budget, and the audit log names the person.",
+    a: "It can prepare one when you ask. You approve the change in your own browser, and the audit log names you.",
   },
   {
     q: "Which metrics can have a budget?",
-    a: "The metrics <code>records/budget.yml</code> lists, each with a plan metric beside it. <code>mb check</code> refuses a rate or an average, since a budget is spread over the days of its period and summed.",
+    a: "The metrics <code>records/budget.yml</code> lists, each with a plan metric beside it. An amount is spread over the days of its period and added up. A rate or an average takes a level, which holds on each day.",
   },
   {
     q: "What happens when a month closes?",
@@ -100,35 +114,46 @@ const faq = [
     link={{ label: "Read the budgets reference", href: `${LINKS.cliCommands}#budgets` }}
   >
     Most budgets live in a spreadsheet your BI tool never sees. Here the people who own a budget enter it on the metric, and every reader gets it as the plan.
-    <ol class="steps" slot="show" aria-label="How a budget travels: Finance's budget owners enter it, Goals paces net sales against it, and everyone who reads net sales sees it as the plan.">
-      {
-        steps.map((step) => (
-          <li class="card">
-            <b>{step.who}</b>
-            <span>{step.what}</span>
-          </li>
-        ))
-      }
-    </ol>
+    <Months
+      slot="show"
+      name="Net sales against its budget"
+      columns={["Month", "Target", "Actual", "Variance"]}
+      rows={months}
+      strong={3}
+      note="The live demo's sample shop, in the columns of the metric's Targets tab. Read on 30 December 2026."
+    />
   </ProductHero>
 
-  <Lead id="owners" title="Commercial owns net sales. Finance sets its budget.">
-    One tag on the metric names the team that sets its budget, and only that team's budget owners and admins may change it. Cerbos, the open-source access checker, decides each write, and the audit log keeps who made it.
+  <Lead id="owners" title="Give each budget to the team that sets it">
+    Commercial owns net sales, and Finance sets its budget. One tag on the metric says so, and Cerbos, the open-source access checker, holds every change to it.
     <Follow slot="thread"><code>total_net_sales_excl_vat</code> is tagged <code>budget:finance</code>, so Finance's budget owners set it</Follow>
-    <div class="card file" slot="show">
-      <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
-      <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
-    </div>
+    <Figures slot="show" name="Net sales in the sample project" rows={owners} />
+    <Behind slot="show" label="See the tag behind it">
+      <div class="card file">
+        <p class="file-name long" set:html={wrapPath("semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml, shortened")} />
+        <pre tabindex="0" aria-label="ecommerce_sales.dataset.aml, shortened" set:html={hangingLines(metric)} />
+      </div>
+    </Behind>
   </Lead>
 
   <CardGrid id="features" title="Enter the budget once, and everyone plans against it" columns={2}>
     <Fragment slot="intro">Owners enter it where they read the metric, and every reader gets the same plan.</Fragment>
     <FeatureCard id="enter" title="Paste the budget from your spreadsheet">
-      The metric's Budget tab shows budget, actual and variance for each period. Paste a block from a spreadsheet there, or have your agent run mb budgets set with your sign-in.
-      <div class="term" slot="show">
-        <pre tabindex="0" aria-label="Setting January's net sales budget by country with mb budgets set" set:html={set} />
-        <p>Sample values. Without --dry-run the budgets are written, all or none.</p>
-      </div>
+      Copy the numbers and paste them on the metric's Targets tab. You see where each one goes before you save. Or ask your agent: it prepares the change, and you approve it in your browser.
+      <Fragment slot="show">
+        <Months
+          name="A budget by country, in your spreadsheet"
+          columns={["Month", "DK", "SE", "NO"]}
+          rows={[["Jan 2027", "120,000", "118,000", "90,000"]]}
+          note="Example values."
+        />
+        <Behind label="See the command your agent runs">
+          <div class="term">
+            <pre tabindex="0" aria-label="Setting January's net sales budget by country with mb budgets set" set:html={set} />
+            <p>Without --dry-run it prints a link. Once you approve, the budgets are written, all or none.</p>
+          </div>
+        </Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="plan" title="See the plan beside the actual">
       Each run publishes the budget as the metric's plan. Goals paces against it, and agents and the API read it beside the actual.
@@ -141,12 +166,14 @@ const faq = [
   </CardGrid>
 
   <Lead id="setup" title="Choose which numbers take a budget">
-    For the person who sets it up: one short file lists the metrics that take a budget, how they split and who may enter it.
-    <div class="card file" slot="show">
-      <p class="file-name">records/budget.yml, shortened</p>
-      <pre tabindex="0" aria-label="records/budget.yml, shortened" set:html={hangingLines(budget)} />
-    </div>
-    <p class="cap" slot="show">Net sales takes a budget by month, quarter or year, split by country or channel, from the team its tag names.</p>
+    One short file lists the metrics that take a budget, how each may be split and who may enter it. Your agent writes it, and you review it.
+    <Figures slot="show" name="What net sales takes in the sample project" rows={takes} />
+    <Behind slot="show">
+      <div class="card file">
+        <p class="file-name">records/budget.yml, shortened</p>
+        <pre tabindex="0" aria-label="records/budget.yml, shortened" set:html={hangingLines(budget)} />
+      </div>
+    </Behind>
   </Lead>
 
   <CardGrid id="more" columns={4}>
@@ -156,16 +183,7 @@ const faq = [
     <SmallFeature icon="check" title="Never count a budget twice">A second budget for the same metric and period is refused.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={[
-      { name: "Postgres", role: "Stores each budget and its versions" },
-      { name: "Cerbos", role: "Decides who may set it" },
-      { name: "DuckDB", role: "Serves the plan" },
-      { name: "dbt Core", role: "Spreads it over its days" },
-      { name: "anfra", role: "Serves the plan and its variance" },
-      { name: "Claude Code", role: "Reads plan against actual" },
-    ]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={["Postgres", "Cerbos", "DuckDB", "dbt Core", "anfra", "Claude Code"]} />
 
   <Faq items={faq} />
 
@@ -175,30 +193,5 @@ const faq = [
 <style>
   .long {
     overflow-wrap: anywhere;
-  }
-  .steps {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .steps li {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: var(--space-3) var(--space-4);
-  }
-  .steps li:last-child {
-    box-shadow: 0 0 0 1.5px var(--accent);
-  }
-  .steps b {
-    font-size: var(--type-ui);
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .steps span {
-    font-size: var(--type-ui);
-    color: var(--ink-2);
   }
 </style>

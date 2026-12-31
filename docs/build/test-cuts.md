@@ -1,5 +1,25 @@
 # Test cuts
 
+## Stored previews are drawn only where a test reads them (29 December 2026)
+
+A publish draws every page once per role and theme, and the chain waits for it.
+Thirteen end-to-end groups drew them for no test. They now set `reports: previews: false`, as a
+project may (`without_previews` in `stack/e2e/e2e_selection.py`). No test is removed.
+
+Measured one after the other on the same quiet server, with 4 workers:
+`test_semantic_filters.py` took 36 minutes before and 18 after, 128 and 58 worker minutes.
+The groups that start one stack for many tests gain little.
+
+| Group | No longer measured | Still measured |
+|---|---|---|
+| `main_semantic` and its six oracle groups, `main_conventions`, `anfra_upgrade`, `anfra_upgrade_grouped` | That the main copy's 16 report previews pass on their stacks too, and the preview attribute check inside the `mb check` of `test_conventions` (`preview_attributes_security_test.py` proves it) | The same copy's previews in `main`: `template_previews_security_test.py`, `preview_store_security_test.py` |
+| `format_upgrade` | That an upgraded format 3 project draws its pages | The upgraded files are byte for byte the shipped example but for this setting, and `scale_1` draws that example's pages (`volume_previews_security_test.py`) |
+| `reverse_etl_legacy` | That a project without syncs draws previews | `main` and `scale_1`, which declare none |
+| `reverse_etl_sync` | That previews pass beside deliveries that do not crash | `reverse_etl_replay`: the crash proof reads the previews of its publish and holds the renderer |
+
+`test_only_groups_that_read_previews_draw_them` holds the list. `bootstrap_failure`, `ops`
+and `monitoring` are on it, but turn previews off in their own `prepare`.
+
 ## The `postgres` warehouse and serving from a cloud warehouse (23 December 2026)
 
 Both are deleted ([D10 and D15](../specs/2026-12-23-build-in-cloud-serve-duckdb.md)).
@@ -738,6 +758,7 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `apps/cli/tests/brand/kit_components_security_test.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file whose look holds a hostile variant value, to prove `mb kit components` never writes it into markup. It does not call init. |
 | `apps/cli/tests/brand/test_kit_components.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file with the look settings whose variants `mb kit components` reports. It does not call init. |
 | `apps/cli/tests/brand/test_look.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file and caller-supplied brand and font bytes for the look settings. It does not call init. |
+| `apps/cli/tests/brand/test_rail.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file, palette and logo bytes for the sidebar's colours. It does not call init. |
 | `apps/cli/tests/brand/test_sign_in_media.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file beside the sign-in photo and video bytes `mb brand apply` copies and checks. It does not call init. |
 | `apps/cli/tests/brand/test_tokens.py` | setup.project | Calls the same `brand_support.make_project` as the brand tests above: a minimal stack file and caller-supplied font bytes for the kit's tokens, font block and `mb brand show`. It does not call init. |
 | `apps/cli/tests/checks/anonymous_image_security_test.py` | setup.image_build | Shared image setup (phase 5, partial): Expose, modify and run product build commands; context exclusion also depends on Dockerfile-specific ignore files, which the stdin testkit interface does not select |
@@ -787,6 +808,7 @@ every one of them. The setup guard does not flag it, so it is listed here.
 | `stack/e2e/e2e_support.py` | setup.project | Stack callers moved onto testkit: it copies through testkit.example, then sets the warehouse, the run identity and the service account, and commits. Those edits belong to the e2e stack. |
 | `stack/e2e/reverse_etl_support.py::enabled_stack` | setup.service | Starts the e2e stack's own api with sync enabled. Full-stack lifecycle proofs exercise the product's build, startup, health and reset paths. |
 | `stack/e2e/reverse_etl_support.py::fixture_image` | setup.image_build | Shared image setup (phase 5, partial): Its context holds a certificate and key made fresh each run on that run's `mb build --core` image, so its key never repeats; a shared entry would only outlive the run |
+| `stack/e2e/test_e2e_selection.py::test_only_groups_that_read_previews_draw_them` | setup.project | Its subject is what `e2e_support.make_project`, the end-to-end tests' own shared setup, writes for each group: whether the copy draws report previews. It starts no stack. |
 | `stack/e2e/test_e2e_selection.py::test_dead_e2e_run_sweep_removes_only_exact_recorded_objects` | setup.service | Uses the Cerbos image only as a pinned image to prove exact image and container cleanup ownership. |
 | `stack/e2e/test_e2e_selection.py::test_image_tag_kept_while_a_container_uses_it_then_swept` | setup.image_build | Shared image setup (phase 5, partial): Proves a unique tag's deletion after container removal; testkit's shared lease would prevent that deletion |
 | `stack/e2e/test_end_to_end.py` | setup.project | Calls `e2e_support.make_project`, the e2e stack's project (row above): testkit.example plus the warehouse, run identity and service account the stack needs; no project of its own |
@@ -901,3 +923,19 @@ writes, with their hostile cases, by `look.test.tsx` and
 No longer measured: that the `dbt build` step of a chain records
 `full_refresh: true`. `test_transform.py::test_a_full_refresh_rebuilds_an_incremental_mart_that_lost_a_column`
 still reads that record.
+
+## Shorter runner tests, with every case kept (29 December 2026)
+
+No test, case or assertion is removed. Three files made the same real runs again for
+each test.
+
+| Test file | Before | Now |
+|---|---|---|
+| `raw_copy_security_test.py`, `test_raw_copy.py` | Each test built, copied and published the same project first | One such run for each worker, which both files share. A test gets a copy of the folder it left, at the same path, and of what the stand-ins of BigQuery and Postgres held |
+| `build_file_steps_security_test.py` | Each test built and published three times in a container of its own | Three such runs for each worker. A test still gets its own container, with a copy of the volumes, the build file and the rows in Postgres |
+
+What a copy does not have: a file's inode and change time are new, so the runner
+reads a copied generation in full, where it trusts one that publish has just sealed
+(`served_tables_security_test.py` proves that path). In `build_file_steps_security_test.py`
+the first three runs share a container, and the test's own job starts in a new one: what
+publish leaves in `/tmp` or as a process does not reach it.

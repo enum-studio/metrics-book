@@ -1,0 +1,120 @@
+{
+  "title": "See your access test pass on a typo",
+  "page": "/blog/access-test-passes-on-a-typo/",
+  "made": "2026-12-30",
+  "about": "An access test that expects denied stays green when the role is misspelled. Test the allowed case one step away, so the denial proves the rule.",
+  "steps": [
+    "A rule lets support refund up to 1,000. A test expects a refund of 5,000 to be denied.",
+    "The test asks as suport, a misspelling. Nobody has that role, so the answer is no and the test passes.",
+    "Delete the amount limit from the rule and all 3 tests are still OK.",
+    "Instead, expect 1,000 to be allowed and 1,001 to be denied. Now a limit of 10,000 fails the test."
+  ],
+  "note": "A made-up shop, run with Cerbos 0.58.0. The test files are shortened.",
+  "still": {
+    "hook": "Prove each denial works",
+    "art": [
+      ["text", "refund limit", 320, 56, 50, "soft"],
+      ["box", 0, 100, 290, 250, "good", 26],
+      ["text", "1,000", 145, 210, 80, "ink"],
+      ["icon", "check", 145, 285, 100, "ink"],
+      ["box", 350, 100, 290, 250, "bad", 26],
+      ["text", "1,001", 495, 210, 80, "ink"],
+      ["icon", "x", 495, 285, 100, "ink"],
+      ["strike", 320, 86, 320, 368, "warn"],
+      ["text", "allowed", 145, 424, 52, "good"],
+      ["text", "denied", 495, 424, 52, "bad"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "refund_test.yaml",
+      "beats": [
+        {
+          "cap": "Your test expects a denial / for a big refund",
+          "lines": [
+            {
+              "dim": "# Support can't refund more than 1,000"
+            },
+            {
+              "code": "roles: [suport]"
+            },
+            {
+              "code": "amount: 5000"
+            },
+            {
+              "code": "expect: EFFECT_DENY"
+            }
+          ]
+        },
+        {
+          "cap": "With a misspelled role, / you get one for free",
+          "bad": ["suport"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "refund.yaml",
+      "beats": [
+        {
+          "cap": "Delete your amount limit / from the rule",
+          "lines": [
+            {
+              "code": "- expr: R.attr.country == P.attr.market"
+            },
+            {
+              "code": "- expr: R.attr.amount <= 1000"
+            }
+          ],
+          "cross": ["- expr: R.attr.amount <= 1000"]
+        },
+        {
+          "cap": "All three of your tests / still pass",
+          "lines": [
+            "gap",
+            {
+              "cmd": "cerbos compile ."
+            },
+            "3 tests executed [3 OK]"
+          ],
+          "bad": ["3 OK"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "One value apart",
+      "head": ["Anna refunds", "Expected"],
+      "beats": [
+        {
+          "cap": "So allow it at the limit, / deny it one step past",
+          "rows": [
+            ["1,000", "allowed"],
+            ["1,001", "denied"]
+          ],
+          "mark": ["allowed"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Move the limit",
+      "head": ["Limit in the rule", "The test"],
+      "beats": [
+        {
+          "cap": "Now your test turns red / when the limit moves",
+          "rows": [
+            ["10,000", "fails"],
+            ["999", "fails"]
+          ],
+          "bad": ["fails"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Make your denials count", "The post has policies to run."],
+  "seconds": 30
+}

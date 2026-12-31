@@ -70,6 +70,12 @@ def sentence(refusal: Refusal) -> str:
     )
 
 
+def warning(refusal: Refusal) -> dict[str, object]:
+    """A refusal as a finding that is reported and never fails a check."""
+    where = {"file": refusal.field, "line": 0, "what": sentence(refusal)}
+    return where | asdict(refusal) | {"severity": "warning"}
+
+
 def emit(
     command: str,
     result: Result,

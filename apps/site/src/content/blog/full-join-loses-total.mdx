@@ -1,14 +1,18 @@
 ---
-title: "FULL JOIN after CROSS JOIN: why your total comes back NULL"
-description: "Ad spend is one number, repeated on every order. Then one row comes back empty, with no error. Why SQL does it, a small example, and how we look for it in generated queries."
-headline: "A FULL JOIN after a CROSS JOIN can lose your total"
+title: "Why a FULL JOIN can turn your total into NULL"
+description: "Build your full list of rows first and join the total last, so every row keeps it. A small SQL example, and how we look for this in generated queries."
+headline: "Why a FULL JOIN can turn your total into NULL"
+lede: "Join your totals last, so every row in your report keeps them."
 topic: Metrics
 published: 2026-12-28
-cover: { text: "ad_spend = NULL", note: "One row in four lost the total" }
 related: [glossary/fan-out, blog/drill-down-rows-dont-add-up, glossary/semantic-layer]
 ---
 
-Here are three orders, two refunds and what a shop spent on ads. One refund belongs to an order from last month, so that order isn't in the list.
+import Flow from "../../components/article/drawings/Flow.astro";
+
+You put one total on every row, full join one more table, and a row comes back with `NULL` where your total should be. Build the full list of rows first, and join the total last.
+
+Try it with three orders, two refunds and what a shop spent on ads. One refund belongs to an order from last month, so that order is only in the refunds.
 
 ```sql
 create table orders  as from (values (1, 100), (2, 50), (3, 80)) t(order_id, sales);
@@ -16,7 +20,7 @@ create table refunds as from (values (2, 20), (4, 30)) t(order_id, refunded);
 create table ads     as from (values (40), (60)) t(spend);
 ```
 
-You want one table with sales, ad spend and refunds for each order. Ads don't belong to an order, so every row should show the total, 100.
+You want one table with sales, ad spend and refunds for each order. Ads belong to the whole shop, so every row should show your total, 100.
 
 ```sql
 with
@@ -37,20 +41,20 @@ DuckDB answers:
 | 3 | 80 | 100 | NULL |
 | 4 | NULL | **NULL** | 30 |
 
-Order 4 has no ad spend. There's no error and no warning, and the first three rows look right. Any figure you work out from `ad_spend` is now empty or wrong for that row.
+Order 4 has an empty ad spend. The query runs quietly, and the first three rows look right. Any figure you work out from `ad_spend` is now off for that row.
 
-## Why it happens
+## See why the total goes empty
 
 Read the joins from left to right.
 
 1. `s cross join total` puts the 100 on every order that has sales. Those are orders 1, 2 and 3.
 2. `full join r` adds what only the refunds know: order 4. That row comes from the right side, so everything from the left side is empty. The total stands on the left.
 
-The total was joined to the orders that were in the list at that moment, and one more arrived later.
+Your total was joined to the orders that were in the list at that moment, and one more arrived later.
 
-If you swap `full join` for `left join`, order 4 disappears, and its 30 in refunds with it. Now the refunds add up to 20 and not 50, and there's no empty cell to notice.
+If you swap `full join` for `left join`, order 4 disappears, and its 30 in refunds with it. Your refunds then add up to 20 and not 50, with every cell filled, so it's easy to overlook.
 
-## The fix is to join the total last
+## Join the total last
 
 ```sql
 select order_id, sales, ad_spend, refunded
@@ -58,17 +62,26 @@ from (s full join r using (order_id)) cross join total
 order by order_id;
 ```
 
-Now the list of orders is complete before the total arrives, and all four rows show 100.
+Now your list of orders is complete before the total arrives, and all four rows show 100.
+
+<Flow
+  caption="The order that keeps your total."
+  steps={[
+    { icon: "list", name: "List the sales" },
+    { icon: "undo-2", name: "Add the refunds", note: "full join" },
+    { icon: "sigma", name: "Join the total", note: "last", look: "good" },
+  ]}
+/>
 
 The rule is short: **first build the full list of rows, then add what every row should have.**
 
-If you have such a table already, count the rows where the total is empty. That's the quickest test.
+If you have such a table already, count the rows where your total is empty. That's your quickest test.
 
-There's one edge to know about. A `cross join` with nothing on the left gives nothing. In a month without orders or refunds, the ad spend is gone as well.
+There's one edge to know about. A `cross join` with an empty left side gives zero rows. In a month without orders or refunds, your ad spend is gone as well.
 
-## It hides better with dates
+## Watch for it in date joins
 
-Real reports have a date. Say you ask by month and order. Ad spend does have a month, so nobody writes `cross join`. They join the spend on the month:
+Your real reports have a date. Say you ask by month and order. Ad spend does have a month, so you'd skip `cross join` and join the spend on the month:
 
 ```sql
 from s
@@ -76,9 +89,9 @@ left join spend_by_month m on m.month = s.month
 full join r on r.month = s.month and r.order_id = s.order_id
 ```
 
-It's the same mistake, with no `cross join` to search for. An order that only `r` knows still never met the spend.
+It's the same mistake, without a `cross join` to search for. An order that only `r` knows still misses out on the spend.
 
-Moving the spend to the end isn't enough here. `s.month` is empty for order 4, so a join on it finds nothing. Join on the month of the finished list:
+Moving the spend to the end is only half the fix here. `s.month` is empty for order 4, so a join on it comes up empty. Join on the month of the finished list:
 
 ```sql
 from s
@@ -86,26 +99,30 @@ full join r using (month, order_id)
 left join spend_by_month using (month)
 ```
 
-With `using`, the month comes from whichever side has it. If you write `on`, you need `coalesce(s.month, r.month)`.
+With `using`, you get the month from whichever side has it. If you write `on`, you need `coalesce(s.month, r.month)`.
 
-So look for this instead: a `full join` that comes after a table with fewer columns in its key than the others.
+So look in your SQL for a `full join` that comes after a table with fewer columns in its key than the others.
 
-## When a tool writes the SQL
+## Check the SQL a tool writes
 
-You may never type this yourself. We didn't. We use [anfra](https://github.com/holistics/anfra), an open-source semantic layer: you ask for four metrics by order, and it writes the query. When two of the metrics have filters of their own, version 0.28 makes one list for each and joins them in the order above.
+A tool may write this SQL for you. Ours did: we use [anfra](https://github.com/holistics/anfra), an open-source semantic layer. You ask for four metrics by order, and it writes the query. When two of the metrics have filters of their own, version 0.28 makes one list for each and joins them in the order above.
 
-We wanted to know how often that matters. So we took 1,137 questions about our sample shop, asked each one whole, and then asked for every metric alone. We compared every value.
+We wanted to know how often that matters. So we took 1,137 questions about our sample shop, asked each one whole, asked for every metric alone, and compared every value.
 
 - 344 of the questions had a shape that could lose a total.
 - In 67 of those, a value really was lost or changed.
-- In the other 277 the answer was right, because the data had no such row that day.
+- In the other 277 the answer was right, because the data lacked such a row that day.
 
-Those 277 are why a test isn't enough. It passes on today's data, and next week's refund for an old order breaks the report.
+Those 277 are why your team needs more than a test. It passes on today's data, and next week's refund for an old order can change that.
 
-## How we catch it now
+## Catch it before the query runs
 
-We read the SQL before we run it. A parser finds each total, sees which lists are joined after it, and checks whether one of them can bring new rows. If so, a report asks for the total in a query of its own and fills it in afterwards. A question sent straight to our API is refused, with the two queries to send instead. The rule is [one file, with its reasons at the top](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/services/lost-totals.ts).
+We read the SQL before we run it. A parser finds each total, sees which lists are joined after it, and checks whether one of them can bring new rows.
+
+If so, a report asks for the total in a query of its own and fills it in afterwards. A question you send straight to our API is refused, with the two queries to send instead. The rule is [one file, with its reasons at the top](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/services/lost-totals.ts).
 
 It costs a little. The first time a question is asked, the median answer took about 20 ms longer, on a shared test server with DuckDB.
 
-It has limits. SQL that our parser can't read still runs, with a note that it wasn't checked. It can split a question that would have been right, since it can't know which rows arrive tomorrow. And a metric that is itself built from two lists and a total, such as a variance from plan, can lose the total inside its own query. We haven't solved that one, and our [changelog](/docs/changelog/) lists it as a known fault. Until then, ask for its parts one by one.
+It has limits. SQL that our parser can't read still runs, marked as unchecked. It can split a question that would have been right, because tomorrow's rows are unknown to it.
+
+A metric that is itself built from two lists and a total, such as a variance from plan, can lose the total inside its own query. That one is still open, and our [changelog](/docs/changelog/) lists it as a known fault. Until then, ask for its parts one by one.

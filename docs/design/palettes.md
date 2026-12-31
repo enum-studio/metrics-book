@@ -18,7 +18,8 @@ one per role, prefixed `--mb-`. It has two outputs:
   api image, and the api serves it to the SPA, which reads only `var(--mb-...)`.
   With both modes, light is on `:root`, dark on `.dark`, and dark again under
   `prefers-color-scheme: dark` until a person chooses. With one mode, that
-  mode is on `:root` and nothing follows the system. A dark rail under light
+  mode is on `:root` and nothing follows the system. With it come the colours of
+  a sidebar in the brand's colour ("The sidebar in the brand's colour"). A dark rail under light
   only keeps its dark colours, and so does the sign-in page's brand panel: the
   palette's dark roles stay on `.dark`, which only the rail and the panel carry,
   and the palette rules check them as an offered mode's.
@@ -199,12 +200,61 @@ gets the core's red and green. The value's name always stands beside the mark.
 `palette.css` and a `draw` script's frame carry them; a report's palette block
 leaves them out.
 
+### The sidebar in the brand's colour
+
+By default the sidebar is a deep ground in the brand's own colour, with white pages
+beside it (`components.rail.style: brand`, `brand.md`). Every colour on it is derived
+from the mode's `accent` by one function, `metrics_book.palettes.brand_sidebar.derive`,
+and no palette file holds one. Each is a fixed tone (CIELAB L*) at the accent's hue, so
+one table gives every brand the same contrast. Orange, yellow and olive have a second
+table, below.
+
+| Role on the sidebar | Light mode | Dark mode |
+|---|---|---|
+| ground (`surface`) | tone 21.5 | tone 13 |
+| glow, the lightest colour of the ground | tone 34 | tone 24 |
+| what floats over it (`surface-raised`) | tone 28 | tone 20 |
+| `ink`, `accent`, `badge` | white | white |
+| `ink-secondary`, `ink-muted`, `input` | tones 93, 80, 68 | the same |
+| a count on the current item | `ink-secondary` | the same |
+| `accent-ink`, `badge-ink` | the ground | the ground |
+| the current item, a field, a hairline | white at 14, 10 and 16 percent | the same |
+| `better`, `warning`, `worse` | the status trio on the glow | the same |
+
+- The ground keeps a share of the accent's chroma, up to a cap, so a loud red turns
+  deep and never shouts. Bottle's is `#163a2c`. A grey brand gets a grey sidebar.
+- Orange, yellow and olive have no good deep tone: it turns to a muddy brown. For an
+  accent of hue 28 to 123 in OKLCH the ground is near black with a trace of the hue, tone 12 (8 in
+  dark mode) under a glow of 22 (17), and the current item is filled with the brand's
+  light colour, dark mode's `accent` or, where that is another brand's, the mode's own at
+  tone 62 or more, with the ground as its text. The ground passes over
+  within 10 degrees of either edge, so two close brands look alike, and the fill starts
+  halfway. An accent close to grey keeps its grey sidebar, whatever its hue.
+- The glow is a soft light in the top left and the bottom right corner. The app draws
+  it, from one colour in `palette.css`. A bar over the page has none.
+- The phone's and the tablet's top bar has the sidebar's colours in both modes, as the
+  menu it opens does.
+- Every pair of the sidebar's rules below holds on the ground and on the glow, for
+  every accent, and the current item's text and icon on its fill. `apps/cli/tests/palettes/test_brand_sidebar.py` proves it over all hues,
+  from black to white and from grey to full strength.
+- In light mode the ground beside the white sheet takes a faint tint of the brand, tone
+  95.5 (Bottle's is `#edf4f0`). The page's greys and status texts keep 4.5:1 on it: for
+  a palette whose own greys would not, it is lighter, or left out. A dashboard and a page
+  with no inset sit on `page`, as they always did.
+- The core's own logo and mark are white on it. Your own logo is shown as it is, and
+  checked (`brand.md`).
+- Only the app draws it. A report, a print, an export and the sign-in page's panel keep
+  their colours.
+
 ### The sidebar's own colours
 
 A mode may also hold `sidebar`, the colours the sidebar draws with in that mode.
-Without it the sidebar takes its mode's roles, or, under `components.rail.style:
-dark`, the dark mode's in both modes: a change to dark mode's cards then changes
-light mode's sidebar too. With it, neither mode borrows from the other.
+Then nothing is derived for it, and it has no glow. A dark one makes the rail a dark one
+and a light one a light one, unless `components.rail.style` says otherwise.
+Without it the sidebar takes the brand's colour, its mode's roles under
+`components.rail.style: light`, or, under `dark`, the dark mode's in both modes: a change
+to dark mode's cards then changes light mode's sidebar too. With it, neither mode borrows
+from the other.
 
 ```yaml
 dark:
@@ -239,7 +289,7 @@ dark:
   sidebar's `surface`, `accent-ink` on `accent`, `badge-ink` on `badge`, `ink` on
   `nav-highlight` and `selected-ink` on `selected` to 4.5:1, and `input` on
   `surface` and `accent` on `selected` to 3:1.
-- A dark `sidebar` in light mode goes with `components.rail.style: dark`. The
+- A dark `sidebar` in light mode does not go with `components.rail.style: light`. The
   other roles on the sidebar follow the rail, so under a light one they are dark
   on dark. `mb check` and `mb brand check` warn with `palette.sidebar.rail`.
 - Only the app draws it: a report's palette block leaves it out, and `mb brand

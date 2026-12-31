@@ -21,22 +21,23 @@ import ReorderTool from "../../components/ReorderTool.astro";
 import Code from "../../components/ask/Code.astro";
 import KeyRows from "../../components/ask/KeyRows.astro";
 import Ways from "../../components/ask/Ways.astro";
+import Behind from "../../components/product/Behind.astro";
 import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
+import Figures from "../../components/product/Figures.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { SHOT_THEMES } from "../../lib/shots";
 import { LINKS } from "../../links";
 
 const title = "Data apps: small apps built for one team's job | Metrics Book";
 const description =
-  "A data app is a small app for one team's job, on the metrics your company agreed on. Your agent builds it, and checks test it first. See how it differs from a dashboard.";
+  "A data app is a small app for one team's job, on your agreed metrics. Your agent builds it and checks test it. See how it differs from a dashboard.";
 
 // Each job is the about: of a page in examples/ecommerce/pages.
 const jobs = [
@@ -77,6 +78,19 @@ const ways = [
     rows: ["For one team's job", "The screen that job needs", "The metrics and access rules you already have"],
     ours: true,
   },
+] as const;
+
+// An order on the live demo's Orders page, read on 30 December 2026.
+const order = [
+  { label: "Order", value: "202612120075", line: "12 December 2026, sold in a store" },
+  { label: "Status", value: "Fulfilled" },
+  { label: "Paid, with VAT", value: "€290.91" },
+] as const;
+
+const choices = [
+  { label: "Period", value: "Year to date" },
+  { label: "Compare", value: "Prior year" },
+  { label: "Channel", value: "All channels" },
 ] as const;
 
 const shell = `filters:
@@ -219,7 +233,10 @@ const faq = [
     <Fragment slot="intro">Each part is a few lines in a page's file. Your agent writes them, and you review the change.</Fragment>
     <FeatureCard id="rows" title="Act on the row in front of you">
       Open an order, read the last note and add your own. People see the actions their role allows. On this page of the public demo you can only read.
-      <Code slot="show" name="pages/operations/orders.yml, shortened" html={orders} />
+      <Fragment slot="show">
+        <Figures name="One order in the live demo" rows={order} note="In the app, a click opens the order's own page." />
+        <Behind><Code name="pages/operations/orders.yml, shortened" html={orders} /></Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="draw" title="Draw the screen the job needs">
       Start from ready tiles, tables, maps and trends. When none of them fits, a small script in your project draws its own.
@@ -246,7 +263,10 @@ const faq = [
     </FeatureCard>
     <FeatureCard id="filters" title="Pick the period once, for every page">
       Choose a period, a comparison or a channel, and it stays with you on the next page that uses it. The choices are set in one file.
-      <Code slot="show" name="shell.yml, shortened" html={shell} />
+      <Fragment slot="show">
+        <Figures name="The choices that follow you" rows={choices} />
+        <Behind><Code name="shell.yml, shortened" html={shell} /></Behind>
+      </Fragment>
     </FeatureCard>
     <FeatureCard id="exports" title="Take it to the meeting">
       Present a page on screen, or download it. Each file holds only what you may see.
@@ -290,18 +310,7 @@ const faq = [
     <SmallFeature icon="phone" title="Use a page on a phone">Below 1024px a page stacks into one column.</SmallFeature>
   </CardGrid>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Runs every query, and gives an HTML app its code library" },
-      { name: "Claude Code", role: "Writes and checks apps" },
-      { name: "Codex", role: "Writes and checks apps" },
-      { name: "Cursor", role: "Writes and checks apps" },
-      { name: "Cerbos", role: "Decides every query an app sends" },
-      { name: "GitHub", role: "Reviews each change" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "Claude Code", "Codex", "Cursor", "Cerbos", "GitHub"]} />
 
   <Faq items={faq} />
 

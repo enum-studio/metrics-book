@@ -127,6 +127,26 @@ def to_hex(lightness: float, chroma: float, hue: float) -> str:
     return "#" + "".join(f"{encode(value):02x}" for value in linear)
 
 
+def tone_of(colour: str) -> float:
+    """CIELAB L* of a solid colour: Material's tone."""
+    y = luminance(colour)
+    return 116 * (y ** (1 / 3) if y > 216 / 24389 else (24389 / 27 * y + 16) / 116) - 16
+
+
+def at_tone(tone: float, chroma: float, hue: float) -> str:
+    """The colour of a tone at a hue, with as much of chroma as sRGB holds there."""
+    if tone >= 100:
+        return "#ffffff"
+    if tone <= 0:
+        return "#000000"
+    low, high = 0.0, 1.0
+    for _ in range(40):
+        middle = (low + high) / 2
+        found = to_hex(middle, fit(middle, chroma, hue), hue)
+        low, high = (middle, high) if tone_of(found) < tone else (low, middle)
+    return to_hex(high, fit(high, chroma, hue), hue)
+
+
 def _seen(colour: str, vision: str | None) -> Triple:
     rgb = _linear(colour)
     if vision is None:

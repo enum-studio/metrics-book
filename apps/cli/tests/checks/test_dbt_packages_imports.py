@@ -4,13 +4,17 @@ import ast
 import inspect
 import subprocess
 import sys
+from types import ModuleType
 
-from metrics_book import dbt_packages
+import pytest
+
+from metrics_book import dbt_packages, image_dbt
 
 
-def test_every_lazy_dbt_import_goes_through_the_lock() -> None:
+@pytest.mark.parametrize("module", [dbt_packages, image_dbt])
+def test_every_lazy_dbt_import_goes_through_the_lock(module: ModuleType) -> None:
     """A function that imports dbt calls import_dbt before its first dbt import."""
-    tree = ast.parse(inspect.getsource(dbt_packages))
+    tree = ast.parse(inspect.getsource(module))
     unguarded = []
     for function in ast.walk(tree):
         if not isinstance(function, ast.FunctionDef) or function.name == "import_dbt":
@@ -66,3 +70,11 @@ assert errors == [], errors
         check=False,
     )
     assert completed.returncode == 0, completed.stderr[-2000:]
+
+
+def test_importing_dbt_packages_loads_no_duckdb() -> None:
+    """Commands import it while they write files. DuckDB loaded there loses a SIGTERM,
+    and the command ends with 0 instead of stopping."""
+    script = "import sys, metrics_book.dbt_packages; sys.exit('duckdb' in sys.modules)"
+    completed = subprocess.run([sys.executable, "-c", script], check=False)
+    assert completed.returncode == 0

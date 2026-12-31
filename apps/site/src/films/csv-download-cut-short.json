@@ -1,0 +1,107 @@
+{
+  "title": "Make a cut-off CSV download report its failure",
+  "page": "/blog/csv-download-cut-short/",
+  "made": "2026-12-30",
+  "about": "A streamed CSV has already sent 200 when the server fails. End the response normally and 40,000 of 100,000 rows look complete. Destroy it with an error.",
+  "steps": [
+    "A server streams 100,000 rows as CSV and sends 200 before it has read them all.",
+    "The database fails after 40,000 rows and the server calls end().",
+    "curl exits 0 with 40,000 rows, so nothing flags the short file.",
+    "With destroy(error), curl exits 18 on HTTP/1.1 and 92 on HTTP/2.",
+    "Over HTTP/1.0 it still exits 0, so check every protocol you serve."
+  ],
+  "note": "Node.js 24.20.0 and curl 8.7.1, with made-up rows. The code is shortened.",
+  "still": {
+    "hook": "Keep only whole files",
+    "art": [
+      ["box", 110, 0, 420, 290],
+      ["mono", "id,amount", 150, 70, 52, "ink"],
+      ["mono", "1,19.95", 150, 140, 52, "ink"],
+      ["mono", "2,19.95", 150, 206, 52, "ink"],
+      ["mono", "...", 150, 262, 52, "ink"],
+      ["outline", 110, 312, 420, 144, "warn"],
+      ["text", "rows missing", 320, 400, 50, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Server",
+      "beats": [
+        {
+          "cap": "Your server streams a CSV / and has already sent 200",
+          "lines": [
+            {
+              "code": "res.writeHead(200)"
+            },
+            {
+              "dim": "// 100,000 rows to send"
+            }
+          ]
+        },
+        {
+          "cap": "Then the database stops, / and you end it politely",
+          "lines": [
+            {
+              "bad": "the database went away"
+            },
+            {
+              "code": "catch (error) { res.end() }"
+            }
+          ],
+          "bad": ["res.end()"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal, HTTP/1.1",
+      "beats": [
+        {
+          "cap": "So curl calls it a success / with 40,000 rows",
+          "lines": [
+            {
+              "dim": "# after end()"
+            },
+            "exit 0, 40000 rows"
+          ],
+          "bad": ["exit 0"],
+          "hold": 0.6
+        },
+        {
+          "cap": "Destroy it with an error, / and curl tells you",
+          "lines": [
+            "gap",
+            {
+              "dim": "# after destroy(error)"
+            },
+            "exit 18, 40000 rows"
+          ],
+          "mark": ["exit 18"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "destroy(error), by protocol",
+      "head": ["Protocol", "curl exit"],
+      "beats": [
+        {
+          "cap": "HTTP/2 clients hear too. / HTTP/1.0 ones can't.",
+          "rows": [
+            ["HTTP/1.1", "18"],
+            ["HTTP/2", "92"],
+            ["HTTP/1.0", "0"]
+          ],
+          "bad": ["0"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Hear about cut exports",
+    "Five endings you can run yourself, under the video."
+  ],
+  "seconds": 27
+}

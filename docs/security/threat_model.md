@@ -259,7 +259,9 @@ Admin, account preferences, ops and job data APIs and settings writes still
 require their normal credentials.
 Invalid Authorization headers, API keys and dead session cookies never
 fall back. A dead screen session redirects to sign-in. Sign-in stays for
-assigned operators; dynamic registration and CIMD are disabled. Anonymous
+assigned operators; dynamic registration and CIMD are disabled, so no
+protected resource metadata is served for `/api/mcp` and a 401 there points at
+none. Tokens are checked as on a closed project. Anonymous
 query results share one principal; their CSV URL
 uses the normal result route and needs no minted credential. Browser theme
 stays in local storage. The required `anonymous_access` check cannot be named
@@ -7357,8 +7359,13 @@ DuckDB external access is not a sandbox against a malicious catalog.
   lowercase name with digits and single underscores, starting with a letter.
   Uppercase namespace collisions are refused, and `__` is forbidden in package
   names so one package cannot contain another package's environment namespace.
-- dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR` and
-  `DBT_SEND_ANONYMOUS_USAGE_STATS`, plus declared jobs `DBT_ENV_SECRET_*` names.
+- dbt's environment includes the runner-supplied `MB_RUN_ID`, `MB_RUN_PROFILES_DIR`,
+  `DBT_SEND_ANONYMOUS_USAGE_STATS` and `PYTHON_DOTENV_DISABLED`, plus declared jobs
+  `DBT_ENV_SECRET_*` names. The last keeps dbt from loading a dotenv file of its
+  folder or a folder above it, which would add names this list leaves out. `mb check`
+  and the image's compile step set it too (`dbt_dotenv.NO_DOTENV`), and `mb` turns it
+  on while it imports dbt into its own process (`dbt_packages.import_dbt`). The image's
+  `dbt deps` and `dbt parse` rely on the build context, which holds no dotenv file.
   DuckDB's profile attaches the lake by its configured path and needs no password.
   Only load's environment includes the declared dlt
   credentials and, as needed, `MARTS_URI`.
@@ -12749,6 +12756,16 @@ It writes the export decision to `audit_event` before loading catalog
 content, reading records, evaluating alerts or querying anfra. Audit failure
 refuses the export. Disabled formats answer `pages.export_off`. PDF and
 PowerPoint enqueue a bounded render as the requesting person, as described below.
+
+A filter, period or entity the page cannot read is refused after those
+decisions, so a refusal's list of the page's filters reaches only a caller who
+may open and export it. A dimension filter's values are then looked up with one
+governed query each, as the caller, on the dataset the filter takes its
+choices from and those the page's own blocks read.
+The refusal lists values that query returned. A value a row rule hides and one
+that does not exist are refused with the same words, and a masked or refused
+lookup refuses nothing and names nothing
+(`page-read_security_test.ts`, `page-exports_security_test.ts`).
 
 Markdown uses the caller's principal for the existing query, catalog, alert
 and record services. A block naming a dataset the caller cannot query is

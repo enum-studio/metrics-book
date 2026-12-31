@@ -594,7 +594,7 @@
           "type": "string"
         },
         "material": {
-          "description": "solid or glass: frosted glass on the app's floating layer (the stuck filter bar, the phone top bar, menus, popovers, the command menu and raised tooltips), never on content. Its opacity is computed per palette so ink-muted keeps 4.5:1.",
+          "description": "solid or glass: frosted glass on the app's floating layer (the stuck filter bar, the phone top bar, menus, popovers, the command menu and raised tooltips), never on content. The phone top bar is glass only beside a light sidebar; beside one in the brand's colour, the default, or a dark one it is solid. Its opacity is computed per palette so ink-muted keeps 4.5:1.",
           "type": "string"
         },
         "components": {
@@ -605,7 +605,10 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "style": { "type": "string" },
+                "style": {
+                  "description": "The sidebar: brand (the default, a deep ground in the palette's accent), light or dark (the palette's roles of that mode).",
+                  "type": "string"
+                },
                 "active": { "type": "string" },
                 "items": { "type": "string" },
                 "logo_height": { "type": "integer" }

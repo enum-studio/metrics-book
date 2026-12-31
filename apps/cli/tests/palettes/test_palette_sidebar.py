@@ -105,6 +105,7 @@ def test_dark_mode_draws_its_own_sidebar_and_gives_the_phone_bar_back(
     assert served["surface"] == "#13232a"
     assert served["sidebar-selected"] == "#253a43"
     assert served["sidebar-selected-icon"] == "var(--mb-accent)"
+    assert "--mb-selected:" not in css and "--mb-selected-ink:" not in css
     # Light names no ground for its current item, so the look's nav_item draws it.
     assert rule(css, ".look-rail")["sidebar-selected"] == "initial"
     order = [
@@ -188,7 +189,8 @@ def test_the_sidebars_pairs_are_measured_on_its_own_ground(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("light", "components", "warned"),
     [
-        (NIGHT, {}, True),
+        # Left out, the rail follows the palette's own sidebar (brand.rail).
+        (NIGHT, {}, False),
         (NIGHT, {"rail": {"style": "light"}}, True),
         (NIGHT, {"rail": {"style": "dark"}}, False),
         (PAPER, {}, False),

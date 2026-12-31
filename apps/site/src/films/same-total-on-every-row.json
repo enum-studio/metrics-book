@@ -1,0 +1,85 @@
+{
+  "title": "Show one ad bill once, for the whole shop",
+  "page": "/blog/same-total-on-every-row/",
+  "made": "2026-12-30",
+  "about": "Ad spend by channel shows the whole bill of 100 on every row, because nothing links the spend to an order. Leave it empty or show it once.",
+  "steps": [
+    "A shop spent 100 on ads. Break it down by channel, and Web shows 100 and Store shows 100.",
+    "So ROAS reads 7 for Web and 3 for Store. Neither is that channel's return.",
+    "Nothing in the data links the ad bill to an order, so nothing can split it.",
+    "Show ad spend once, for the whole shop: sales over ad spend is then 10."
+  ],
+  "note": "A made-up shop with three orders and two ad campaigns, run in DuckDB. ROAS is sales divided by ad spend.",
+  "still": {
+    "hook": "Show each total once",
+    "art": [
+      ["box", 0, 120, 230, 220],
+      ["icon", "receipt", 115, 190, 100, "ink"],
+      ["text", "100", 115, 310, 80, "ink"],
+      ["arrow", 244, 190, 330, 110],
+      ["arrow", 244, 270, 330, 350],
+      ["box", 350, 30, 290, 160, "warn"],
+      ["text", "Web", 495, 90, 44, "ink"],
+      ["text", "100", 495, 166, 80, "ink"],
+      ["box", 350, 270, 290, 160, "warn"],
+      ["text", "Store", 495, 330, 44, "ink"],
+      ["text", "100", 495, 406, 80, "ink"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "Sales by channel",
+      "head": ["channel", "sales", "ad_spend", "roas"],
+      "beats": [
+        {
+          "cap": "Your shop spent 100 on ads. / You split it by channel.",
+          "rows": [
+            ["Web", "700", "100", "7.0"],
+            ["Store", "300", "100", "3.0"]
+          ]
+        },
+        {
+          "cap": "Every row then gets / the whole bill",
+          "bad": ["100"]
+        },
+        {
+          "cap": "So your 7.0 and 3.0 are / no channel's return",
+          "bad": ["7.0", "3.0"],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Your data lacks a link / from the bill to an order",
+          "steps": [
+            ["Orders", "have a channel"],
+            ["No link", "nothing can split the spend", "low"],
+            ["Ad spend", "has a campaign"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "cards",
+      "beats": [
+        {
+          "cap": "So show it once, / for your whole shop",
+          "cards": [
+            ["Ad spend", "100"],
+            ["Shop ROAS", "10", "good"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Show totals people trust",
+    "Three ways to show it, under the video."
+  ],
+  "seconds": 23
+}

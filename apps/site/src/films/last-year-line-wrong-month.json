@@ -1,0 +1,127 @@
+{
+  "title": "Compare this year with last year, month by month",
+  "page": "/blog/last-year-line-wrong-month/",
+  "made": "2026-12-30",
+  "about": "Pair this year with last year by row number and one missing month shifts everything: January 2026 lands on March 2025. Join by date instead.",
+  "steps": [
+    "A shop's history begins in March 2025, and February 2026 had no sales.",
+    "Paired by row number, January 2026 at 110 is compared with March 2025 at 30, and every row is wrong.",
+    "Joined by date, a year apart, March meets 30, April meets 40, and January is empty.",
+    "Build the list of all months first, and February keeps its empty place."
+  ],
+  "note": "Made-up data, for DuckDB 1.5.6 and 2.0.1. The queries are shortened. The February row is the empty point the post says the last query gives.",
+  "still": {
+    "hook": "Line up the right months",
+    "art": [
+      ["text", "2026", 0, 115, 48, "", "start"],
+      ["text", "2025", 0, 375, 48, "soft", "start"],
+      ["box", 170, 45, 140, 110, "good"],
+      ["text", "Jan", 240, 119, 56, "ink"],
+      ["box", 170, 305, 140, 110, "soft"],
+      ["text", "Mar", 240, 379, 56, "ink"],
+      ["arrow", 240, 295, 240, 175, "warn"],
+      ["box", 335, 45, 140, 110, "good"],
+      ["text", "Mar", 405, 119, 56, "ink"],
+      ["box", 335, 305, 140, 110, "soft"],
+      ["text", "Apr", 405, 379, 56, "ink"],
+      ["arrow", 405, 295, 405, 175, ""],
+      ["box", 500, 45, 140, 110, "good"],
+      ["text", "Apr", 570, 119, 56, "ink"],
+      ["box", 500, 305, 140, 110, "soft"],
+      ["text", "May", 570, 379, 56, "ink"],
+      ["arrow", 570, 295, 570, 175, ""],
+      ["ring", 240, 360, 96, 78],
+      ["text", "by row", 460, 474, 52, "warn"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "table",
+      "title": "History starts March 2025",
+      "head": ["2026", "sales", "2025", "sales"],
+      "beats": [
+        {
+          "cap": "You put last year beside / this year, row by row",
+          "rows": [
+            ["Jan", "110", "Mar ", "30"],
+            ["Mar", "130", "Apr ", "40"],
+            ["Apr", "140", "May ", "50"]
+          ]
+        },
+        {
+          "cap": "Every row slips, / and your chart looks fine",
+          "bad": ["Mar ", "Apr ", "May "],
+          "hold": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix",
+      "beats": [
+        {
+          "cap": "Join on your dates, / exactly a year apart",
+          "lines": [
+            {
+              "code": "left join sales p on p.month ="
+            },
+            {
+              "code": "  c.month - interval 1 year"
+            }
+          ],
+          "mark": ["interval 1 year"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "No holes",
+      "beats": [
+        {
+          "cap": "List every month first, / so your gaps stay put",
+          "lines": [
+            {
+              "code": "with months as (... Jan to Apr)"
+            },
+            {
+              "code": "from months m"
+            },
+            {
+              "code": "left join sales c ..."
+            },
+            {
+              "code": "left join sales p ..."
+            }
+          ],
+          "mark": ["months m"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Joined by date",
+      "head": ["2026", "sales", "last year"],
+      "beats": [
+        {
+          "cap": "January is empty for / last year, which is true",
+          "rows": [
+            ["Jan", "110", "NULL"],
+            ["Feb", "NULL", "NULL"],
+            ["Mar", "130", "30 "],
+            ["Apr", "140", "40 "]
+          ]
+        },
+        {
+          "cap": "Your February keeps / its own place",
+          "mark": ["Feb", "30 ", "40 "],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": [
+    "Trust your last-year line",
+    "Weeks and leap days are in the post too."
+  ],
+  "seconds": 30
+}

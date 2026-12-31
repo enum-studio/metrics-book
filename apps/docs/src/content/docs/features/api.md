@@ -1,6 +1,6 @@
 ---
 title: API
-description: REST routes under /api/v1 for queries, metrics, datasets, search and lineage, described by an OpenAPI document. A script signs in as a service account declared in git.
+description: REST routes under /api/v1 for queries, metrics, datasets, search and lineage, with an OpenAPI document. Scripts sign in as service accounts declared in git.
 ---
 
 ## Query the governed metrics over HTTP

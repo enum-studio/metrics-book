@@ -289,6 +289,17 @@ def ducklake_extension_folder() -> str:
 
 
 @pytest.fixture(autouse=True)
+def umask_left_as_found() -> Iterator[None]:
+    """A step narrows the umask of its process. A test that runs one in its own process
+    and leaves that behind breaks a later test, whose files another user must read."""
+    found = os.umask(0o022)
+    os.umask(found)
+    yield
+    left = os.umask(found)
+    assert left == found, f"the test left the umask at {left:04o}, not {found:04o}"
+
+
+@pytest.fixture(autouse=True)
 def ducklake_extension(
     ducklake_extension_folder: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

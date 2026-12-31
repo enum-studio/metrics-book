@@ -1,14 +1,16 @@
 ---
-title: "DuckDB is OOM killed although memory_limit is set: why"
-description: "DuckDB counted 1,535 MiB while its process held 2,343, and builds were killed. Where the rest was, how to see it, and the environment variable that gives it back."
-headline: "DuckDB stayed under its memory limit. The kernel killed it anyway"
+title: "Why DuckDB gets OOM killed even with a memory limit"
+description: "Give DuckDB's freed memory back with one environment variable. Our build's peak fell from 2,343 to 1,768 MiB. How to check your own."
+headline: "Why DuckDB gets OOM killed even with a memory limit"
+lede: "Find the memory DuckDB holds beyond its limit, and give it back."
 topic: DuckDB and dbt
 published: 2026-12-28
-cover: { text: "1,535 or 2,343 MiB?", note: "What DuckDB counted, and what the kernel saw" }
 related: [blog/dlt-duckdb-memory, blog/duckdb-one-parquet-file-one-thread, blog/duckdb-tables-or-parquet-views]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+
+Your build runs in a container, you've set DuckDB's `memory_limit`, and the kernel still kills it. On Linux, look at the memory DuckDB has freed but its process still holds. One environment variable gives it back at once.
 
 The dbt build of our sample shop ran in a container with 2,560 MiB. We had told DuckDB to use at most 1,536 of them. Some runs passed. Others ended with exit code -9, and the server's kernel log said why:
 
@@ -30,17 +32,17 @@ DuckDB was within its limit. When we asked, it reported 1,535 MiB in use. The pr
   ]}
 />
 
-## Memory that's free but not given back
+## See where the extra memory sits
 
-DuckDB asks for memory and frees it thousands of times during a build. On Linux it does this through an allocator called [jemalloc](https://duckdb.org/docs/1.5/internals/jemalloc). An allocator is a middleman: when DuckDB frees something, jemalloc keeps it for a while, because the next request probably comes soon.
+DuckDB asks your system for memory and frees it thousands of times during a build. On Linux it does this through an allocator called [jemalloc](https://duckdb.org/docs/1.5/internals/jemalloc). An allocator is a middleman: when DuckDB frees something, jemalloc keeps it for a while, because the next request probably comes soon.
 
-That's good for speed. But `memory_limit` only counts what DuckDB is using. What jemalloc keeps back is in nobody's budget. The kernel does count it, and kills the process for it.
+That's good for speed. But `memory_limit` only counts what DuckDB is using. What jemalloc keeps back is outside your limit. The kernel does count it, and kills the process for it.
 
 A build that frees gigabytes always has a lot of it waiting. At the end of ours, DuckDB used 26 MiB and the process still held 929.
 
-Giving it back happens in two steps. In [DuckDB's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) freed memory waits about a second. Then jemalloc tells the kernel "take this when you need it", and it still counts as ours until the kernel does. We think that's why only some runs died, because it depends on how fast the kernel gets to it. We haven't proven that part.
+Giving it back takes two steps. In [DuckDB's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) freed memory waits about a second. Then jemalloc tells the kernel "take this when you need it", and it still counts as ours until the kernel does. We think that's why only some runs died, because it depends on how fast the kernel gets to it. We haven't proven that part.
 
-## Check whether this is your problem
+## Check your own gap on Linux
 
 Ask DuckDB and the operating system the same question, right after a heavy query:
 
@@ -57,17 +59,17 @@ held = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())])
 print(f"DuckDB counts {counted >> 20} MiB, the process holds {held >> 20} MiB")
 ```
 
-On a Mac it printed 140 MiB counted and 569 held. So there's a gap everywhere, and some of it is normal: Python and DuckDB's own code live there too. To see whether jemalloc is your problem, run it on Linux twice, with and without the variable below, and compare the two gaps.
+On a Mac it printed 140 MiB counted and 569 held. So you'll see a gap everywhere, and some of it is normal: Python and DuckDB's own code live there too. To see whether jemalloc is your problem, run it on Linux twice, with and without the variable below, and compare the two gaps.
 
-That only works on Linux. DuckDB doesn't ship jemalloc on a Mac or on Alpine Linux, where the system's own allocator does the work.
+Run that comparison on Linux. DuckDB doesn't ship jemalloc on a Mac or on Alpine Linux, where the system's own allocator does the work.
 
-## The fix is one environment variable
+## Set one environment variable
 
 ```bash
 export DUCKDB_JE_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0
 ```
 
-It tells jemalloc to skip both waits and give freed memory back at once. DuckDB has [its own name](https://duckdb.org/docs/1.5/internals/jemalloc) for the variable, so it doesn't disturb other programs that use jemalloc. You need both. With `muzzy_decay_ms:0` alone, our build was killed at 2,275 MiB.
+It tells jemalloc to skip both waits and give freed memory back at once. DuckDB has [its own name](https://duckdb.org/docs/1.5/internals/jemalloc) for the variable, so your other programs that use jemalloc keep their settings. You need both. With `muzzy_decay_ms:0` alone, our build was killed at 2,275 MiB.
 
 We compared four variants, one full dbt build each, on the same server:
 
@@ -78,11 +80,11 @@ We compared four variants, one full dbt build each, on the same server:
 | Background threads, earlier flushes | 1,867 MiB | 1,702 MiB | 122 s |
 | dbt on one thread | 1,904 MiB | 1,436 MiB | 126 s |
 
-Don't read too much into the times. Other work ran on the server and the load was different each time. In a later run the fixed build took 105 seconds. Giving memory back does cost something, and we haven't measured it on a quiet machine.
+Read the times loosely. Other work ran on the server and the load was different each time. In a later run the fixed build took 105 seconds. Giving memory back does cost something, and we haven't measured it on a quiet machine.
 
-## Leave room beside DuckDB
+## Leave room beside DuckDB's limit
 
-Our limit was already low enough, and it didn't save the build. But if you've never set one, do that too. DuckDB's default is 80% of the memory it can see. In a container of 2,560 MiB that leaves 512 for Python, dbt and [the operations of DuckDB that go past the limit](https://duckdb.org/docs/1.5/guides/troubleshooting/oom_errors).
+Our limit was already low enough, and the build still died. If you've yet to set one, do that too. DuckDB's default is 80% of the memory it can see. In a container of 2,560 MiB that leaves 512 for Python, dbt and [the operations of DuckDB that go past the limit](https://duckdb.org/docs/1.5/guides/troubleshooting/oom_errors).
 
 We leave a fixed 1 GiB beside DuckDB and give it the rest:
 
@@ -90,14 +92,16 @@ We leave a fixed 1 GiB beside DuckDB and give it the rest:
 set memory_limit = '1536MiB';
 ```
 
-A fixed amount fits better than a share, because Python doesn't grow when you buy a larger server.
+A fixed amount fits better than a share, because Python stays the same size when you buy a larger server.
 
-## What doesn't settle it
+## Look past one thread and one green run
 
-Running dbt on one thread lowered the peak from 2,343 to 1,904 MiB, and that build finished. But up to 1,436 of those were still memory nobody counted. We didn't try fewer threads inside DuckDB.
+Running dbt on one thread lowered the peak from 2,343 to 1,904 MiB, and that build finished. But up to 1,436 of those were still memory DuckDB left uncounted. We didn't try fewer threads inside DuckDB.
 
-One green run doesn't prove much either. We ran our full pipeline three times on one day with the default allocator. One run passed with 4 MiB to spare. The other two were killed.
+One green run proves little, too. We ran our full pipeline three times on one day with the default allocator. One run passed with 4 MiB to spare. The other two were killed.
 
 The variable is set in [the image our builds run in](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/Dockerfile), with the reason beside it. 
 
-We measured all of this on DuckDB 1.5. Version 2.0.1 [skips the second wait by itself](https://github.com/duckdb/duckdb/blob/v2.0.1/third_party/jemalloc/src/jemalloc.c#L4288-L4290) and keeps the first. DuckDB's comment there gives another reason for it: some Linux kernels on x86 can lose data in large pages that are given back the lazy way and then written again (CVE-2026-97945). On 1.5 that alone didn't save our build, so we'd keep the variable. We haven't repeated the test on 2.0.
+## Keep the variable on DuckDB 2.0 too
+
+We measured all of this on DuckDB 1.5. Version 2.0.1 [skips the second wait by itself](https://github.com/duckdb/duckdb/blob/v2.0.1/third_party/jemalloc/src/jemalloc.c#L4288-L4290) and keeps the first. DuckDB's comment there gives another reason for it: some Linux kernels on x86 can lose data in large pages that are given back the lazy way and then written again (CVE-2026-97945). On 1.5 that alone didn't save our build, so we'd keep the variable on 2.0.1 too. We haven't repeated the test on 2.0.

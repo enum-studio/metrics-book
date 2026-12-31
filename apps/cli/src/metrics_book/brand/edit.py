@@ -25,11 +25,12 @@ from metrics_book.brand.assets import (
 from metrics_book.brand.check import check_brand
 from metrics_book.brand.look import drawn_modes, merged, modes_of
 from metrics_book.brand.media import read_media
+from metrics_book.brand.rail import Rail, resolve_rail
 from metrics_book.brand.svg import check_svg, clean_svg
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal
-from metrics_book.output.result import Result
-from metrics_book.palettes import Palette, rules
+from metrics_book.output.result import Result, warning
+from metrics_book.palettes import MODES, Palette, rules
 from metrics_book.palettes.resolve import (
     PALETTES_FOLDER,
     PaletteError,
@@ -93,6 +94,19 @@ def drawn(brand: Brand) -> Palette:
     return with_modes(
         brand.colours, brand.palette, brand.root, drawn_modes(brand.settings)
     )
+
+
+def rail(brand: Brand, colours: Palette | None = None) -> Rail:
+    """The sidebar the app draws, with the colours palette.css holds for it. colours
+    are the modes to make it from, every drawn mode unless given."""
+    colours = drawn(brand) if colours is None else colours
+    return resolve_rail(
+        brand.settings, brand.files, colours, lambda: _both_modes(brand)
+    )
+
+
+def _both_modes(brand: Brand) -> Palette:
+    return with_modes(brand.colours, brand.palette, brand.root, MODES)
 
 
 def set_settings(**values: str) -> Change:
@@ -191,7 +205,11 @@ def run(
     # A mode drawn but not offered (a dark rail or the sign-in brand panel under
     # light only) is read from the project's palette, so only while this run leaves
     # the palette as it is; mb check and mb build measure it after any change.
-    if (after.palette, after.palette_files) == (before.palette, before.palette_files):
+    same = (after.palette, after.palette_files) == (
+        before.palette,
+        before.palette_files,
+    )
+    if same:
         try:
             measured = drawn(after)
         except PaletteError as error:
@@ -200,6 +218,13 @@ def run(
     refusals += [check.refusal() for check in checks if not check.passed]
     context = {mode: c for mode, c in measured.items() if mode not in after.colours}
     refusals += [finding.refusal for finding in rules.check(context)]
+    warned: list[dict[str, object]] = []
+    # Settings that are already refused may have no sidebar to resolve.
+    if not refusals:
+        whole = (lambda: _both_modes(after)) if same else None
+        sidebar = resolve_rail(after.settings, after.files, measured, whole)
+        refusals += sidebar.refusals()
+        warned = [warning(refusal) for refusal in sidebar.warnings()]
     text = (root / STACK_FILE).read_text()
     new_text = stack_text(text, after.settings, after.palette)
     if not refusals:
@@ -221,6 +246,9 @@ def run(
     old_files, new_files = _paths(before), _paths(after)
     diff, changed = _diff(text, new_text, old_files, new_files, outside)
     details = {"dry_run": dry_run, "diff": diff, **after.derived, **(extra or {})}
+    if warned:
+        earlier = after.derived.get("warnings")
+        details["warnings"] = [*(earlier if isinstance(earlier, list) else []), *warned]
     if not refusals:
         try:
             _write(root, text, new_text, old_files, new_files, dry_run=dry_run)

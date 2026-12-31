@@ -1,0 +1,103 @@
+{
+  "title": "Retry a timed-out request and keep one order",
+  "page": "/blog/retry-timeout-duplicate-orders/",
+  "made": "2026-12-30",
+  "about": "A shop saves the order but answers late. The client times out and tries again, three times. With one key per click, it stays one order.",
+  "steps": [
+    "A toy shop saves an order at once and answers a second later.",
+    "The client gives up after 0.3 seconds, calls it failed and sends again, three tries in all.",
+    "Without a key the shop ends up with 3 orders.",
+    "With one key sent on every try, it has 1 order.",
+    "A timeout means the outcome is unknown, so look before you click again."
+  ],
+  "note": "A toy shop and client that run on one machine; the order is made up. The post has the code.",
+  "still": {
+    "hook": "Keep one click to one order",
+    "art": [
+      ["box", 0, 170, 270, 112, "good"],
+      ["text", "Send", 135, 244, 56, "ink"],
+      ["pointer", 196, 246, 104],
+      ["arrow", 292, 206, 440, 86, "", -14],
+      ["arrow", 300, 228, 440, 230],
+      ["arrow", 292, 250, 440, 374, "", 14],
+      ["tile", "package", 540, 72, 140, "good"],
+      ["tile", "package", 540, 230, 140, "bad"],
+      ["tile", "package", 540, 388, 140, "bad"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "lanes",
+      "lanes": ["Your app", "Shop"],
+      "most": 12,
+      "beats": [
+        {
+          "cap": "Your shop saves the order, / but answers late",
+          "blocks": [
+            ["Your app", 0, 3, "Order", "soft"],
+            ["Shop", 0, 3, "1st"]
+          ]
+        },
+        {
+          "cap": "After 0.3 seconds your app / says \"failed\"",
+          "blocks": [["Your app", 3, 6, "Fail?", "low"]]
+        },
+        {
+          "cap": "So it sends again, / and again",
+          "blocks": [
+            ["Your app", 6, 9, "Retry", "soft"],
+            ["Shop", 6, 9, "2nd", "low"],
+            ["Your app", 9, 12, "Retry", "soft"],
+            ["Shop", 9, 12, "3rd", "low"]
+          ],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The toy, run",
+      "beats": [
+        {
+          "cap": "Make one key per click, / send it on every try",
+          "lines": [
+            {
+              "code": "key = str(uuid.uuid4())"
+            },
+            {
+              "code": "order({\"Idempotency-Key\": key})"
+            }
+          ]
+        },
+        {
+          "cap": "You get the same tries, / and one order",
+          "lines": [
+            "gap",
+            "without a key: 3 orders",
+            {
+              "good": "with a key: 1 order"
+            }
+          ],
+          "bad": ["3 orders"],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Came back", "You say"],
+      "beats": [
+        {
+          "cap": "Silence means unknown. / Look before you retry.",
+          "rows": [
+            ["A refusal", "Not done"],
+            ["A timeout", "Unknown"]
+          ],
+          "bad": ["Unknown"]
+        }
+      ]
+    }
+  ],
+  "end": ["One click, one order", "See how to tell four outcomes apart."],
+  "seconds": 25
+}

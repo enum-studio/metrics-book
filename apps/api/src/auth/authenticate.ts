@@ -69,15 +69,24 @@ export type Resource = {
   scope: string;
 };
 
-/** The two resources tokens are made for (oauth.ts); only the MCP connector is served yet. */
-export function resourcesFor(baseUrl: URL): { mcp: Resource; api: Resource } {
+/**
+ * The two resources tokens are made for (oauth.ts). A project open without
+ * sign-in takes no new client, so it `offersSignIn` to none: its connector has
+ * no document to point at. A credential is checked the same either way.
+ */
+export function resourcesFor(
+  baseUrl: URL,
+  offersSignIn = true,
+): { mcp: Resource; api: Resource } {
   const { mcp, api } = oauthResources(baseUrl);
   return {
     mcp: {
       url: mcp,
       via: "mcp",
       sessionCookie: false,
-      metadataUrl: `${baseUrl.origin}${WELL_KNOWN_PROTECTED_RESOURCE}${new URL(mcp).pathname}`,
+      metadataUrl: offersSignIn
+        ? `${baseUrl.origin}${WELL_KNOWN_PROTECTED_RESOURCE}${new URL(mcp).pathname}`
+        : null,
       scope: DATA_SCOPE,
     },
     api: {

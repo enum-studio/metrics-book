@@ -1,0 +1,104 @@
+{
+  "title": "Keep your DuckDB build inside its memory",
+  "page": "/blog/duckdb-memory-limit-oom-killed/",
+  "made": "2026-12-30",
+  "about": "DuckDB counted 1,535 MiB while its process held 2,343, and the kernel killed the build. One environment variable brought the peak down to 1,768 MiB.",
+  "steps": [
+    "A dbt build runs in a container with 2,560 MiB. DuckDB is told to use at most 1,536.",
+    "Some runs are killed. DuckDB reported 1,535 MiB in use, and the process held 2,343.",
+    "The allocator, jemalloc, keeps freed memory for a while. memory_limit doesn't count it, the kernel does.",
+    "Setting DUCKDB_JE_MALLOC_CONF to give freed memory back at once lowered the peak to 1,768 MiB.",
+    "That build took 132 seconds, against 96 with the default, on a server with other work."
+  ],
+  "note": "Measured on a test server on 10 December 2026, DuckDB 1.5, one dbt build each. Build times vary with the server's load.",
+  "still": {
+    "hook": "Keep your build running",
+    "art": [
+      ["box", 60, 232, 340, 216, "good", 16],
+      ["text", "1,535", 230, 336, 80, "ink", "middle"],
+      ["text", "DuckDB counts", 230, 396, 44, "ink", "middle"],
+      ["box", 60, 70, 340, 150, "bad", 16],
+      ["text", "not counted", 230, 162, 48, "ink", "middle"],
+      ["strike", 36, 226, 430, 226, "warn"],
+      ["text", "limit", 516, 242, 50, "warn", "middle"],
+      ["text", "2,343", 524, 108, 72, "bad", "middle"],
+      ["text", "MiB held", 524, 162, 44, "bad", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Kernel log",
+      "beats": [
+        {
+          "cap": "You set a limit, and / your build is killed",
+          "lines": [
+            {
+              "code": "set memory_limit = '1536MiB';"
+            },
+            "gap",
+            {
+              "bad": "Memory cgroup out of memory:"
+            },
+            {
+              "bad": "Killed process (dbt)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Peak of one dbt build, MiB",
+      "most": 2560,
+      "beats": [
+        {
+          "cap": "DuckDB stayed inside / the limit you gave it",
+          "bars": [["DuckDB counted", 1535, "1,535", ""]]
+        },
+        {
+          "cap": "Its process held / far more than that",
+          "bars": [["Process held", 2343, "2,343", "low"]],
+          "hold": 0.5
+        },
+        {
+          "cap": "Freed memory is kept back, / and the kernel counts it"
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Terminal",
+      "beats": [
+        {
+          "cap": "Set one variable and / you get it back at once",
+          "lines": [
+            {
+              "cmd": "export DUCKDB_JE_MALLOC_CONF=\\"
+            },
+            {
+              "out": "  dirty_decay_ms:0,muzzy_decay_ms:0"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "bars",
+      "title": "Peak of the process, MiB",
+      "most": 2560,
+      "beats": [
+        {
+          "cap": "Your peak drops. / The build took longer.",
+          "bars": [
+            ["Default, 96 s", 2343, "2,343", "low"],
+            ["Fixed, 132 s", 1768, "1,768", ""]
+          ],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Find your own gap", "The post shows how to check."],
+  "seconds": 24
+}

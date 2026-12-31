@@ -6,9 +6,12 @@ BigQuery would have for them.
 """
 
 import json
+import os
 import shutil
 import time
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,13 +21,15 @@ import pyarrow as pa
 import pytest
 import yaml
 from cloud_build_support import INSTALLATION, SETTINGS, Shop
-from marts_copy_support import child_script
+from marts_copy_support import child_script, key_digest
+from saved_folder import SavedFolder
 
 from metrics_book.project import load_project
 from metrics_book_runner.context import JobContext
+from metrics_book_runner.dbt_parse import KEPT_PARSE
 from metrics_book_runner.jobs import copy_raw, load
 from metrics_book_runner.warehouses import load_warehouse, raw_copy
-from metrics_book_runner.warehouses.bigquery import INSTALLATION_LABEL
+from metrics_book_runner.warehouses.bigquery import INSTALLATION_LABEL, OWNER_VARIABLE
 
 ORDERS = [(1, "ann"), (2, "bo"), (3, "ann")]
 # The first resource goes on from a cursor and would load a row twice if it were lost.
@@ -263,11 +268,11 @@ def loaded(tmp_path_factory: pytest.TempPathFactory) -> RawShop:
     return shop
 
 
-@pytest.fixture
-def unserved(
-    loaded: RawShop, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def first_load(
+    loaded: RawShop, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> RawShop:
-    shop = RawShop(tmp_path, monkeypatch)
+    """A shop in folder whose cloud has a copy of the first load."""
+    shop = RawShop(folder, monkeypatch)
     shutil.copy(loaded.cloud_file, shop.cloud_file)
     for table in (loaded.cloud.folder / "raw_shop").glob("*.arrow"):
         shutil.copy(table, shop.cloud.folder / "raw_shop")
@@ -276,10 +281,73 @@ def unserved(
 
 
 @pytest.fixture
-def shop(unserved: RawShop) -> RawShop:
-    unserved.run()
-    unserved.snapshot_in_cloud([version(1, "al", ended=True), version(1, "ann")])
-    return unserved
+def unserved(
+    loaded: RawShop, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> RawShop:
+    return first_load(loaded, tmp_path, monkeypatch)
+
+
+@dataclass(frozen=True)
+class ServedShop:
+    """What the first run of a shop in the cloud left: its folder, and what the worker
+    and the stand-ins of BigQuery and Postgres hold in memory. The owner's credential
+    is the run's own, so a test that looks for it in the run's records can find it."""
+
+    folder: SavedFolder
+    owner: str
+    ledger: Any
+    cloud: dict[str, Any]
+    parse: Any
+
+    @classmethod
+    def of(cls, folder: Path, shop: RawShop) -> "ServedShop":
+        return cls(
+            SavedFolder.of(folder),
+            os.environ[OWNER_VARIABLE],
+            deepcopy(shop.ledger),
+            deepcopy(vars(shop.cloud)),
+            KEPT_PARSE._kept,
+        )
+
+    def shop(self, monkeypatch: pytest.MonkeyPatch) -> RawShop:
+        """The shop as the run left it. No test meets what another one did to it."""
+        shutil.rmtree(self.folder.folder)
+        self.folder.folder.mkdir()
+        shop = RawShop(self.folder.folder, monkeypatch)
+        monkeypatch.setenv(OWNER_VARIABLE, self.owner)
+        self.folder.restore()
+        saw = json.loads((shop.cloud.folder / "saw.json").read_text())
+        assert saw["key_digest"] == key_digest(json.loads(self.owner)["private_key"])
+        shop.ledger = deepcopy(self.ledger)
+        vars(shop.cloud).update(deepcopy(self.cloud))
+        # The worker's own, since the last run of its commit was this one.
+        monkeypatch.setattr(KEPT_PARSE, "_kept", self.parse)
+        shop.project = load_project(shop.project.root)
+        shop.warehouse = shop.fresh()
+        return shop
+
+
+@pytest.fixture
+def shop(
+    loaded: RawShop,
+    served_shops: list[ServedShop],
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> RawShop:
+    """A shop that BigQuery built and DuckDB serves, with a snapshot. The run is a real
+    one, made once for each worker; each test gets a copy of all it left."""
+    if not served_shops:
+        folder = tmp_path_factory.mktemp("served").resolve()
+        monkeypatch.setenv("BUILD_ARTIFACTS_URI", (folder / "artifacts").as_uri())
+        first = first_load(loaded, folder, monkeypatch)
+        first.run()
+        first.snapshot_in_cloud([version(1, "al", ended=True), version(1, "ann")])
+        served_shops.append(ServedShop.of(folder, first))
+    (served,) = served_shops
+    monkeypatch.setenv(
+        "BUILD_ARTIFACTS_URI", (served.folder.folder / "artifacts").as_uri()
+    )
+    return served.shop(monkeypatch)
 
 
 def version(id: int, customer: str, *, ended: bool = False) -> dict[str, Any]:

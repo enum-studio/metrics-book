@@ -54,7 +54,7 @@ export function PanelColumn({
   if (panel === undefined) return null;
   return (
     <aside
-      className={`navigation-sidebar panel-column thin-scroll hidden w-64 flex-col overflow-y-auto pt-2 lg:flex ${className} ${darkRail ? "dark" : ""}`}
+      className={`navigation-sidebar look-rail panel-column thin-scroll hidden w-64 flex-col overflow-y-auto pt-2 lg:flex ${className} ${darkRail ? "dark" : ""}`}
     >
       {panel.id === "settings" ? (
         <SettingsRail compact={false} />

@@ -1,0 +1,59 @@
+---
+// The file or command behind a result, folded: a reader who wants the number
+// sees the number, and whoever sets it up opens the file. A plain <details>, so
+// it works with a keyboard and without JavaScript, and a search engine or an
+// agent that reads the page gets the file's text.
+interface Props {
+  /** What opens, such as "See the file behind it". */
+  label?: string;
+}
+
+const { label = "See the file behind it" } = Astro.props;
+---
+
+<details class="behind">
+  <summary>{label}</summary>
+  <div class="inside"><slot /></div>
+</details>
+
+<style>
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tap);
+    font-size: var(--type-ui);
+    font-weight: 500;
+    color: var(--accent);
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+  details[open] summary::before {
+    transform: rotate(45deg);
+  }
+  summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .inside {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    padding-top: var(--space-2);
+  }
+  .inside > :global(*) {
+    min-width: 0;
+  }
+</style>

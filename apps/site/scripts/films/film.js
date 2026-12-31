@@ -14,6 +14,10 @@ const add = (parent, name, html = "") => {
   parent.append(node);
   return node;
 };
+if (FILM.still) {
+  film.classList.add("held");
+  add(film, "hook", FILM.hook);
+}
 const show = (node, from, to, t, fade) => {
   const seen =
     (from <= 0 ? 1 : ease(from, from + fade, t)) * (1 - ease(to, to + fade, t));
@@ -40,7 +44,8 @@ const windows = FILM.windows
   .reverse()
   .map((entry) => {
     const { spec } = entry;
-    entry.node = add(film, spec.html ? "win term" : "win", spec.html ?? "");
+    const look = spec.html ? `win ${spec.look ?? "term"}` : "win";
+    entry.node = add(film, look, spec.html ?? "");
     if (spec.html) return entry;
     entry.images = spec.images.map(([source]) => {
       const image = new Image();
@@ -160,11 +165,79 @@ function terminal({ node }, t) {
     const at = Number(line.dataset.at);
     line.style.opacity = ease(at, at + 0.25, t);
   }
-  for (const word of node.querySelectorAll("[data-mark]")) {
+  for (const word of node.querySelectorAll("[data-mark]:not(.mk)")) {
     const at = Number(word.dataset.mark);
     word.style.backgroundColor = `rgba(63, 125, 94, ${ease(at, at + 0.4, t)})`;
   }
+  for (const word of node.querySelectorAll(".mk")) {
+    const at = Number(
+      word.dataset.mark ?? word.dataset.bad ?? word.dataset.cross,
+    );
+    word.style.setProperty("--lit", ease(at, at + 0.4, t).toFixed(3));
+  }
+  for (const bar of node.querySelectorAll("[data-grow]")) {
+    const at = Number(bar.dataset.grow);
+    bar.style.clipPath = `inset(0 ${(100 - 100 * ease(at, at + 0.8, t)).toFixed(2)}% 0 0 round 8px)`;
+  }
 }
+
+// A story's text is as large as its window lets it be. Returns what is too long
+// or too small to read, for films.py to refuse.
+window.fit = () => {
+  const wide = film.classList.contains("wide");
+  const wrong = [];
+  for (const { spec, node } of windows) {
+    const body = node.querySelector(".fit");
+    if (!body) continue;
+    const bar = node.querySelector(".bar")?.offsetHeight ?? 0;
+    const room = node.clientHeight - bar;
+    const term = spec.look === "term";
+    const [most, least] = FILM.still
+      ? [64, 30]
+      : term
+        ? [36, wide ? 25 : 27]
+        : [wide ? 50 : 42, 30];
+    // Long text spreads into its box's padding first, so each box's inner edge
+    // is what counts.
+    const parts = [...body.querySelectorAll("*")].filter(
+      (part) => getComputedStyle(part).position !== "absolute",
+    );
+    const edge = (box) =>
+      box.getBoundingClientRect().right -
+      parseFloat(getComputedStyle(box).paddingRight);
+    const fits = () =>
+      body.offsetHeight <= room &&
+      parts.every(
+        (part) =>
+          (part.getBoundingClientRect().right <= edge(part.parentElement) + 1 ||
+            getComputedStyle(part.parentElement).display === "inline") &&
+          (!part.clientWidth || part.scrollWidth <= part.clientWidth + 1),
+      );
+    let size = most;
+    body.classList.add("whole");
+    body.style.fontSize = `${size}px`;
+    while (size > least && !fits()) body.style.fontSize = `${--size}px`;
+    if (!fits()) {
+      // Only then may a long line go on to the next one.
+      body.classList.remove("whole");
+      if (!fits())
+        wrong.push(
+          `the ${spec.look} window from ${spec.from.toFixed(1)} s holds too much`,
+        );
+    }
+    if (spec.look !== "bare") {
+      const spare = room - body.offsetHeight;
+      node.style.top = `${node.offsetTop + spare / 2}px`;
+      node.style.height = `${bar + body.offsetHeight}px`;
+    }
+  }
+  const side = wide ? 64 : 36;
+  captions.forEach((node, index) => {
+    if (node.offsetWidth > film.clientWidth - 2 * side)
+      wrong.push(`the caption "${FILM.captions[index][0]}" is too long`);
+  });
+  return wrong;
+};
 
 window.render = (t) => {
   captions.forEach((node, index) => {
@@ -176,7 +249,10 @@ window.render = (t) => {
     const { from, to } = entry.spec;
     entry.node.style.visibility =
       t >= from && t < to + 0.4 ? "visible" : "hidden";
-    entry.node.style.opacity = 1 - ease(to, to + 0.4, t);
+    // A story's windows differ in size, so one leaves before the next comes.
+    const fade = entry.spec.look ? 0.22 : 0.4;
+    const come = entry.spec.look && from > 0 ? ease(from, from + fade, t) : 1;
+    entry.node.style.opacity = come * (1 - ease(to, to + fade, t));
     if (entry.spec.html) terminal(entry, t);
     else capture(entry, t);
   }

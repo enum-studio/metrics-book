@@ -76,13 +76,14 @@ export const collections = {
       title,
       description,
       headline: z.string(),
+      // One plain sentence under the headline: what the reader gets.
+      lede: z.string(),
       topic: z.enum(TOPICS),
       /** One of the pictures on top of /blog/: the newest is the wide one, the next three are cards. */
       featured: z.boolean().default(false),
+      /** The day the page goes live (src/lib/schedule.ts). */
       published: z.date(),
       updated: z.date().optional(),
-      /** The card's picture: the post's one figure or line, and what it is. */
-      cover: z.strictObject({ text: z.string().max(40), note: z.string() }),
       related,
     }),
   }),
@@ -94,6 +95,8 @@ export const collections = {
       /** The word itself, as the index lists it. */
       term: z.string().max(40),
       shelf: z.enum(SHELVES),
+      /** The day the page goes live (src/lib/schedule.ts). */
+      published: z.date(),
       /** The answer in one or two sentences, which many agents read alone. */
       answer: z.string().max(260),
       /** Other names people search for. */

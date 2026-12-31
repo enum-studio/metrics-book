@@ -2,9 +2,13 @@
 // (/glossary/) share: the topics, the dates and the cards that lead from one
 // page to the next.
 import type { CollectionEntry } from "astro:content";
+import { isLive, siteDay } from "./schedule";
+
+export { isoDay } from "./schedule";
 
 /** The blog's groups, in the order /blog/ shows them. */
 export const TOPICS = [
+  "Choosing tools",
   "DuckDB and dbt",
   "Metrics",
   "AI agents",
@@ -31,9 +35,6 @@ export const dayText = (date: Date): string =>
     timeZone: "UTC",
   });
 
-/** "2026-12-26" */
-export const isoDay = (date: Date): string => date.toISOString().slice(0, 10);
-
 export interface NextPage {
   kind: string;
   href: string;
@@ -41,23 +42,44 @@ export interface NextPage {
   text: string;
 }
 
-type Entries = {
-  compare: CollectionEntry<"compare">[];
-  blog: CollectionEntry<"blog">[];
-  glossary: CollectionEntry<"glossary">[];
-};
+/** An entry with the fields a card shows. */
+interface Card<
+  Kind extends "compare" | "blog" | "glossary",
+  Field extends keyof CollectionEntry<Kind>["data"],
+> {
+  id: string;
+  data: Pick<CollectionEntry<Kind>["data"], Field>;
+}
 
-/** The pages a page's `related` names. An unknown one fails the build. */
-export function nextPages(related: string[], entries: Entries): NextPage[] {
-  return related.map((path) => {
+interface Entries {
+  compare: Card<"compare", "eyebrow" | "note">[];
+  blog: Card<"blog", "topic" | "headline" | "lede" | "published">[];
+  glossary: Card<"glossary", "term" | "answer" | "published">[];
+}
+
+/**
+ * The pages a page's `related` names. One scheduled for later is left out until
+ * its day; an unknown one fails the build.
+ */
+export function nextPages(
+  related: string[],
+  entries: Entries,
+  day = siteDay(),
+): NextPage[] {
+  return related.flatMap((path) => {
     const [folder, id] = path.split("/");
     const post = entries.blog.find((e) => folder === "blog" && e.id === id);
+    const word = entries.glossary.find(
+      (e) => folder === "glossary" && e.id === id,
+    );
+    const dated = post ?? word;
+    if (dated && !isLive(dated.data.published, day)) return [];
     if (post)
       return {
         kind: post.data.topic,
         href: `/blog/${post.id}/`,
         title: post.data.headline,
-        text: post.data.description,
+        text: post.data.lede,
       };
     const compared = entries.compare.find(
       (e) => folder === "compare" && e.id === id,
@@ -69,9 +91,6 @@ export function nextPages(related: string[], entries: Entries): NextPage[] {
         title: compared.data.eyebrow,
         text: compared.data.note,
       };
-    const word = entries.glossary.find(
-      (e) => folder === "glossary" && e.id === id,
-    );
     if (word)
       return {
         kind: "Glossary",

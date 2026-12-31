@@ -1,6 +1,7 @@
 import type { Page, Shell } from "./data";
 import {
   dimensionDefault,
+  readsFilter,
   type FilterSearch,
   type ShellFilter,
 } from "@metrics-book/charts/page-filters";
@@ -23,7 +24,9 @@ export const takenOff = (
 /**
  * The filters a read of the page names: the address's own ones. One taken off
  * the bar filters nothing and is left out, so hiding it reads nothing again;
- * one with a default stays, since its empty value clears the default.
+ * one with a default stays, since its empty value clears the default. So is a
+ * period or comparison no page reads, as an old or mistyped address may hold:
+ * the screen opens on the default, where the api would refuse the name.
  */
 export const readFilters = (
   filters: readonly ShellFilter[],
@@ -33,9 +36,25 @@ export const readFilters = (
     filters.flatMap((filter) => {
       const value = search[filter.name];
       return value === undefined ||
+        !readsFilter(filter, value) ||
         (value === "" && dimensionDefault(filter).length === 0)
         ? []
         : [[filter.name, value] as const];
+    }),
+  );
+
+/** What a block drawn away from its page sends of these filters: those the page lists and reads. */
+export const pageOwnFilters = (
+  page: Pick<Page, "filters" | "filter_definitions"> | undefined,
+  search: FilterSearch,
+): FilterSearch =>
+  Object.fromEntries(
+    Object.entries(search).filter(([name, value]) => {
+      if (page?.filters.includes(name) !== true) return false;
+      const filter = page.filter_definitions?.find(
+        (each) => each.name === name,
+      );
+      return filter === undefined || readsFilter(filter, value);
     }),
   );
 

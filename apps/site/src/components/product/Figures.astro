@@ -1,0 +1,156 @@
+---
+// A result drawn as the reader gets it: one line per number, each with its value,
+// a line of context, how far it has come and where it stands. A page gives it
+// figures from the live demo and says so in `note`, or says that the values are
+// an example. Colour never stands alone: a state is always written out.
+interface Row {
+  label: string;
+  value?: string;
+  line?: string;
+  /** How long the bar is, and where it starts, in percent of the card. */
+  bar?: number;
+  from?: number;
+  /** A cost in a sum: its bar is pale. */
+  less?: boolean;
+  /** Where the target stands on the bar, in percent. */
+  target?: number;
+  state?: "On track" | "At risk" | "Off track";
+}
+
+interface Props {
+  name: string;
+  rows: readonly Row[];
+  note?: string;
+}
+
+const { name, rows, note } = Astro.props;
+---
+
+<figure class="card figures">
+  <figcaption class="name">{name}</figcaption>
+  <ul role="list">
+    {
+      rows.map((row) => (
+        <li>
+          <span class="top">
+            <b>{row.label}</b>
+            {row.value && <span class="value">{row.value}</span>}
+          </span>
+          {row.bar !== undefined && (
+            <span class="track" aria-hidden="true">
+              <i class:list={[{ less: row.less }]} style={`left: ${String(row.from ?? 0)}%; width: ${String(row.bar)}%`} />
+              {row.target !== undefined && <em style={`left: ${String(row.target)}%`} />}
+            </span>
+          )}
+          {(row.line || row.state) && (
+            <span class="under">
+              {row.line && <span>{row.line}</span>}
+              {row.state && <span class="state" data-state={row.state}>{row.state}</span>}
+            </span>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+  {note && <p class="note">{note}</p>}
+</figure>
+
+<style>
+  .figures {
+    margin: 0;
+    padding: var(--space-4) var(--space-5);
+  }
+  .name {
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+  }
+  ul {
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: var(--space-3) 0;
+  }
+  li + li {
+    border-top: 1px solid var(--line);
+  }
+  .top,
+  .under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px var(--space-4);
+  }
+  b {
+    font-size: var(--type-ui);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .value {
+    font-size: var(--type-body);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .under {
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+  .track {
+    position: relative;
+    display: block;
+    height: 10px;
+    border-radius: 5px;
+    background: var(--raised);
+  }
+  .track i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 5px;
+    background: var(--accent);
+  }
+  .track .less {
+    background: color-mix(in srgb, var(--accent) 45%, var(--raised));
+  }
+  .track em {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: var(--ink);
+  }
+  .state {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .state::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .state[data-state="At risk"]::before {
+    background: var(--load-warning);
+  }
+  .state[data-state="Off track"]::before {
+    background: var(--out);
+  }
+  .note {
+    margin: var(--space-2) 0 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+    font-size: var(--type-meta);
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+</style>

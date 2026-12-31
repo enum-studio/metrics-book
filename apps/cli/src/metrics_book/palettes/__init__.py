@@ -45,8 +45,8 @@ TONE_ROLES = ("tone-bad", "tone-watch", "tone-fine")
 # The sidebar's own colours, which a palette may set in each mode as `sidebar`: every
 # role the sidebar draws with, so light and dark never borrow from each other, and
 # the current item's ground and text. A resolved palette holds them as
-# `sidebar-<role>`; without them the sidebar takes its mode's own roles, or the dark
-# mode's under a dark rail. Only the app draws them.
+# `sidebar-<role>`; without them components.rail.style says what the sidebar takes
+# (brand.rail). Only the app draws them.
 SIDEBAR = "sidebar"
 SIDEBAR_ROLES = (
     *("surface", "surface-raised", "sunken", "ink", "ink-secondary", "ink-muted"),
@@ -68,13 +68,18 @@ def sidebar(colours: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+def on_dark(own: Mapping[str, str]) -> bool:
+    """Whether a sidebar is a dark one: its text lighter than its ground."""
+    return oklch(own["ink"])[0] > oklch(own["surface"])[0]
+
+
 def panel(palette: Palette) -> dict[str, str]:
     """The roles the sign-in page's brand panel sets over the dark mode's: the light
-    mode's sidebar when that is a dark one, text lighter than its ground. The panel is
-    dark in both modes, so it keeps the sidebar's colour whatever dark mode's cards
-    are. Empty when the palette has no such sidebar."""
+    mode's sidebar when that is a dark one. The panel is dark in both modes, so it keeps
+    the sidebar's colour whatever dark mode's cards are. Empty when the palette has no
+    such sidebar."""
     own = sidebar(palette.get("light", {}))
-    if not own or oklch(own["ink"])[0] <= oklch(own["surface"])[0]:
+    if not own or not on_dark(own):
         return {}
     return {role: own[role] for role in SIDEBAR_ROLES}
 

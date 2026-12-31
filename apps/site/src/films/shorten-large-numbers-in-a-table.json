@@ -1,0 +1,95 @@
+{
+  "title": "Make your number column easy to compare",
+  "page": "/blog/shorten-large-numbers-in-a-table/",
+  "made": "2026-12-30",
+  "about": "Compact number formatting turns 9,026,418 into 9M by default. Use three digits for the whole column, and keep the full number one step away.",
+  "steps": [
+    "Ask Intl.NumberFormat for compact notation, and 9,026,418 comes back as 9M.",
+    "At three significant digits it reads 9.03M. And if each number picks its own form, 9,870 above 12.3K looks bigger.",
+    "If the largest number in a column reaches 10,000, shorten the whole column, such as 9.03M, 678K and 9.87K, while 412 stays 412.",
+    "Keep the full number one step away, such as 9,026,418 behind 9.03M."
+  ],
+  "note": "Example numbers. The code is shortened; the post ran it with Node 24.20.0 and 26.15.1.",
+  "still": {
+    "hook": "Make columns easy to compare",
+    "art": [
+      ["box", 20, 14, 270, 432, "", 20],
+      ["text", "9.03M", 262, 108, 76, "ink", "end"],
+      ["text", "678K", 262, 210, 76, "ink", "end"],
+      ["text", "9.87K", 262, 312, 76, "ink", "end"],
+      ["text", "412", 262, 414, 76, "ink", "end"],
+      ["arrow", 374, 84, 304, 84, "warn"],
+      ["box", 380, 40, 248, 90, "warn", 20],
+      ["text", "9,026,418", 504, 100, 48, "ink", "middle"],
+      ["text", "full figure", 504, 192, 46, "warn", "middle"]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "JavaScript",
+      "beats": [
+        {
+          "cap": "You ask for a short number / and get 9M",
+          "lines": [
+            {
+              "code": "new Intl.NumberFormat('en-US',"
+            },
+            {
+              "code": "  { notation: 'compact' })"
+            },
+            {
+              "code": "  .format(9026418)"
+            },
+            {
+              "out": "9M"
+            }
+          ],
+          "bad": ["9M"]
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "head": ["Each on its own", "Whole column"],
+      "beats": [
+        {
+          "cap": "If each picks its form, / 9,870 looks the bigger",
+          "rows": [
+            ["9,870", "9.87K"],
+            ["12.3K", "12.3K"]
+          ],
+          "bad": ["9,870"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "One column, three digits",
+      "beats": [
+        {
+          "cap": "So shorten your column / as one, at three digits",
+          "lines": [
+            {
+              "out": "9.03M  678K  9.87K  412"
+            }
+          ],
+          "mark": ["9.03M  678K  9.87K"]
+        },
+        {
+          "cap": "Keep your full number / one step away",
+          "lines": [
+            "gap",
+            {
+              "code": "<td title=\"9,026,418\">9.03M</td>"
+            }
+          ],
+          "mark": ["9,026,418"],
+          "hold": 0.5
+        }
+      ]
+    }
+  ],
+  "end": ["Columns you can compare", "Seven rules, with code, below."],
+  "seconds": 21
+}

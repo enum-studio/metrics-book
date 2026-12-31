@@ -16,17 +16,16 @@ import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import NameList from "../../components/product/NameList.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import Shot from "../../components/product/Shot.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Templates and skills: start from a working BI project | Metrics Book";
 const description =
-  "Start with sample data, tested models, metrics and data apps that already work, and give your agent a guide for each job. Take the template out cleanly when you are ready.";
+  "Start with sample data, tested models, metrics and data apps that work, and a guide for your agent for each job. Take the template out cleanly when ready.";
 
 const install = `<span class="p">$</span> mb templates install ecommerce --json
 {
@@ -210,9 +209,16 @@ const faq = [
     <SmallFeature icon="code" title="Preview before anything changes"><code>--dry-run</code> shows an install or removal first.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["dlt", "dbt Core", "DuckDB", "Postgres", "anfra", "Claude Code", "Codex", "Cursor"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={[
+      "dlt",
+      "dbt Core",
+      "DuckDB",
+      "Postgres",
+      "anfra",
+      "Claude Code",
+      "Codex",
+      "Cursor",
+    ]} />
 
   <Faq items={faq} />
 

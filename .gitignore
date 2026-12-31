@@ -3,6 +3,8 @@ node_modules
 .venv
 dist/
 .astro/
+# What the site build makes for the days to come
+/apps/site/editions/
 __pycache__/
 *.egg-info/
 .pytest_cache/

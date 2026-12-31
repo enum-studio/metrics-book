@@ -49,7 +49,6 @@ export const TOOLS = [
     does: "Loads your sources into the warehouse.",
     why: "The best loader for an agent to maintain: a pipeline is plain Python in your repository, with no connector server to run. Verified sources, Shopify among them, give your agent a start.",
     warehouse: false,
-    closed: false,
   },
   {
     name: "dbt Core",
@@ -60,7 +59,6 @@ export const TOOLS = [
     does: "Turns raw data into the tables your metrics read.",
     why: "The transformation tool agents are best equipped for: models are SQL files with tests beside them, and dbt Labs publishes skills that teach agents to write them.",
     warehouse: false,
-    closed: false,
   },
   {
     name: "DuckDB",
@@ -71,7 +69,6 @@ export const TOOLS = [
     does: "Stores and queries your data on the server's own disk and memory.",
     why: "The best warehouse for one server: it runs inside the process, so there is no database server to run, no password to keep and no bill per query.",
     warehouse: true,
-    closed: false,
   },
   {
     name: "anfra",
@@ -82,7 +79,6 @@ export const TOOLS = [
     does: "Holds your datasets and metrics as code, compiles them to SQL and runs the reports.",
     why: "The semantic layer that also runs your reports: metrics, HTML reports and agents share one definition in code, and its MCP server lets agents read the models.",
     warehouse: false,
-    closed: true,
   },
   {
     name: "Cerbos",
@@ -93,6 +89,5 @@ export const TOOLS = [
     does: "Decides every data request: who may read which dataset.",
     why: "The best fit for access rules an agent maintains: policies are YAML files with tests beside them, mb check runs the tests, and Cerbos keeps no database.",
     warehouse: false,
-    closed: false,
   },
 ];

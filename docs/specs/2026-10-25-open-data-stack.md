@@ -107,7 +107,7 @@ Newest set that works together on 25 October 2026:
 | Python | 3.13 | 3.14 has a DuckDB crash at exit (duckdb-python#714). |
 | DuckDB (dlt, dbt, runner) | `duckdb==2.0.1` | One optimizer step is off until DuckDB fixes a wrong join; see [DuckDB 2](#duckdb-2) below. |
 | dlt | `dlt[duckdb]==1.34.0` | Python `>=3.10,<3.15`. |
-| dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.12.0`, `dbt-postgres==1.11.0` (the second warehouse in tests) | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter cannot publish marts as files, it has no Postgres adapter, and it downloads an unpinned driver. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
+| dbt | `dbt-core==1.12.6`, `dbt-duckdb==1.12.0`, `dbt-bigquery==1.12.3`, `dbt-snowflake==1.12.4` | dbt-duckdb master CI is green on 1.12; issue #801 tracks it. dbt v2 waits: its DuckDB adapter drops the locked settings the runner opens DuckDB with, it downloads an unpinned driver unless given one, and the core's readers are unproven on it. Decide by 1 March 2027 (`docs/decisions/dbt_version.md`). |
 | sqlglot | 30.24.0 | Column lineage. |
 | anfra | `ghcr.io/holistics/anfra:0.31.0-rc.2@sha256:476381aad647ac08193caeb08aa2b799226ac4517a8f2726b95b5c08b94a9aa8`, `@holistics/anfra-sdk@0.31.0-rc.2` | Bumped together, each bump its own PR with the probe re-run. |
 | Node | 24 LTS | Node 26 enters LTS late October 2026; move then, in its own PR. |
@@ -1196,7 +1196,8 @@ Curation CLI changes use this same grant and scope check.
   - The consent screen names the person, the client and the host the code
     goes to, and refuses to be framed.
   - `/api/mcp` serves RFC 9728 metadata, answers 401 with `resource_metadata`
-    and 403 `insufficient_scope`, and supports protocol versions 2026-07-28
+    and 403 `insufficient_scope` (a project open without sign-in names no
+    metadata and serves none), and supports protocol versions 2026-07-28
     and 2025-11-25 besides today's list.
 - **The CLI** signs a person in with the OAuth device flow (RFC 8628, Better
   Auth's device authorization plugin) and stores the token in

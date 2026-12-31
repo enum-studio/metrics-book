@@ -30,8 +30,9 @@ from metrics_book.checks.findings import render_finding
 from metrics_book.commands import DryRunOption, JsonOption, project_unusable
 from metrics_book.output import codes
 from metrics_book.output.refusal import Refusal, refuse
-from metrics_book.output.result import Result, emit, refusing
+from metrics_book.output.result import Result, emit, refusing, sentence, warning
 from metrics_book.palettes import rules
+from metrics_book.palettes.resolve import PaletteError
 from metrics_book.project import ProjectError, load_project
 
 app = typer.Typer(
@@ -107,9 +108,25 @@ def show(json_output: JsonOption = False) -> None:
     }
     own = f"{brand.palette}.yml" in brand.palette_files
     palette = {"name": brand.palette, "source": "project" if own else "core"}
+    try:
+        sidebar = edit.rail(brand)
+        told = (*sidebar.refusals(), *sidebar.warnings())
+    except PaletteError as error:
+        # A dark part of a light-only project whose palette has no dark roles: mb check
+        # and mb build refuse it, and this still explains the rest.
+        sidebar = edit.rail(brand, brand.colours)
+        told = (error.refusal,)
+    source = "project" if sidebar.own else "default"
+    why = [sentence(refusal) for refusal in told]
     text = "\n".join(
-        f"{key}: {entry['value']} ({entry['source']})"
-        for key, entry in settings.items()
+        [
+            *(
+                f"{key}: {entry['value']} ({entry['source']})"
+                for key, entry in settings.items()
+            ),
+            f"sidebar: {sidebar.asked} ({source}), drawn {sidebar.style}",
+            *why,
+        ]
     )
     emit(
         "brand show",
@@ -118,6 +135,17 @@ def show(json_output: JsonOption = False) -> None:
                 "settings": settings,
                 "files": files,
                 "palette": palette,
+                # What components.rail.style resolves to: brand.json holds `drawn`.
+                # `colours` are the roles made from the brand, by mode, and `ground`
+                # what light mode's sheet lies on beside them.
+                "rail": {
+                    "value": sidebar.asked,
+                    "source": source,
+                    "drawn": sidebar.style,
+                    "why": why,
+                    "colours": sidebar.derived,
+                    "ground": sidebar.tint,
+                },
                 "tokens": kit_tokens.everything(brand.settings, brand.colours),
                 # The glass ground's opacity in each mode (K10): look.css draws it
                 # under `material: glass`, and no report carries it.
@@ -152,11 +180,14 @@ def check(json_output: JsonOption = False) -> None:
             *glass.warnings(brand.settings, brand.colours),
         ]
     ]
+    sidebar = edit.rail(brand)
+    warned += [warning(refusal) for refusal in sidebar.warnings()]
     result = Result(
         checks=tuple(checks),
         refusals=(
             *(c.refusal() for c in checks if not c.passed),
             *(finding.refusal for finding in rules.check(colours)),
+            *sidebar.refusals(),
         ),
         details={"warnings": warned},
     )

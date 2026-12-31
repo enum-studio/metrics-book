@@ -29,15 +29,14 @@ import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Your own UI: any interface on the APIs BI needs | Metrics Book";
 const description =
-  "Build any interface you want, in your own framework and design. Metrics Book serves what BI needs as APIs: governed metrics, what they mean, and who may see them.";
+  "Build any interface you want, in your own framework and design. Metrics Book serves what BI needs as APIs: metrics, their meaning and who may see them.";
 
 // The hero's drawing: any interface you build, asking one set of BI APIs.
 const interfaces = [
@@ -282,15 +281,7 @@ const faq = [
     </FeatureRow>
   </FeatureRows>
 
-  <WorksWith
-    items={[
-      { name: "anfra", role: "Compiles and runs each query" },
-      { name: "Cerbos", role: "Decides every request, whichever app asks" },
-      { name: "Postgres", role: "Stores the audit log" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["anfra", "Cerbos", "Postgres"]} />
 
   <Faq items={faq} />
 

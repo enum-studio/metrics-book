@@ -1,0 +1,102 @@
+{
+  "title": "Keep two DuckDB scripts from crashing",
+  "page": "/blog/duckdb-two-databases-temp-directory/",
+  "made": "2026-12-30",
+  "about": "On DuckDB 1.5.6, two databases that spill into one temp folder write over each other's files and crash. A folder each, or DuckDB 2.0, stops it.",
+  "steps": [
+    "Two copies of the same script start in one folder, each with its own in-memory database.",
+    "On DuckDB 1.5.6 eight runs out of eight failed. In the one shown, both ended with exit code -11, a segmentation fault.",
+    "Both databases spill into .tmp, and both name their first file duckdb_temp_storage_S64K-0.tmp.",
+    "With a temp folder for each database, 1.5.6 passed ten runs out of ten.",
+    "DuckDB 2.0 fixed it."
+  ],
+  "note": "Run on a Mac on 28 December 2026, DuckDB 1.5.6. The output and the line of code are shortened.",
+  "still": {
+    "hook": "Give each one a folder",
+    "art": [
+      ["tile", "database", 130, 85, 150],
+      ["tile", "database", 510, 85, 150],
+      ["arrow", 140, 180, 252, 268],
+      ["arrow", 500, 180, 388, 268],
+      ["box", 90, 290, 460, 150, "bad", 20],
+      ["icon", "file", 150, 365, 88, "ink"],
+      ["mono", "S64K-0.tmp", 210, 383, 52, "ink"],
+      ["ring", 320, 365, 260, 95]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "DuckDB 1.5.6, one folder",
+      "beats": [
+        {
+          "cap": "You start the same script / twice in one folder",
+          "lines": [
+            {
+              "code": "job = sort 6,000,000 rows"
+            },
+            {
+              "code": "[Popen(job) for _ in range(2)]"
+            }
+          ]
+        },
+        {
+          "cap": "Both stop, with no error / you can catch",
+          "lines": [
+            {
+              "bad": "exit codes: [-11, -11]"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "title": "Where each one spills",
+      "head": ["Database", "Its first temp file"],
+      "beats": [
+        {
+          "cap": "Your two databases name / their temp files alike",
+          "rows": [
+            ["One", "S64K-0.tmp"],
+            ["Two", "S64K-0.tmp "]
+          ]
+        },
+        {
+          "cap": "So each writes over / the other's blocks",
+          "bad": ["S64K-0.tmp"]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The fix on 1.5",
+      "beats": [
+        {
+          "cap": "Give each database / its own folder",
+          "lines": [
+            {
+              "code": "db.execute(f\"set temp_directory ="
+            },
+            {
+              "code": "  'spill-{uuid.uuid4().hex}'\")"
+            }
+          ]
+        },
+        {
+          "cap": "Then your runs pass. / DuckDB 2.0 fixed it too.",
+          "lines": [
+            "gap",
+            {
+              "good": "10 of 10 runs passed"
+            }
+          ],
+          "hold": 0.6
+        }
+      ]
+    }
+  ],
+  "end": ["Spill side by side", "Get the script to try yourself, in the post."],
+  "seconds": 26
+}

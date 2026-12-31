@@ -4,6 +4,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_rules.downloads import downloads_environment
 from testkit import cache
 
@@ -25,6 +26,7 @@ def run_dbt(
                 **(os.environ if environment is None else environment),
                 **downloads,
                 "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+                **NO_DOTENV,
             },
             stdin=subprocess.DEVNULL,
             text=True,

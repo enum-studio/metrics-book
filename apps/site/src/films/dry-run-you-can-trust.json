@@ -1,0 +1,98 @@
+{
+  "title": "Preview file changes with your real code",
+  "page": "/blog/dry-run-you-can-trust/",
+  "made": "2026-12-30",
+  "about": "A dry run built from if statements says one file will change. The real code on a copy shows two, and a bug: read_timeout = 300 becomes 600.",
+  "steps": [
+    "A script sets timeout = 30 to 60 in every .ini file. Its dry run with an if says it would change api.ini.",
+    "The same code run on a copy of the folder shows a diff of two files.",
+    "worker.ini changes too: read_timeout = 300 becomes 600, because the real code replaces text anywhere.",
+    "The if compared whole lines. Run the real code on a copy and read the diff before anything is touched."
+  ],
+  "note": "From the post's sample on Python 3.15.2, shortened. A copy isn't a sandbox: code can still call an API or write to an absolute path.",
+  "still": {
+    "hook": "Preview every file you change",
+    "art": [
+      ["tile", "file-text", 110, 100, 170],
+      ["text", "api.ini", 110, 240, 48],
+      ["tile", "file-text", 110, 350, 120, "warn"],
+      ["text", "worker.ini", 300, 330, 52, "warn", "start"],
+      ["text", "300 → 600", 300, 400, 60, "warn", "start"],
+      ["text", "30 → 60", 300, 120, 72, "good", "start"],
+      ["ring", 110, 350, 100, 90]
+    ]
+  },
+  "scenes": [
+    {
+      "kind": "code",
+      "title": "Set timeout = 30 to 60",
+      "beats": [
+        {
+          "cap": "Your if branch says / one file will change",
+          "lines": [
+            {
+              "dim": "--- dry run with an if"
+            },
+            "would change api.ini"
+          ],
+          "mark": ["api.ini"]
+        },
+        {
+          "cap": "Run it for real on a copy / and you see two",
+          "lines": [
+            "gap",
+            {
+              "dim": "--- dry run on a copy"
+            },
+            "api.ini     -timeout = 30",
+            "            +timeout = 60",
+            "worker.ini  -read_timeout = 300",
+            "            +read_timeout = 600"
+          ],
+          "bad": ["worker.ini", "+read_timeout = 600"],
+          "hold": 0.8
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "Two programs",
+      "beats": [
+        {
+          "cap": "Your preview checked lines. / The run swaps text.",
+          "lines": [
+            {
+              "dim": "the preview"
+            },
+            {
+              "code": "if \"timeout = 30\" in text.splitlines():"
+            },
+            "gap",
+            {
+              "dim": "the real run"
+            },
+            {
+              "code": "re.sub(\"timeout = 30\", \"timeout = 60\", text)"
+            }
+          ],
+          "bad": ["re.sub"]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "beats": [
+        {
+          "cap": "Copy, run and diff, / and you catch it early",
+          "steps": [
+            ["Copy", "the folder"],
+            ["Run", "the real code on the copy"],
+            ["Diff", "both files, before any change", "good"]
+          ]
+        }
+      ]
+    }
+  ],
+  "end": ["See what will change", "Read where a copy can fool you, below."],
+  "seconds": 26
+}

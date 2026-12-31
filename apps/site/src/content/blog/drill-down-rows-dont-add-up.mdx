@@ -1,16 +1,18 @@
 ---
-title: "Why drill-down rows don't add up to the number you clicked"
-description: "Drill down from a number and the rows often sum to something else. Five reasons, with figures from our own test, and which rows to show for each kind of metric."
-headline: "Why the rows behind a number don't add up to it"
+title: "Five reasons drill-down rows don't add up to the total"
+description: "Show one row for the thing you count, so your drill-down list matches its number. The row to use for each kind of metric, with figures from our own test."
+headline: "Five reasons drill-down rows don't add up to the total"
+lede: "Pick the right rows for each metric, so your drill-down matches the number behind it."
 topic: Metrics
 published: 2026-12-28
-cover: { text: "72 rows, 61 orders", note: "What one more column does to a list" }
 related: [glossary/fan-out, glossary/average-order-value, blog/full-join-loses-total]
 ---
 
-The usual way to build a drill-down is to take the query behind a number and show its rows without adding them up. For sales that works. For customers, averages and stock it gives a list that adds up to something else.
+import Flow from "../../components/article/drawings/Flow.astro";
 
-Before we built ours, we tried it on numbers from our sample shop:
+You click a number in a report and get a list that adds up to something else. The fix is to pick the rows by the kind of metric: what one row is for a sum, a count, an average or stock.
+
+The usual way to build a drill-down is to take the query behind a number and show its rows without adding them up. For sales that works. For customers, averages and stock it gives a list with another total. Before we built ours, we tried it on numbers from our sample shop:
 
 | What we clicked | Rows in the list | Sum of the rows | The number |
 |---|---|---|---|
@@ -24,11 +26,11 @@ Before we built ours, we tried it on numbers from our sample shop:
 | Units in stock, first 10,000 rows | 10,000 rows | 16,201 | 3,606 |
 | Units in stock, last day only | 2,182 variants | 3,606 | 3,606 |
 
-Sums and plain counts work. The rest break, each in its own way. (This is August 2026 with made-up orders, from the design we wrote in December. The sample shop has other figures today. Average order value counts sales before refunds, so it isn't net sales divided by orders.)
+Sums and plain counts work. Each of the others needs rows of its own. (This is August 2026 with made-up orders, from the design we wrote in December. The sample shop has other figures today. Average order value counts sales before refunds, so it isn't net sales divided by orders.)
 
-## 1. One more column, eleven more rows
+## 1. Offer columns with one value per row
 
-There were 61 orders in the category. We added the product's brand, because a reader would want to see it, and got 72 rows.
+We had 61 orders in the category. We added the product's brand, because your reader would want to see it, and got 72 rows.
 
 An order can hold two brands. It then comes back twice:
 
@@ -43,39 +45,39 @@ from orders join lines on order_id = id
 order by id;
 ```
 
-Three orders, four rows, and order 1's 120 is there twice. This is called a [fan-out](/glossary/fan-out/). It's easy to miss in a list, because no single row is wrong.
+Three orders, four rows, and order 1's 120 is there twice. This is called a [fan-out](/glossary/fan-out/). You can easily miss it in a list, because every row is correct on its own.
 
-**What to do:** only offer columns that have one value per row. If somebody adds one that doesn't, count the rows and the different ids, and say it: "72 rows, 61 orders".
+**What to do:** offer columns that have one value per row. If somebody adds one with more, count the rows and the different ids, and say it: "72 rows, 61 orders".
 
-## 2. A customer is not an order
+## 2. Make the row the thing you count
 
-In the small tables above there are three orders and two customers. List the orders behind "2 customers" and you get three rows, because Ann bought twice.
+In the small tables above you have three orders and two customers. List the orders behind "2 customers" and you get three rows, because Ann bought twice.
 
-In our test the list by order had 250 rows that added up to 208. Some customers were counted more than once, and some orders counted nobody. Neither figure is 205.
+In our test the list by order had 250 rows that added up to 208. Some customers were counted more than once, and some orders counted nobody. Both differ from 205.
 
-**What to do:** the row has to be the thing you count. Customers get one row per customer.
+**What to do:** count customers with one row per customer.
 
-## 3. An average has no rows that add up
+## 3. Show an average as its two parts
 
 The average order value was 148.81, and its rows add up to 37,203.31. No list of orders will ever sum to an average. Even the row count misled us: the average was over 250 orders, and the list had 249 rows.
 
-**What to do:** show the two parts, sales and orders, each with a list of its own. Each list then adds up to its part, and the reader can divide.
+**What to do:** show the two parts, sales and orders, each with a list of its own. Each list then adds up to its part, and your reader can divide.
 
-## 4. Stock is not a flow
+## 4. Show stock for one day
 
-Sales on Monday and sales on Tuesday are different sales. The stock on Tuesday is mostly Monday's stock, counted again.
+Sales on Monday and sales on Tuesday are different sales. Your stock on Tuesday is mostly Monday's stock, counted again.
 
 "Units in stock" meant the last day: 3,606. The rows held every day of the month. The first 10,000 alone came to 16,201, more than four times the number.
 
 **What to do:** hold the list to the same day as the number, and name the day. Then 2,182 rows gave exactly 3,606.
 
-## 5. Some numbers have no list
+## 5. Link a share to its number
 
-What are the rows behind "34% of total sales"? Or behind a running total? You could make up a list. It would only raise more questions.
+What are the rows behind "34% of total sales"? Or behind a running total? You could make up a list, and your reader would have more questions.
 
-**What to do:** say there is none, and link to the number it's built from.
+**What to do:** say there is no list, and link to the number it's built from.
 
-## The rule for each kind
+## Pick the row for each metric
 
 | The metric is | One row is | How to check it |
 |---|---|---|
@@ -87,10 +89,20 @@ What are the rows behind "34% of total sales"? Or behind a running total? You co
 
 ## Check every list before you show it
 
-The rules above come from reading how a metric is defined, and a definition can always do something you didn't think of. So we don't trust them alone.
+The rules above come from reading how a metric is defined, and a definition can always do something you didn't expect. So check each list as it opens.
 
-When a list opens, the same request asks for the number again and compares the two. If they match, the reader sees the count and the number. If they don't, the reason stands above the rows with both totals.
+<Flow
+  caption="What happens when your reader opens a list."
+  steps={[
+    { icon: "mouse-pointer-2", name: "Open the list", note: "behind a number" },
+    { icon: "equal", name: "Ask again", note: "the same request fetches the number" },
+    { icon: "circle-check", name: "They match", note: "show the count and the number", look: "good" },
+    { icon: "equal-not", name: "They differ", note: "show the reason and both totals", look: "bad" },
+  ]}
+/>
 
-It has two blind spots. We stop at 50,000 rows, and past that nothing can be compared, so the list says it was cut. And two errors that cancel each other out would pass.
+When a list opens, the same request asks for the number again and compares the two. If they match, your reader sees the count and the number. If they differ, the reason stands above the rows with both totals.
 
-That check is the part to copy, whatever tool you use. It also catches cases these rules miss. How we decided the rest is in [the design we wrote first](https://github.com/enum-studio/metrics-book/blob/v0.7.0/docs/specs/2026-12-16-rows-behind-a-number.md).
+It has two blind spots. We stop at 50,000 rows, and past that the list says it was cut, because there is nothing to compare. And two errors that cancel each other out would pass.
+
+Copy that check, whatever tool you use. It also catches cases these rules miss. You can read how we decided the rest in [the design we wrote first](https://github.com/enum-studio/metrics-book/blob/v0.7.0/docs/specs/2026-12-16-rows-behind-a-number.md).

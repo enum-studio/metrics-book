@@ -17,16 +17,15 @@ import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
 import Film from "../../components/product/Film.astro";
 import Follow from "../../components/product/Follow.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import NameList from "../../components/product/NameList.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
 import SmallFeature from "../../components/product/SmallFeature.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Checks: catch a wrong name or a broken definition before you review | Metrics Book";
 const description =
-  "Every change your agent makes is checked first: names, SQL, metric definitions and access rules. A failure says what would pass, so your agent fixes it before you see it.";
+  "Every change your agent makes is checked first: names, SQL, metrics and access rules. A failure says what would pass, so the agent fixes it before you look.";
 
 // The hero: one change, from the agent's first try to the pull request.
 const story = [
@@ -153,9 +152,7 @@ const faq = [
     <SmallFeature icon="clock" title="Never wait on a stuck check">A check past its deadline is stopped and fails.</SmallFeature>
   </CardGrid>
 
-  <WorksWith items={["dbt Core", "anfra", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={["dbt Core", "anfra", "Cerbos", "Claude Code", "Codex", "Cursor"]} />
 
   <Faq items={faq} />
 

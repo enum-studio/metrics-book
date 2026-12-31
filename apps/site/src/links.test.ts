@@ -58,6 +58,7 @@ describe("links", () => {
       "/integrations/",
       "/pricing/",
       "/manifesto/",
+      "/privacy/",
       "/compare/",
       "/compare/power-bi/",
       "/compare/tableau/",

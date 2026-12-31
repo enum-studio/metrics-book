@@ -1,7 +1,7 @@
 ---
 // One word, from its file in src/content/glossary/: the answer first, then the
 // sum with the demo's own figures, the text, and what people mix it up with.
-import { getCollection, render } from "astro:content";
+import { render } from "astro:content";
 import Closing from "../../components/Closing.astro";
 import Page from "../../components/Page.astro";
 import SourceFold from "../../components/SourceFold.astro";
@@ -9,20 +9,23 @@ import KeepReading from "../../components/article/KeepReading.astro";
 import Table from "../../components/article/Table.astro";
 import FilmPlayer from "../../components/product/FilmPlayer.astro";
 import { jsonLd } from "../../lib/articles";
+import { storyOf } from "../../lib/films";
+import { liveWords } from "../../lib/live";
 import { LINKS } from "../../links";
 import "../../styles/article.css";
 
 export const getStaticPaths = async () =>
-  (await getCollection("glossary")).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+  (await liveWords()).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
 
 const { entry } = Astro.props;
 const word = entry.data;
 const { Content } = await render(entry);
 const path = `/glossary/${entry.id}/`;
+const story = storyOf(path);
 const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.replace(".", "/")}`;
 ---
 
-<Page title={`${word.title} | Metrics Book`} description={word.description} path={path}>
+<Page title={`${word.title} | Metrics Book`} description={word.description} path={path} crumb={word.term}>
   <script
     slot="head"
     type="application/ld+json"
@@ -68,6 +71,7 @@ const definition = word.metric && `${LINKS.demo}catalog/metrics/${word.metric.re
       )
     }
     <div class="prose">
+      {story && <FilmPlayer story={story} />}
       <Content components={{ table: Table, Sources: SourceFold, Film: FilmPlayer }} />
       {
         word.mixed.length > 0 && (

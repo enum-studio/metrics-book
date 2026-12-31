@@ -20,6 +20,30 @@ Stops being right when an organisation needs a look of the shell or the sign-in 
 that the settings cannot express. Until then the answer to "can we change X" is a new
 setting in the spec.
 
+## The sidebar takes the brand's colour unless a project says otherwise
+
+**`components.rail.style` is `brand` by default: a deep sidebar made from the palette's
+`accent`, with white pages beside it.** A new project then looks like its owner's product
+after one brand colour, where a grey sidebar looked like everyone's. The colours are
+derived and never written into a palette file, so a changed accent changes the sidebar
+(`docs/design/palettes.md`, The sidebar in the brand's colour).
+
+- Existing projects get it at their next upgrade, since what a setting left out means is
+  the core's to choose. No project can fail for it: where its own logo or palette cannot
+  carry the colour, the sidebar keeps the palette's own colours and `mb check` warns. Only a project that
+  writes `brand` itself is refused.
+- `mb build` resolves it, and `brand.json` holds `light` or `dark` as before. So the api,
+  the app and a project's own frontend know no third value.
+- Orange, yellow and olive get a near-black sidebar with the current item in the brand's
+  light colour: at those hues a deep tone is a muddy brown, which no owner of an orange
+  or a yellow brand would call theirs.
+- The glow is drawn by the app's CSS from one colour. A palette file holds colours, never
+  a gradient.
+
+Stops being right when projects set `style: light` more often than they keep the default,
+or when a brand needs a sidebar in a colour that is not its accent and a palette's own
+`sidebar` does not give it.
+
 ## Icons are generated from the mark, never supplied
 
 **A project gives one square mark; `generate_icons` makes the favicon, the
@@ -215,9 +239,11 @@ default. Defaults equal today's look and live in `brand.DEFAULTS` and
   resolves, is checked and is rendered for light alone (as `:root`), and a dark
   logo or mark is neither required nor contrast-checked; `[dark]` is the same
   the other way round. `default_mode` is refused unless both modes are offered.
-  Two parts are drawn dark under `[light]` all the same, a dark rail and the
-  sign-in brand panel (`components.sign_in` with a text or a photo): for them
-  `palette.css` keeps the dark roles under `.dark`, and those roles, with a dark logo or mark on the rail, are checked;
+  Three parts are drawn dark under `[light]` all the same, a rail set to `dark`, the
+  sign-in brand panel (`components.sign_in` with a text or a photo) and a sidebar in the
+  brand's colour: for them `palette.css` keeps the dark roles under `.dark`. For the first
+  two those roles, with a dark logo or mark on the rail, are checked. The brand's sidebar
+  falls back to the palette's own colours where they do not pass, unless the project sets it itself;
   the panel draws no logo, which sits only in the sign-in page's corner.
   Stops being right if a project needs to show a mode it did not offer, such as
   a dark export of a light-only product.

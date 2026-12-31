@@ -54,10 +54,15 @@ import type { createPageMarkdown } from "./page-markdown.js";
 import { linked } from "./links.js";
 import { refuseOpenFilters } from "./needed-filters.js";
 import {
+  refuseUnreadFilters,
+  refuseUnusedParameter,
+} from "./page-filter-refusals.js";
+import {
   openRowsByTable,
   refuseBlockChoices,
   refuseBlockViews,
   refuseOpenRows,
+  refuseUnusedViews,
   renderedBlockChoices,
   renderedPlace,
 } from "./block-choices.js";
@@ -752,6 +757,9 @@ export function createPageExports(deps: {
         "display",
         input.parameter,
       );
+      const weekStarts = deps.weekStarts ?? "monday";
+      refuseUnreadFilters(answer, input.filters ?? {}, weekStarts);
+      refuseUnusedParameter(answer, input.parameter);
       refuseOpenFilters(answer.filter_definitions ?? [], input.filters ?? {});
       const { days } = answer;
       const applied = pageFilters(
@@ -759,7 +767,7 @@ export function createPageExports(deps: {
         input.filters ?? {},
         {
           ...days,
-          weekStarts: deps.weekStarts ?? "monday",
+          weekStarts,
           shown: answer.filters,
         },
       );
@@ -773,7 +781,7 @@ export function createPageExports(deps: {
         } catch (cause) {
           throw await denied(cause);
         }
-      }
+      } else refuseUnusedViews(input.filters ?? {});
       const openRows = openRowsByTable(answer.sections, input.filters ?? {});
       const allowed = new Set(
         await visibleDatasets(

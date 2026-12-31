@@ -1,35 +1,35 @@
 ---
-title: "MCP tool response too large? Send an outline first"
+title: "How to cut a large MCP tool response in half"
 description: "Answer with one line for each thing and a mark where the text goes on, and let the agent ask for the rest. On one dataset that took 60 KB to 30 KB."
-headline: "MCP tool answer too large? Send an outline first"
+headline: "How to cut a large MCP tool response in half"
+lede: "Send your agent a short outline first, and let it ask for the rest by name."
 topic: AI agents
 published: 2026-12-29
-cover: { text: "60,172 to 29,715", note: "Bytes for one dataset, whole and outline" }
 related: [glossary/mcp-server, glossary/semantic-layer, blog/mcp-server-asks-to-sign-in-again]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-If your tool's answer is too big for the agent, don't cut it off at a byte count. Answer with an outline: every item once, one line each, a mark where there's more, and a way to ask for the rest by name.
+Your tool's answer is too big for the agent. Send an outline in place of a cut at a byte count: every item once, one line each, a mark where there's more, and a way to ask for the rest by name.
 
-Metrics Book has an MCP tool, `get_dataset`, that tells an agent which metrics and fields it can query. The whole answer for the sales data of our sample shop is 60,172 bytes today. The outline is 29,715.
+Metrics Book has an MCP tool, `get_dataset`, that tells your agent which metrics and fields it can query. The whole answer for the sales data of our sample shop is 60,172 bytes today. The outline is 29,715.
 
-## What your client does with a long answer
+## Check what your client does
 
-Limits for two clients, from their docs and source on 28 December 2026:
+These are the limits for two clients, from their docs and source on 28 December 2026:
 
 | Client | What happens |
 |---|---|
 | Claude Code | [Warns over 10,000 tokens](https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings). Allows 25,000 by default. Saves a text result longer than 50,000 characters to a file, and the model gets the file's path |
 | Codex 0.180.0 | Its bundled models have a budget of [10,000 tokens](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/models-manager/models.json), [plus 20%](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/utils/output-truncation/src/lib.rs), counted as [4 bytes a token](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/utils/string/src/truncate.rs). Over that, the middle is cut out |
 
-In Claude Code, `MAX_MCP_OUTPUT_TOKENS` raises the token limit but not the 50,000 characters. Your server can raise both for one tool with `anthropic/maxResultSizeChars`, up to 500,000 characters, and that holds for everyone who connects with Claude Code. Codex has [`output_token_limit`](https://developers.openai.com/codex/config-reference) per tool, which each user sets for themselves. Either way the model still has to read it all.
+In Claude Code, `MAX_MCP_OUTPUT_TOKENS` raises the token limit but not the 50,000 characters. Your server can raise both for one tool with `anthropic/maxResultSizeChars`, up to 500,000 characters, and that holds for everyone who connects with Claude Code. Codex has [`output_token_limit`](https://developers.openai.com/codex/config-reference) per tool, which each user sets for themselves. Either way your model still has to read it all.
 
 A 60,172-byte answer is over Claude Code's 50,000 characters and over Codex's 48,000 bytes. The outline is under both of those. We haven't counted its tokens, so we don't claim it stays under the 10,000-token warning.
 
-## Before and after on real datasets
+## Compare sizes before and after
 
-These are four datasets of the sample shop from the [public demo](https://demo.metricsbook.io), which needs no sign-in, read on 28 December 2026 on version 0.8.0. The outline is the text that `get_dataset` returns over MCP. The whole answer is what the REST route returns for the same dataset.
+These are four datasets of the sample shop from the [public demo](https://demo.metricsbook.io), open to you without a sign-in, read on 28 December 2026 on version 0.8.0. The outline is the text that `get_dataset` returns over MCP. The whole answer is what the REST route returns for the same dataset.
 
 | Dataset | Fields | Whole, bytes | Outline, bytes |
 |---|---|---|---|
@@ -42,17 +42,17 @@ These are four datasets of the sample shop from the [public demo](https://demo.m
   caption="The sales dataset, in bytes of JSON"
   unit="bytes"
   bars={[
-    { name: "Whole answer", value: 60172 },
-    { name: "Outline", value: 29715, loud: true },
+    { name: "Whole answer", value: 60172, loud: true },
+    { name: "Outline", value: 29715 },
     { name: "Three fields on demand", value: 1336 },
   ]}
 />
 
 The whole answer lists every field twice, under its table and again in a flat list that also carries the long texts. That flat list is 26,061 of the 60,172 bytes. The outline keeps one entry per field, under its table.
 
-## What the outline has to hold
+## Keep what your agent needs to choose
 
-A short answer that forces a second call for every question saves nothing. So the test for each key is whether the agent needs it to choose.
+A short answer that forces a second call for every question saves you nothing. So test each key: does your agent need it to choose?
 
 - **Each metric:** name, one sentence, other names people use, and `use_instead`, the metrics it gets mistaken for and what each one shows.
 - **Each field:** name, type, one sentence and other names, under its table.
@@ -61,7 +61,7 @@ A short answer that forces a second call for every question saves nothing. So th
 - **`truncated`,** so a cut list never looks complete.
 - **`more: true`,** only on fields that have text the outline left out.
 
-`use_instead` takes the most room, 7,131 of the 12,526 bytes of metrics. We keep it, because picking the wrong metric of two look-alikes costs more than the bytes.
+`use_instead` takes the most room, 7,131 of the 12,526 bytes of metrics. We keep it, because your agent picking the wrong one of two look-alike metrics costs more than the bytes.
 
 Left out: the long explanations, what each stored value means, empty lists and the names of the underlying tables.
 
@@ -83,13 +83,13 @@ One table from the demo's answer:
 }
 ```
 
-## The rest on demand
+## Send the rest on demand
 
 The same tool takes a `fields` list, such as `["fct_orders_base__orders.time_to_ship_in_hours"]`, up to 50 names. On the sales data, one field came back in 586 bytes and three in 1,336. All 57 fields marked `more` took two calls and 26,432 bytes. Outline and all fields together are 56,147 bytes, still less than the whole answer.
 
-Say how to get more in the tool's description, or the agent won't know that `more` means anything. Ours says to call again with `fields` for the ones you picked.
+Tell your agent how to get more in the tool's description, so it knows what `more` means. Ours says to call again with `fields` for the ones you picked.
 
-This sample uses a made-up catalog of 40 fields:
+You can run this sample. It uses a made-up catalog of 40 fields:
 
 ```python
 import json, re
@@ -136,24 +136,24 @@ one field:  393 bytes
 {'fields': {}, 'not_found': ['orders.field_99']}
 ```
 
-Name what wasn't found. On the demo, `orders.channel` comes back under `not_found`, because no table there is called that. An agent that guessed a name should hear so, and not get a silent empty answer.
+Name what was missing. On the demo, `orders.channel` comes back under `not_found`, because no table there is called that. An agent that guessed a name should hear so, in place of a silent empty answer.
 
-## Cut from the answer you already have
+## Cut from the answer you have
 
 [Our outline function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/dataset-outline.ts) reads nothing. It takes the answer that was already built for this person, with access decided and hidden things removed, and only drops parts. The text on demand comes from the same answer.
 
-That means there's one set of rules about who sees what. A field you may not see and a field that doesn't exist give the same `not_found`. If you build the short form with its own query, you have two places to get access right.
+That gives you one set of rules about who sees what. A field you may not see and a field that doesn't exist give the same `not_found`. If you build the short form with its own query, you have two places to get access right.
 
-## If you also return structuredContent, shorten that too
+## Shorten your structuredContent too
 
-An MCP tool can answer with text and with `structuredContent` side by side. Codex 0.180.0 [shows the model the structured part](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/models.rs) in place of the text when there is one. A short outline as text with the whole object beside it still fills the agent's context, so put the outline in both.
+An MCP tool can answer with text and with `structuredContent` side by side. Codex 0.180.0 [shows the model the structured part](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/models.rs) in place of the text when there is one. A short outline as text with the whole object beside it still fills your agent's context, so put the outline in both.
 
-## When to send everything
+## Send everything to screens and shells
 
-Send the whole answer when something other than a model reads it. Our REST route and command line still return all of it, since a screen shows it and a shell can filter it.
+Send the whole answer when something other than a model reads it. Our REST route and command line still return all of it, since a screen shows it and you can filter it in a shell.
 
-This is for answers that describe things. For query results with many rows, return one page and a way to get the next, or a file.
+Use the outline for answers that describe things. For query results with many rows, return one page and a way to get the next, or a file.
 
-An outline also leans on good first sentences. If a field's summary doesn't say what matters, the agent may never open the rest. And it only buys so much room: 29,715 bytes is still a large answer, and a dataset twice the size would likely need a search step in front.
+An outline also leans on your first sentences. If a field's summary leaves out what matters, the agent may never open the rest. And it only buys so much room: 29,715 bytes is still a large answer, and a dataset twice the size would likely need a search step in front.
 
 The numbers here are sizes. We haven't measured whether agents pick the right metric more often with the outline, or how often they need the second call. To check yours, save one real tool answer to a file, count its bytes, and count how much of it is the same thing twice.

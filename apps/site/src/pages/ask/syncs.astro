@@ -24,15 +24,14 @@ import KeyRows from "../../components/ask/KeyRows.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureRow from "../../components/product/FeatureRow.astro";
 import FeatureRows from "../../components/product/FeatureRows.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import { LINKS } from "../../links";
 
 const title = "Syncs: trusted numbers into your team's tools | Metrics Book";
 const description =
-  "A sync sends rows from the tables your metrics come from into one tool your team works in, reviewed in git and capped per run. Metrics Book ships no destination adapter yet, so a sync can preview what it would send but not deliver.";
+  "A sync sends rows from your marts into one tool your team works in, reviewed in git and capped per run. No adapter ships yet: it previews but delivers nothing.";
 
 const today = [
   { name: "Today: a dry run", where: "counts what it would send, and sends nothing" },
@@ -169,15 +168,7 @@ const faq = [
     </FeatureRow>
   </FeatureRows>
 
-  <WorksWith
-    items={[
-      { name: "dlt", role: "Delivers through a destination" },
-      { name: "DuckDB", role: "Publishes the tables a sync reads" },
-      { name: "Cerbos", role: "Decides every sync before it reads" },
-    ]}
-  />
-
-  <SecurityGrid />
+  <Foundations worksWith={["dlt", "DuckDB", "Cerbos"]} />
 
   <Faq items={faq} />
 

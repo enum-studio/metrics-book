@@ -17,20 +17,19 @@ import CardGrid from "../../components/product/CardGrid.astro";
 import Faq from "../../components/product/Faq.astro";
 import FeatureCard from "../../components/product/FeatureCard.astro";
 import Film from "../../components/product/Film.astro";
+import Foundations from "../../components/product/Foundations.astro";
 import ItemRows from "../../components/product/ItemRows.astro";
 import type { IconName } from "../../components/product/icons";
 import Follow from "../../components/product/Follow.astro";
 import Lead from "../../components/product/Lead.astro";
 import ProductHero from "../../components/product/ProductHero.astro";
 import Shot from "../../components/product/Shot.astro";
-import SecurityGrid from "../../components/product/SecurityGrid.astro";
-import WorksWith from "../../components/product/WorksWith.astro";
 import Yours from "../../components/Yours.astro";
 import { LINKS } from "../../links";
 
 const title = "Build: let your agent build your BI, and review every change | Metrics Book";
 const description =
-  "Left alone, an agent renames things every session and ships numbers nobody tested. Metrics Book gives it one layout, written rules and tests on every change, and a person merges.";
+  "Left alone, an agent renames things and ships untested numbers. Metrics Book gives it one layout, written rules and tests, and a person merges each change.";
 
 // The first section: an agent on a blank repository, and the same agent here.
 const ways = [
@@ -219,9 +218,16 @@ const faq = [
 
   <Yours />
 
-  <WorksWith items={["dlt", "dbt Core", "DuckDB", "anfra", "Claude Code", "Codex", "Cursor", "GitHub"]} />
-
-  <SecurityGrid />
+  <Foundations worksWith={[
+      "dlt",
+      "dbt Core",
+      "DuckDB",
+      "anfra",
+      "Claude Code",
+      "Codex",
+      "Cursor",
+      "GitHub",
+    ]} />
 
   <Faq items={faq} />
 

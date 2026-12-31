@@ -11,7 +11,7 @@ Before tagging the merge commit, six things pass on that commit. Only the target
 5. The web's browser tests, on a test server: `stack/dev/test-vm.sh proof --minutes 60 <sha> -- pnpm --dir apps/web test:browser --maxWorkers 4` (The web's unit tests in two halves, below).
 6. A run of the release workflow by hand, started last: `gh workflow run release.yml --ref main -f ref=<full sha>` (Build and scan as the release does, below).
 
-Once the release workflow has published the wheel, the public demo moves to it: `stack/dev/demo.sh deploy <version>` on the demo host (Public demo, below).
+Every release ends with the public demo on it. Once the release workflow has published the wheel and the images, the demo moves with `stack/dev/demo.sh deploy <version>` on the demo host, and someone uses it as a visitor ([Use it as a visitor](../operations/public-demo.md#use-it-as-a-visitor)). No release needs a question of its own for this: a maintainer decided on 29 December 2026 that the demo always moves with a new release. The release is not done before the visit is. Then the older stacks go: the one the demo just left stays as the way back, and every stack before it is removed without asking.
 
 No full suite runs at a release. `release.py verify --heavy` runs one when a maintainer asks for it: `uv run --frozen mb check --all --json`, then `uv run --frozen pytest stack/e2e -q -n 4 --dist loadgroup`, stopping at a failure.
 Both use `release_proof_environment()` with `MB_TEST_ROTATION=all`,
@@ -84,6 +84,8 @@ A pytest file counts as run when every test that `pytest --collect-only` finds i
 
 **`release.py pytest-runs <version>` does the same comparison for every Python test file, and refuses nothing.** It takes the same `--results` folders. A few tests outside the security files read the history as well as the files, so their pass on another commit is evidence, not proof. Its list comes from `pytest --collect-only`, one area at a time, not from a file name pattern: on 23 December 2026 a hand-made list held only `test_*.py` and left out `rollback_test.py`. It names the files that failed, ran in part or did not run, and the files that define a test and that pytest cannot collect, such as a site test before the site is built. A release does not need them all green, so the result goes into the release's evidence. It does not cover Vitest files.
 
+**`release_parts.py` splits those files into server runs.** Lists made by hand put files that share a started stack into different runs, and each run then started the stack and ran its chain again; a list also left files out. `uv run --frozen python apps/cli/scripts/release_parts.py <version> --timings <folder>` prints one `test-vm.sh proof` command for each part, the longest first, from the times in earlier result folders. Its files are the Python ones `security-runs` asks for, or with `--every` all that pytest names but the two tests that spend money on a real account, which only a maintainer runs. It prints what it leaves out, with why. The commands run the tests as a branch's proof does, not with the full case lists of `verify --heavy`. The Vitest files are not in it. It runs nothing and decides nothing: `security-runs` still says what ran.
+
 Stops being right when the release workflow runs the security tests itself.
 
 ## No merge queue
@@ -109,6 +111,18 @@ Stops being right when PyPI resolves repository paths itself, or the README and 
 **Ship versioned docs as a release asset and a manifest.** `apps/site/docs-versions.json` holds a SHA-256 for each archive. Dokploy builds metricsbook.io from `main`, so the release workflow cannot write to the site's disk.
 
 Stops being right when the release builds and deploys the site itself.
+
+## Pages that go live on a later day
+
+**One image of metricsbook.io holds the site of every scheduled day, and nginx picks one by the clock.** A post or a glossary word names its day in `published`. The build makes today's site, then the site of each later day on which a page goes live, and keeps only the files that differ: an edition. nginx serves an edition's files from 06:00 UTC on its day, and today's files for the rest. `apps/site/AGENTS.md` says how to schedule a page.
+
+We left out a rebuild on a timer. It needs a secret that can start a deploy, and a machine or a workflow that is up at that hour, so a missed run is a page that never comes. The image build would also reuse its cached layer, because no file has changed, and publish nothing. With editions, all that can fail does so when the site is built, before anything is deployed: a dead link, a missing `related` page or a day too far ahead. GitHub's checks do not build the site, so whoever schedules a page builds it before the merge.
+
+What it costs: each scheduled day builds the site once more, which takes one to two seconds, three at a time. Each edition holds every page that came before it, so the image grows with the square of the days. 32 days with one post each added 17 seconds and 45 MB, so a page may be scheduled at most 90 days ahead (`MAX_DAYS_AHEAD`). The pages that are due are in the image and in the public repository before their day. The server answers 404 for them, which keeps them out of search results and does not make them secret.
+
+A file of an edition has the edition's own hour as its modified time. nginx makes `ETag` and `Last-Modified` from the time and the size, and pages and lists carry `Cache-Control: no-cache`, so a browser that holds yesterday's list asks and gets the new one, also when both are equally long.
+
+Stops being right when the site is no longer static files behind our own nginx, when a page must stay secret until its day, or when one build of the site takes minutes.
 
 ## Publishing to PyPI
 
