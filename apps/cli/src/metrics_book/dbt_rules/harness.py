@@ -29,6 +29,7 @@ from sqlglot import exp
 from metrics_book import lake
 from metrics_book.agent_evals.process import run_command
 from metrics_book.checks.registry import CHECK_DEADLINE_SECONDS, check_deadline
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_packages import (
     package_git_environment,
     read_declarations,
@@ -441,6 +442,7 @@ def dev_harness(
                 "DBT_TARGET_PATH": str(state / "target"),
                 "DBT_LOG_PATH": str(state / "logs"),
                 "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+                **NO_DOTENV,
                 "PYTHONHASHSEED": "0",
                 "RUNTIME__DLTHUB_TELEMETRY": "false",
                 "MB_RUN_ID": run_id,
