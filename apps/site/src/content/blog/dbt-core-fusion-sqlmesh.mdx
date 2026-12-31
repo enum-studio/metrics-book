@@ -1,107 +1,92 @@
 ---
 title: "dbt Core vs dbt Fusion vs SQLMesh"
-description: "See which build and licence each dbt name installs, and pick between dbt Core, dbt v2, dbt OSS and SQLMesh. With one small project run through three of them."
+description: "Install dbt Core 1.12 for now. See what each dbt name and licence gives you, and how dbt v2, dbt OSS and SQLMesh did on the same small project."
 headline: "dbt Core vs dbt Fusion vs SQLMesh"
-lede: "Pick the right one for your project, and know which licence each install command gives you."
+lede: "Know what to install, which licence comes with it and what to check before you switch."
 topic: Choosing tools
 published: 2026-12-30
 related: [blog/dbt-state-modified-misses, blog/sqlglot-column-lineage-slow, glossary/bi-as-code]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-You type `pip install dbt` and want to know what you got. It's dbt v2 under dbt Labs' own [product licence](https://www.getdbt.com/dbt-product-license-agreement). `pip install dbt-core` still gives you the Python dbt, version 1, under Apache 2.0, and the open-source v2 is a third name, `dbt-oss`. SQLMesh is a different tool with a similar job, and if you point it at your dbt project, your dbt unit tests don't run and nothing tells you.
+dbt is the tool many data teams use to turn raw data into clean tables. You write each table as a file of SQL, and dbt builds them in the right order and tests them. Since September 2026 there are two generations of it, under names that are easy to mix up.
 
-If your project works today, staying on dbt Core 1.12 is a fair choice for now. dbt lists [active support for it until 15 July 2027](https://docs.getdbt.com/docs/dbt-versions/core). We're on 1.12 too, in our open-source data stack, Metrics Book.
+Our pick for your team is dbt Core 1.12, the Python version under the Apache 2.0 licence. It's what we run in Metrics Book, our own open-source data stack. It gives you a supported version until 15 July 2027, and it did things in our tests that dbt OSS and SQLMesh didn't.
 
-## Match each name to its build
+This one command installs it for DuckDB. Swap the second name for your own warehouse, such as `dbt-postgres`.
 
-Versions are what PyPI gave on 29 December 2026.
+```text
+pip install "dbt-core~=1.12.0" dbt-duckdb
+```
+
+## Pick the tool that fits your team
+
+- **Your project works, or you're starting one and want the fewest surprises:** dbt Core 1.12.
+- **Your project is large, on a supported warehouse, and you want editor help:** dbt v2, if your company accepts its licence.
+- **You want the new engine as open source only:** dbt OSS v2.
+- **You try changes beside production every day:** SQLMesh.
+- **You want dbt 1.12 set up with loading, metrics, reports and access on one server:** Metrics Book.
+
+## Know what you're choosing
+
+The thing you install decides how your SQL is read, which warehouses it reaches, and which of your tests run. A wrong pick rarely shows on day one. It shows when a number is off and you learn that a check you relied on never ran.
+
+Agents make this matter more. Claude Code or Codex can write a stack of models in an afternoon, and your tests are what stands between those models and your reports. So pick the tool whose checks you've watched catch a mistake.
+
+Tools for reading the result, such as your BI tool, are a separate choice. This guide is about what builds the tables.
+
+## Match each name to what you get
+
+These are the versions PyPI gave on 31 December 2026.
 
 | You type | You get | Licence | Version |
 |---|---|---|---|
-| `pip install dbt-core dbt-duckdb` | dbt Core v1, in Python | Apache 2.0 | 1.12.8 |
-| `pip install dbt` | dbt v2, the default | dbt Product Licensing Agreement | 2.0.20 |
+| `pip install dbt-core` | dbt Core v1, in Python, plus an adapter you add | Apache 2.0 | 1.12.8 |
+| `pip install dbt` | dbt v2, the new engine with extra features | dbt's own product licence | 2.0.20 |
 | `pip install dbt-oss` | dbt OSS, also called dbt Core v2.0 | Apache 2.0 | 2.0.15 |
-| `pip install sqlmesh` | SQLMesh, in Python | Apache 2.0 | 0.237.0 |
+| `pip install sqlmesh` | SQLMesh, a different tool with a similar job | Apache 2.0 | 0.237.0 |
 
-Fusion is the name of the new engine, written in Rust, that v2 runs on. [dbt Labs describes](https://docs.getdbt.com/blog/dbt-core-v2-is-here) two builds of it: one with some proprietary code, and one that is all open source. dbt uses the name Fusion for the first one too, and it's what you now install as `dbt`.
+The short command is the trap. `pip install dbt` gives you the proprietary build. Its [licence](https://www.getdbt.com/dbt-product-license-agreement) says that downloading or using it means you agree.
 
-The [install page](https://docs.getdbt.com/docs/local/install-dbt-v2) lists what it adds: SQL analysis, editor features and `dbt lint`. Both builds are free to run. Features of the dbt platform need a sign-in.
+Three words cause most of the confusion:
 
-The licence says that downloading or using the product means you agree to it. And the `dbt` and `dbt-oss` packages on PyPI are small stubs that download the real program while they install, from dbt's server and from GitHub. So if you use a mirror of PyPI, you need more than that.
+- **v1 and v2** are generations. v1 is written in Python. v2 is rewritten in Rust, a language that runs much faster.
+- **Fusion** is the name of the new engine. dbt Labs [describes two builds of it](https://docs.getdbt.com/blog/dbt-core-v2-is-here), one with some proprietary code and one made of open source only. The first is what you install as `dbt`.
+- **The dbt platform** is dbt Labs' hosted service. It's a place to run dbt, and you pay for it [by the seat and by usage](https://www.getdbt.com/pricing).
 
-## Pick your tool from one table
+One more thing matters if you build offline or through your own package mirror. The `dbt` and `dbt-oss` packages on PyPI are small stubs that download the real program while they install.
+
+## Ask six questions before you choose
+
+1. **Which licence does your company accept?** Ask before anyone installs, since downloading counts as agreeing.
+2. **Is your warehouse supported today?** Check the list for your version, rather than the list for dbt as a whole.
+3. **Do you have Python models or plugins?** These are the parts most likely to stop a move.
+4. **Which of your tests will run?** Break one on purpose and watch.
+5. **What gets downloaded when it runs?** A build server without internet needs everything beforehand.
+6. **How long is it supported?** Put the date where your team will see it.
+
+## Compare the four
 
 | Tool | Best for | Watch out for | Price | Licence |
 |---|---|---|---|---|
-| dbt Core v1 | A project that works, Python models on DuckDB, Postgres | Support date in July 2027 | Free | Apache 2.0 |
-| dbt v2 | Speed and editor help on a supported warehouse | Proprietary; some features need an account | Free to run | dbt's own |
-| dbt OSS v2 | Apache only, on the new engine | No Python models on DuckDB; downloads its DuckDB driver | Free | Apache 2.0 |
-| SQLMesh | Trying a change next to production | Another way of working; on a dbt project, no unit tests run | Free | Apache 2.0 |
+| dbt Core 1.12 | A project that has to work today | Active support ends 15 July 2027 | Free | Apache 2.0 |
+| dbt v2 | Speed and editor help on a supported warehouse | Proprietary; platform features need an account | Free to run | dbt's own |
+| dbt OSS v2 | Open source on the new engine | No Python models on DuckDB and no Postgres yet, in our tests | Free | Apache 2.0 |
+| SQLMesh | Trying a change next to production | A dbt project moved over ran no unit tests | Free | Apache 2.0 |
 
-We ran dbt Core v1, dbt OSS and SQLMesh. We didn't run the proprietary dbt v2, since installing it accepts its licence, so what you read about it here comes from dbt's pages.
+We ran dbt Core, dbt OSS and SQLMesh. We didn't run the proprietary dbt v2, since installing it accepts its licence. What you read about that one comes from dbt's pages.
 
-## Test one small project in each
+## Check your unit tests before you switch
 
-The project is four orders, one of them a test order, and a model that sums the paid ones by day. It has two column tests and one unit test (the script below leaves the column tests out). dbt Core 1.12.8 and dbt OSS 2.0.15 ran the same files and passed all of it.
+A unit test gives a model a few made-up rows and says what should come out. Ours guards one rule: test orders stay out of sales.
 
-You see the difference when you move the project to SQLMesh, which can [read a dbt project](https://sqlmesh.readthedocs.io/en/stable/integrations/dbt/). This script makes the unit test wrong on purpose: it expects 123456 where the answer is 10. It needs `uv`, and it takes about a minute.
+We made a small shop project with four orders, one of them a test order, and a model that sums the paid ones by day. Then we made the unit test wrong on purpose. It expects 123456 where the answer is 10.
 
-```bash
-mkdir shop-test && cd shop-test
-export DO_NOT_TRACK=1 SQLMESH__DISABLE_ANONYMIZED_ANALYTICS=true
-uv venv -q -p 3.12 venv
-uv pip install -q -p venv dbt-core==1.12.8 dbt-duckdb==1.12.0 "sqlmesh[dbt]==0.237.0" duckdb==1.5.6
-mkdir models seeds
-cat > dbt_project.yml <<'END'
-name: shop
-version: "1.0"
-profile: shop
-END
-cat > profiles.yml <<'END'
-shop:
-  target: dev
-  outputs:
-    dev: {type: duckdb, path: shop.duckdb}
-END
-cat > seeds/orders.csv <<'END'
-order_id,order_date,status,amount
-1,2026-12-01,paid,100
-2,2026-12-01,paid,50
-3,2026-12-02,test,999
-4,2026-12-02,paid,80
-END
-cat > models/daily_sales.sql <<'END'
-select order_date, sum(amount) as sales
-from {{ ref('orders') }}
-where status = 'paid'
-group by order_date
-END
-cat > models/schema.yml <<'END'
-unit_tests:
-  - name: test_orders_are_left_out
-    model: daily_sales
-    given:
-      - input: ref('orders')
-        rows:
-          - {order_date: "2026-12-01", status: paid, amount: 10}
-          - {order_date: "2026-12-01", status: test, amount: 999}
-    expect:
-      rows:
-        - {order_date: "2026-12-01", sales: 123456}
-END
+dbt Core 1.12.8 stopped at it, with `FAIL 1` and `ERROR=1`. So did dbt OSS 2.0.15.
 
-echo "== dbt"
-venv/bin/dbt build --profiles-dir . | grep -E 'FAIL|Done\.'
-rm -rf shop.duckdb target
-echo "== SQLMesh"
-venv/bin/sqlmesh init -t dbt > /dev/null
-venv/bin/sqlmesh test && echo "sqlmesh test: exit 0"
-echo y | venv/bin/sqlmesh plan 2>/dev/null | grep -E 'main\.|FAIL'
-```
-
-dbt stops at the unit test, with `FAIL 1` and `ERROR=1`. SQLMesh says nothing about it: `sqlmesh test` exits with 0, and `plan` builds the seed and the model.
+Then we pointed SQLMesh at the same project, since it can [read a dbt project](https://sqlmesh.readthedocs.io/en/stable/integrations/dbt/). `sqlmesh test` ended with exit 0, which means success. `sqlmesh plan` went on to build the data and the model. It said nothing about the test.
 
 <Flow
   caption="The same dbt project, with a unit test made wrong on purpose."
@@ -112,67 +97,136 @@ dbt stops at the unit test, with `FAIL 1` and `ERROR=1`. SQLMesh says nothing ab
   ]}
 />
 
-If your unit tests are what guards a number, check this before any move. SQLMesh has [its own unit tests](https://sqlmesh.readthedocs.io/en/stable/concepts/tests/), and its dbt guide says to put them in a `tests` folder. With 0.237.0 that had no effect for us: a test we made wrong on purpose was never run on the dbt project, and dbt OSS then refused the project because of the extra file.
+SQLMesh has unit tests of its own, and its guide says to put them in a `tests` folder. With 0.237.0, one we added to the dbt project and made wrong was never run either. The extra file also made dbt OSS refuse the whole project.
 
-The test ran only once we had rewritten the project in SQLMesh's own format. So count your unit tests as part of a full move. dbt's data tests did run, as SQLMesh's audits.
+The test ran once we had rewritten the project in SQLMesh's own format. So if unit tests guard your numbers, plan to rewrite them as part of any move. Your dbt data tests, such as "this column is never empty", did run.
 
-## dbt Core v1
+## 1. dbt Core 1.12, our pick
 
-**What it is.** The Python program most projects run today, with an adapter for your warehouse installed beside it.
+dbt Core is the Python program most dbt projects run today, with an adapter for your warehouse installed beside it.
 
-**What sets it apart.** You get what grew up around it: Python models, plugins and many adapters. On the small test project a Python model built on DuckDB, and so did a model in an attached DuckLake.
+**Why it's good.** Your project, your packages and your habits already fit it. It's open source all the way, so your company has no new terms to read. And you get adapters from dbt, partners and [the community](https://docs.getdbt.com/docs/supported-data-platforms), as separate packages you pin yourself.
 
-**Who it's for.** You have a working project that serves you this quarter.
+### What it did that the others couldn't yet
 
-**Who it isn't for.** You're starting a long-lived project now and want to skip a migration. `dbt --version` on 1.12.8 tells you to use v2 for new projects.
+We ran these on small projects on 29 December 2026. We didn't test dbt Core without internet. That cell follows from how pip installs it.
 
-Before you move, run `dbt parse --use-v2-parser` on 1.12. dbt Labs gives it as [the check that your project will parse](https://docs.getdbt.com/blog/dbt-core-v2-is-here). It lets some things through: our DuckDB Python model passed it, and v2 then refused to build it. So also run a full `dbt build` with v2 on a copy.
+| What you might need | dbt Core 1.12 | What the newer tool did |
+|---|---|---|
+| A Python model on DuckDB | Built it | dbt OSS refused it |
+| A Postgres warehouse | Works | dbt OSS said the adapter isn't supported yet |
+| Your memory limit in the DuckDB profile | Applied it | dbt OSS built without it, and said nothing |
+| A first build without internet | DuckDB arrives with pip, so no driver to fetch | dbt OSS failed while fetching its DuckDB driver |
+| Your unit tests, on a dbt project | Ran them | SQLMesh ran none |
 
-## dbt v2 and dbt OSS v2
+The third row is the one we'd read twice. dbt's profile has a part called `config_options`, where you can set how DuckDB starts. dbt OSS 2.0.15 [ignores it](https://github.com/dbt-labs/dbt/issues/16926), and the build succeeds with DuckDB's own defaults. We set our memory limit and other safety settings there. The issue was still open on 31 December, with a fix proposed.
 
-**What it is.** The rewrite in Rust. One install, with the adapters inside.
+The DuckDB version matters too. On its own, dbt OSS downloaded DuckDB 1.5.4. A setting can point it at your own copy, and we built without internet that way. Nobody has built our server image like that yet. With dbt Core you install the version you tested, and you're done.
 
-**What sets it apart.** `dbt` adds the proprietary layer, with SQL analysis, editor features and `dbt lint`. `dbt-oss` is the same runtime without those. Your commands and project files look as before.
+### How long you have
 
-**What we saw with dbt OSS 2.0.15.** Our small project ran unchanged. Three things behaved differently from what you may be used to.
+dbt lists [active support for 1.12 until 15 July 2027](https://docs.getdbt.com/docs/dbt-versions/core), and 1.13 is in beta. dbt v2.0 is listed until 13 September 2027, only two months longer. Each minor version gets about a year, so plan to move forward yearly whichever you pick.
 
-It downloads the DuckDB driver the first time it connects, DuckDB 1.5.4 on that day, whatever version of DuckDB you have installed. With a new home folder and the network off, `dbt build` failed with `Failed to load duckdb driver from name, then failed to load it from the CDN`. `dbt parse` and `dbt compile` passed and downloaded nothing, so they won't fill the cache for you.
+### Where it's set up for you
 
-In a container, run `dbt debug` with your profile while you build the image, as the user that will run dbt. It fetched the driver into that user's cache folder.
+Metrics Book is a free, open-source data stack, under Apache 2.0, that runs on one server. We make it. It has dbt Core 1.12 in it already, beside the loading, the tables, the metrics, the reports and the access rules.
 
-A Python model stopped with `Python models are not supported for duckdb adapter`.
+<Shot
+  shot="tests"
+  alt="A dbt model in Metrics Book with its six tests and whether each passed in the latest build."
+/>
 
-A Postgres profile stopped with `The 'postgres' adapter is not yet supported by dbt`. The message offers a variable for experimental adapters, and says they aren't for production.
+Here's what you get around dbt, with each point in the docs:
 
-**Who it's for.** Your project is on a supported warehouse (Snowflake, Databricks, Redshift, BigQuery and DuckDB, with Spark in preview and ClickHouse in beta) and large enough that parsing and compiling are slow. Pick `dbt-oss` if your company allows open-source licences only. We didn't time v1 against v2: a project this small says nothing about it.
+- **A failed test keeps old numbers in place.** New tables are [published only when the build passed](/docs/concepts/how-it-works/), so your colleagues keep reading the last good ones.
+- **You rebuild what changed.** Ask for changed models and what depends on them, and a run [builds just those](/docs/guides/operating/#build-only-what-changed).
+- **You can follow a column.** Choose it in the catalog and see its path from the source to the finished table. We build that with SQLGlot, an open-source library.
+- **The versions are pinned for you.** You get dbt, the adapter and DuckDB as one tested release of the stack.
 
-**Who it isn't for.** You have Python models or dbt-duckdb plugins on DuckDB, or Postgres as your warehouse. Or you build offline and can't bake the driver in.
+It also spares you other bills. Take 1 TB of data and 3,000 questions a day. Fivetran, dbt's Starter plan and BigQuery come to about $1,454 a month before you pay for a BI tool, against $70 for our server. [See how we count it](/compare/data-stack/). You can lower their figure with free tools, and you run our server yourself.
 
-## SQLMesh
+### What we gave up
 
-**What it is.** A transformation tool of its own, first built by Tobiko Data. Fivetran, which also owns dbt Labs since [June 2026](https://www.getdbt.com/blog/fivetran-dbt-labs-complete-merger-to-create-the-data-infrastructure-for-trusted-ai-agents), [gave SQLMesh to the Linux Foundation](https://www.linuxfoundation.org/press/linux-foundation-welcomes-sqlmesh-project) in March.
+Staying on v1 has a cost, and you should know it. dbt Labs describes [big gains in parse time](https://docs.getdbt.com/blog/dbt-core-v2-is-here) for v2, the step where dbt reads your whole project before it runs. On a large project you wait longer with us. We didn't time it, since four orders say nothing about speed.
 
-**What sets it apart.** It keeps state: which version of each model exists, and for which dates. An [environment is a set of pointers](https://sqlmesh.readthedocs.io/en/stable/concepts/environments/) to those tables, so your `dev` copy only computes what you changed.
+You also go without the editor help of the new engine, and without the way SQLMesh keeps test copies for you.
 
-We wrote the project again in SQLMesh's own format, changed `status = 'paid'` to `status <> 'test'`, and ran `sqlmesh plan dev`. Before touching anything it ran the unit test, showed the SQL difference and said:
+### What would change our mind
 
-```text
-Directly Modified: shop__dev.daily_sales (Breaking)
-```
+We [decided to stay on 1.12](https://github.com/enum-studio/metrics-book/blob/main/docs/decisions/dbt_version.md) and to decide again by 1 March 2027. If we move, it'll be to dbt OSS, the open source build.
 
-When we broke the unit test there, `plan` stopped with `Cannot generate plan due to failing test(s)`.
+We'll plan that move when v2 gives us three things:
 
-**Who it's for.** Your team's pain is testing a change against real data, or rebuilding large incremental tables.
+- The DuckDB settings we rely on, applied as the connection opens.
+- A build of our server image with our DuckDB version, which needs no internet to run.
+- A clean check and then a full build of our example project.
 
-**Who it isn't for.** You want to keep your dbt project as it is. Read the [list of what differs](https://sqlmesh.readthedocs.io/en/stable/integrations/dbt/), including incremental models, which need small changes. It also adds state tables that you have to keep and back up. And its 0.237.0 asks for DuckDB below 2.
+**Choose it if** your project works, you need Python models or Postgres, or you want to move when the gaps have closed.
 
-## Choose the one for your project
+## 2. dbt v2, the fast one with extras
 
-- **Choose dbt Core v1** if your project works, or you need Python models on DuckDB, or Postgres. Put a date in the calendar well before July 2027.
-- **Choose dbt OSS v2** if you want the new engine under Apache 2.0, your warehouse is supported and a full build on a copy passes.
-- **Choose dbt v2** if you want the SQL analysis and editor features and your company accepts its licence.
-- **Choose SQLMesh** if environments and state solve a problem you have today, and you'll move the whole project to its format, unit tests included.
+This is what `pip install dbt` gives you. It's one program with the warehouse adapters inside, so there's no adapter to install beside it.
 
-We decided on 29 November to [stay on v1 and look again by 1 March 2027](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/dbt_version.md). One reason was that v2 couldn't attach a DuckLake. That has changed: dbt OSS 2.0.15 attached one and built a table in it, in our small project.
+**Why it's good.** dbt Labs says it reads your project much faster, and it understands your SQL while you type. dbt's [feature page](https://docs.getdbt.com/docs/fusion/fusion-availability) lists a linter, which checks your SQL's style, hints in your editor, and column lineage, which shows where each column came from. It runs on Snowflake, BigQuery, Databricks, Redshift and DuckDB, with Spark in preview and ClickHouse in beta.
 
-Two other reasons still hold. Our team wants every program we run pinned, and v2 picks its own DuckDB driver. And it ignores `config_options` in a DuckDB profile without a word ([open issue](https://github.com/dbt-labs/dbt/issues/16926)). We set our memory limit there, and v2 built with DuckDB's default instead. If you use `config_options`, check that before you move.
+**Where our pick is better.** You can read all the code of dbt Core, and this build has proprietary parts. Its licence bars taking it apart to see the source. Some features need a sign-in to the dbt platform. And it [fetches its database drivers on first run](https://docs.getdbt.com/docs/dbt-versions/core-upgrade/upgrading-to-v2), so a server without internet needs them prepared.
+
+**Choose it if** parsing and compiling a large project costs your team real time, your warehouse is on the list, and your company is happy with the terms.
+
+## 3. dbt OSS v2, the new engine in the open
+
+This is the same Rust engine built from the open source code, under Apache 2.0.
+
+**Why it's good.** You get the speed of the new engine without the proprietary layer. Our small project ran unchanged: same files, same commands, and all its tests passed. It also loaded DuckLake, a way of keeping tables as files, and built a table in it.
+
+**Where our pick is better.** Three things in the table above stopped us: the ignored settings, the refused Python model and Postgres. It also lacks what `dbt` adds, namely the SQL analysis, the editor features and `dbt lint`, as its [install page](https://docs.getdbt.com/docs/local/install-dbt-v2) says.
+
+Watch the first run in a container. `dbt parse` and `dbt compile` passed without fetching the DuckDB driver, so they won't prepare it. Run `dbt debug` with your profile while you build the image, as the user who will run dbt.
+
+**Choose it if** you want the new engine as open source, your warehouse is supported, and a full build on a copy of your project passes.
+
+## 4. SQLMesh, for trying changes cheaply
+
+SQLMesh is a tool of its own. Fivetran, which also owns dbt Labs, [gave it to the Linux Foundation](https://www.linuxfoundation.org/press/linux-foundation-welcomes-sqlmesh-project) in March 2026.
+
+**Why it's good.** With dbt Core you can read unchanged tables from production with [`--defer`](https://docs.getdbt.com/reference/node-selection/defer). SQLMesh goes further. It remembers which version of each model exists and for which dates. So a test environment can [point at tables that already exist](https://sqlmesh.readthedocs.io/en/stable/concepts/environments/), and computes only what you changed. It also reads your SQL well enough to follow columns, and to sort a change into breaking or not.
+
+We changed one filter, from paid orders to all orders except tests, in a project in SQLMesh's format. `sqlmesh plan dev` ran the unit test first, showed the difference in the SQL and marked the model as a breaking change. When we broke the test there, it stopped with `Cannot generate plan due to failing test(s)`. That's a lovely way to work.
+
+**Where our pick is better.** Your dbt project doesn't move over whole. Unit tests are the part we saw go quiet, and its [dbt guide](https://sqlmesh.readthedocs.io/en/stable/integrations/dbt/) says some incremental models need changes. It keeps state tables that you look after and back up. Its 0.237.0 release also asks for a DuckDB older than 2.
+
+**Choose it if** testing changes against real data, or rebuilding very large tables, is your team's daily pain, and you'll move the whole project to its format.
+
+## Decide differently if you're starting fresh
+
+A new project has nothing to lose in a move, and that changes the sum. dbt Core 1.12.8 says so itself: run `dbt --version` and it tells you to use v2 for new projects.
+
+Take that advice if all of these are true for your team. Your warehouse is on v2's list, you write models in SQL only, and your build server can fetch what it needs. Then you skip a migration later.
+
+We'd still start on 1.12 if any one of them is false. A migration of a young project is small work, and a missing adapter stops you on the first day.
+
+Whatever you pick, keep the project easy to move. Write SQL models where you can, fix warnings as they come and write a unit test for each rule your business would argue about. Those tests are what you'll trust on the day you switch.
+
+## Try a move this week
+
+You can find out where you stand without touching production.
+
+1. **Write down your versions.** dbt, the adapter and the warehouse. Pin all three.
+2. **Ask dbt 1.12 about v2.** `dbt parse --use-v2-parser` is dbt Labs' own [check that your project will parse](https://docs.getdbt.com/blog/dbt-core-v2-is-here).
+3. **Then run a full build on a copy.** Parsing lets things through. Our Python model passed that check, and dbt OSS then refused to build it.
+4. **Break one unit test on purpose.** See whether the new tool stops.
+5. **Read your settings back.** If you set limits in your profile, ask the warehouse what it's using.
+6. **Compare the numbers.** Build the same tables with both and set the totals side by side.
+
+## Know what you take on by staying
+
+- **A date.** Active support for 1.12 ends on 15 July 2027. Start the move months before.
+- **A clean project.** v2 drops everything dbt has marked as outdated. Fix each warning when it appears, and you'll have less to do later.
+- **Care with new features.** Each Python model or plugin you add makes the move harder.
+- **A second look.** These tools change monthly. A gap we found in December may be closed by spring.
+
+To see dbt 1.12 with its tests and reports around it, [open the live demo](https://demo.metricsbook.io/) without signing in, or [set up the sample shop](/docs/quickstart/) on your own computer.
+
+## See what we ran and what we read
+
+We ran the four-order project on dbt Core 1.12.8, dbt OSS 2.0.15 and SQLMesh 0.237.0, on a Mac, on 29 December 2026. We also tried Python models, Postgres, settings and a first run without internet. We didn't run Linux, a cloud warehouse, a speed test or the proprietary dbt v2. Versions, support dates and the open issue we read again on 31 December.

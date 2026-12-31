@@ -133,7 +133,7 @@ Here's what the steps before the report cost for 1 TB of data and 3,000 question
 | Step | A tool for it | A month | In Metrics Book |
 |---|---|---|---|
 | Load the data | [Fivetran](https://www.fivetran.com/pricing), four common sources | $511 | Included |
-| Build the tables | [dbt](https://www.getdbt.com/pricing), one developer | $100 | Included |
+| Build the tables | [dbt](https://www.getdbt.com/pricing) Starter, one seat | $100 | Included |
 | Store it and answer | BigQuery, [as we count it](/docs/cost/) | $843 | Included |
 | **Before the first report** | Three tools | **$1,454** | **$70 for the server** |
 
@@ -154,7 +154,7 @@ Now add the BI tool on top.
 
 The gap grows with every question. An agent can send 30 queries for one answer. At 30,000 queries a day, BigQuery alone costs about $5,787 a month, and our server costs $207.
 
-**What makes the others cheaper.** You can load with a free tool, run dbt yourself, and let a cache answer some questions. Power BI can keep a copy of the data, and then opening a report doesn't reach BigQuery. Lightdash also has a free version you host, with fewer features. Rill and Evidence answer from a copy of their own, so they aren't in the chart. They cost $1,500 and $2,500 a month for 50 people, before computing time at Rill.
+**What makes the others cheaper.** You can load with a free tool, run dbt yourself, and let a cache answer some questions. dbt's free plan covers one developer and 3,000 model builds a month, which takes $100 off. Power BI can keep a copy of the data, and then opening a report doesn't reach BigQuery. Lightdash also has a free version you host, with fewer features. Rill and Evidence answer from a copy of their own, so they aren't in the chart. They cost $1,500 and $2,500 a month for 50 people, before computing time at Rill.
 
 **What our price leaves out.** The hosted tools include hosting and support. With us, the time to set up and run the server is yours. [Work out your own cost](/docs/cost/).
 
