@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from metrics_book.dbt_packages import import_dbt
 from metrics_book.dbt_paths import (
     check_dbt_paths,
     check_document,
@@ -49,6 +50,7 @@ INPUTS_FILE = "compile.json"
 def dbt_document(root: Path, project: Path) -> object:
     """The dbt_project.yml as dbt itself loads it, before it renders any Jinja, whose
     result may differ at run time. RefusalError when dbt cannot load it."""
+    import_dbt()
     from dbt.config.project import load_raw_project
 
     try:

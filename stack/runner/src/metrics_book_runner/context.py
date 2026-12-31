@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from metrics_book.dbt_profile import NO_DOTENV
 from metrics_book.output import codes
 from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY
@@ -102,11 +103,12 @@ STEP_ENVIRONMENT_NAMES = {
             "DBT_SEND_ANONYMOUS_USAGE_STATS",
             # "false" for a build of no node (dbt_select.QUIET).
             "DBT_ENGINE_WARN_ERROR",
+            *NO_DOTENV,
         }
     ),
     # dbt docs generate for the catalog: it passes its profile as an argument
     # and reads the served run, so it needs no profiles directory of its own.
-    "lineage": frozenset({"MB_RUN_ID", "DBT_SEND_ANONYMOUS_USAGE_STATS"}),
+    "lineage": frozenset({"MB_RUN_ID", "DBT_SEND_ANONYMOUS_USAGE_STATS", *NO_DOTENV}),
 }
 
 

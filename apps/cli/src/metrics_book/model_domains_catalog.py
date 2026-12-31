@@ -37,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book.dbt_profile import STAND_IN_ENVIRONMENT, stand_in_target
+from metrics_book.dbt_profile import NO_DOTENV, STAND_IN_ENVIRONMENT, stand_in_target
 from metrics_book.output import codes
 from metrics_book.project import STACK_FILE, parse_stack
 from metrics_book.project.domain_exposure import (
@@ -218,6 +218,7 @@ def compiled_manifest(root: Path, warehouse: str | None = None) -> Mapping[str, 
             "DBT_LOG_PATH": str(state / "logs"),
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
             **STAND_IN_ENVIRONMENT,
+            **NO_DOTENV,
             # The template's macros read a run's id; the nil uuid names no run.
             "MB_RUN_ID": "00000000-0000-0000-0000-000000000000",
         }

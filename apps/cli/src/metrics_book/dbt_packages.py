@@ -7,8 +7,8 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Mapping
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from dataclasses import asdict
 from functools import cache
@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from metrics_book.dbt_profile import NO_DOTENV
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal, parse_yaml
@@ -27,14 +28,37 @@ from metrics_book.project.syncs import safe_input
 DBT_IMPORT_LOCK = threading.Lock()
 
 
+@contextmanager
+def _no_dotenv() -> Iterator[None]:
+    # Only the first import loads the file. Later calls leave the environment alone:
+    # another thread may be copying it for a child.
+    if "dbt.cli.main" in sys.modules:
+        yield
+        return
+    before = {name: os.environ.get(name) for name in NO_DOTENV}
+    os.environ.update(NO_DOTENV)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def import_dbt() -> None:
     """Import the dbt modules this file uses, one thread at a time.
 
     dbt's modules import each other in a cycle, so two threads importing them
     for the first time at once can deadlock, and Python then raises in one of
     them. The e2e controller builds several projects' images in threads.
+
+    These modules import dbt's command line, which loads a dotenv file into this
+    process, and every child started later would inherit what it holds. So this is
+    the only place mb imports that command line, with the loading turned off.
     """
-    with DBT_IMPORT_LOCK:
+    with DBT_IMPORT_LOCK, _no_dotenv():
         import dbt.config.project
         import dbt.config.renderer
         import dbt.contracts.project
