@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from metrics_book.dbt_profile import NO_DOTENV
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.output import codes
 from metrics_book.project import Project
 from metrics_book.project.pipelines import PSEUDONYMIZE_KEY

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from metrics_book.dbt_profile import NO_DOTENV
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.output import codes
 from metrics_book.output.refusal import RefusalError, refuse
 from metrics_book.project import ProjectError, as_refusal, parse_yaml

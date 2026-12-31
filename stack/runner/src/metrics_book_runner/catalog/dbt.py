@@ -27,7 +27,8 @@ from metrics_book.column_lineage import (
     UnresolvedColumn,
     column_edges,
 )
-from metrics_book.dbt_profile import NO_DOTENV, write_profile
+from metrics_book.dbt_dotenv import NO_DOTENV
+from metrics_book.dbt_profile import write_profile
 from metrics_book.project.column_tags import SQL_LEFT_OUT
 from metrics_book.project.labels import meta_labels
 from metrics_book.project.profile_settings import (

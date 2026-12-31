@@ -29,6 +29,7 @@ from sqlglot import exp
 from metrics_book import lake
 from metrics_book.agent_evals.process import run_command
 from metrics_book.checks.registry import CHECK_DEADLINE_SECONDS, check_deadline
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_packages import (
     package_git_environment,
     read_declarations,
@@ -38,7 +39,6 @@ from metrics_book.dbt_packages import (
 from metrics_book.dbt_profile import (
     DEV_TARGET,
     DUCKDB_LOCK,
-    NO_DOTENV,
     Target,
     duckdb_target,
     write_profile,

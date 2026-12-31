@@ -11,7 +11,7 @@ from typing import cast
 
 import pytest
 
-from metrics_book.dbt_profile import NO_DOTENV
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book_runner.catalog.dbt import generate_artifacts
 from metrics_book_runner.context import JobContext
 from metrics_book_runner.jobs import transform

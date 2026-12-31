@@ -37,7 +37,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from metrics_book.dbt_profile import NO_DOTENV, STAND_IN_ENVIRONMENT, stand_in_target
+from metrics_book.dbt_dotenv import NO_DOTENV
+from metrics_book.dbt_profile import STAND_IN_ENVIRONMENT, stand_in_target
 from metrics_book.output import codes
 from metrics_book.project import STACK_FILE, parse_stack
 from metrics_book.project.domain_exposure import (

@@ -12,7 +12,7 @@ import pytest
 from dbt_rules_support import write_project
 
 from metrics_book import model_domains_catalog
-from metrics_book.dbt_profile import NO_DOTENV
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_rules import dialect
 from metrics_book.dbt_rules.harness import Harness, dev_harness
 

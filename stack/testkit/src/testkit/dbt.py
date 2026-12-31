@@ -4,7 +4,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-from metrics_book.dbt_profile import NO_DOTENV
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_rules.downloads import downloads_environment
 from testkit import cache
 

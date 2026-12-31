@@ -49,7 +49,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from metrics_book.dbt_profile import NO_DOTENV, write_profile
+from metrics_book.dbt_dotenv import NO_DOTENV
+from metrics_book.dbt_profile import write_profile
 from metrics_book.output.codes import (
     PARTIAL_BUILD_SYNCED_MART_SKIPPED,
     PARTIAL_BUILD_VIEW_SKIPPED,
