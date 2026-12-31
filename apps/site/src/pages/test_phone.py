@@ -114,6 +114,8 @@ PAGES = [
     "/blog/total-row-doesnt-add-up/",
     "/blog/two-right-numbers-one-wrong-query/",
     "/glossary/",
+    "/news/",
+    "/news/december-2026/",
     "/glossary/gmroi/",
     "/glossary/mcp-server/",
     "/glossary/net-sales/",

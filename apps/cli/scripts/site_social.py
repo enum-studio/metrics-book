@@ -10,7 +10,7 @@ serves. resvg reads no WOFF2, so Pillow, whose wheels bundle FreeType, draws the
 text and resvg draws the rest, as it draws every icon (site_icons.py). A person
 uploads og-github.png in the repository's settings; nothing here does.
 
-Each blog post, glossary term and comparison has a picture of its own too, in
+Each blog post, glossary term, comparison and month of news has its own too, in
 public/og/ under the page's path: the still of the film it opens with, or its
 kind and headline when its film is no story (apps/site/scripts/films/stories.py).
 A page without one shows og.png, so a new page breaks nothing; run this after
@@ -279,6 +279,10 @@ def wanted_pages() -> dict[Path, bytes]:
         else:
             drawn = draw_page(page["eyebrow"], page["headline"])
         files[PUBLIC / "og" / folder / f"{path.stem}.png"] = drawn
+    for path in sorted((CONTENT / "news").glob("*.yml")):
+        month = yaml.safe_load(path.read_text())
+        drawn = draw_page(f"What's new in {month['month']}", month["headline"])
+        files[PUBLIC / "og/news" / f"{path.stem}.png"] = drawn
     return files
 
 

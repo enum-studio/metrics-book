@@ -10,18 +10,38 @@ before one goes out.
 One page a month, for someone who wants to know what they can do now. The
 changelog stays the full list. This page picks.
 
-1. The title: "What's new in <month> <year>".
-2. One sentence naming the two or three largest things.
-3. The months, newest first, as links.
-4. A short letter: what we worked on and why. Signed by a person only when that
-   person wrote it or said yes to the words.
-5. Two or three large items. Each has a heading that names what you can do now,
-   one or two sentences with the use of it, a picture or a film, the release it
-   came in, and a link.
-6. "More to explore": three to five small items, a heading and one sentence each.
+A month is one file, `apps/site/src/content/news/<month>-<year>.yml`, and
+`src/content.config.ts` says which parts it has. `/news/` lists every month by
+itself.
 
-Everything on it is in a release that is out. Ten small fixes are one line and a
-link to the changelog.
+1. The headline: the one thing a reader can do now that they couldn't before, in
+   four to seven words. The page's `title` is "What's new in <month> <year>".
+2. One or two sentences that name the two or three largest things.
+3. A large capture of the demo as it looks now.
+4. Two to five large items, the best first. Each one has:
+   - A heading in two short sentences, the second one in green. The first says
+     what you do or see, the second what you get. "See it. Act on it."
+   - One or two sentences with the use of it.
+   - A picture: a film or a capture that the site has, a picture of its own in
+     `public/news/<month>-<year>/`, or a drawing.
+   - Two to four points. Each opens with a few bold words that make sense alone,
+     then one or two sentences.
+   - The release it came in, and one link.
+5. "And there's more": three to six small items, a heading and one or two
+   sentences each.
+6. "Before you upgrade", when a release breaks something or closes a security
+   hole: what to know first, by release.
+
+- Everything on it is in a release that is out. A test holds each release to the
+  changelog.
+- Read the changelog's own entry and the guide it links before you write an item.
+  Say what is off until somebody turns it on, and where the demo differs from a
+  project of the reader's own.
+- A small fix belongs in the changelog alone.
+- A letter from a person goes on the page only when that person wrote it or said
+  yes to the words.
+- Draw the shared picture with `uv run python apps/cli/scripts/site_social.py`,
+  and add the page to the lists in `test_phone.py` and `test_theme.py`.
 
 ## Customer story: `/customers/<name>/`
 

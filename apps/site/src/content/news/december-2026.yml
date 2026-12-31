@@ -1,0 +1,141 @@
+title: What's new in December 2026 | Metrics Book
+description: Act on a number from the page it's on, ask in search and get a chart, open a metric to its value first, and give the sidebar your brand's colour.
+month: December 2026
+headline: Your reports can now take action
+lede: Order stock from an app beside your numbers, ask a question where you search, and give it all your own colour. Here's the best of what came out in December.
+lead:
+  shot: overview
+  alt: The Management overview report in the live demo, with a deep green sidebar beside a white page of figures and charts.
+posted: 2026-12-31
+features:
+  - id: act
+    nav: Take action
+    title: ["See it.", "Act on it."]
+    text: Put an app of your own beside your numbers and send the order from there. Before anything goes out, you read what will happen and where it goes.
+    release: 0.6.0
+    show:
+      film: order-in-an-app
+      title: Order stock beside the numbers that call for it
+    points:
+      - title: Set a limit for each person.
+        text: Let support refund up to €1,000 at a time and €5,000 a day. They see their limit before they type.
+      - title: Your assistant asks first.
+        text: If you allow it, Claude can ask for a change. You read what it does, then approve or decline it in your browser.
+      - title: One press, one order.
+        text: If the connection drops and the press is sent again, the order still goes out once.
+      - title: Pause an app at once.
+        text: One command stops an app or a connection for everyone. You don't have to deploy.
+    link:
+      label: See data apps
+      href: /read/data-apps/
+  - id: ask
+    nav: Ask in search
+    title: ["Ask in search.", "Get a chart."]
+    text: Type a question, press Ask AI and get one chart, table or number. A line above it says which metric and period were read, so you can check it.
+    release: 0.5.39
+    show:
+      film: ask-in-search
+      title: Ask a question in search and get a chart back
+    points:
+      - title: It says when it can't answer.
+        text: You're told why, and which metrics and pages are worth opening instead.
+      - title: Your figures stay on your server.
+        text: The AI provider gets the question, and the names and short definitions of your metrics and pages. It gets no figures.
+      - title: You set the budget.
+        text: Ask AI is off until you turn it on. You choose who may ask and what it may spend a month.
+      - title: Give it a name.
+        text: New in 0.9.0. Our demo calls it Mira. It answers five prepared questions there, and no AI is asked.
+    link:
+      label: Turn on Ask AI
+      href: /docs/guides/ask-ai/
+  - id: metrics
+    nav: Metric pages
+    title: ["The number first.", "Then what it means."]
+    text: Open a metric and its value stands beside its definition, with a chart against last year. Below, you read how it adds up and what to watch out for.
+    release: 0.7.0
+    show:
+      shot: catalog
+      alt: The page of the metric net sales in the live demo, with its value, its definition and a chart against last year.
+    points:
+      - title: One short template.
+        text: Every metric answers the same questions in the same order, so you know where to look.
+      - title: Point at a word.
+        text: New in 0.8.0. Hold the pointer over a linked term or metric, and a small box says what it means.
+      - title: Find the one you meant.
+        text: When another metric fits your question better, the page names it and links it.
+    link:
+      label: See the metric catalog
+      href: /read/catalog/
+  - id: colour
+    nav: Your colour
+    title: ["Your brand.", "Down the side."]
+    text: The sidebar now takes a deep version of your brand's colour, with white pages beside it. Pick a palette or bring your own.
+    release: 0.10.0
+    show:
+      picture: sidebars
+      alt: "The same report four times, each with the sidebar in another palette's colour: green, blue, violet and near black."
+    points:
+      - title: Easy to read in any colour.
+        text: The text on it keeps its contrast. Orange, yellow and olive brands get a near-black sidebar with their colour on the page you're on.
+      - title: Light, dark and on paper.
+        text: Both modes have it, and so does a page you print from the browser.
+      - title: Like the light one better?
+        text: One line in your settings keeps it.
+    link:
+      label: Set your look
+      href: /docs/guides/appearance/
+  - id: bigquery
+    nav: BigQuery
+    title: ["Build in BigQuery.", "Ask on your own server."]
+    text: BigQuery does the heavy work. The finished tables are copied to your server, and every page, report and agent reads that copy.
+    release: 0.6.0
+    show:
+      drawing: bigquery
+    points:
+      - title: Questions are off the bill.
+        text: BigQuery bills the build. It bills nothing when someone opens a page or an agent asks.
+      - title: Look inside a table for free.
+        text: New in 0.6.2. Row previews and column profiles of your tables add nothing to your BigQuery bill either.
+      - title: Set a ceiling.
+        text: Cap what one build query may read, and how many scheduled runs may start in a day.
+    link:
+      label: Build in BigQuery
+      href: /docs/guides/cloud-warehouse/
+more:
+  - title: This month, fairly judged
+    text: A month that's still running is compared with the plan for the same days, so it no longer looks further behind than it is.
+    release: 0.6.2
+    href: /blog/month-to-date-behind-plan/
+  - title: Place an order in the demo
+    text: Open the Orders app as a guest, draft an order and send it to a pretend supplier. You see only your own.
+    release: 0.6.1
+    href: https://demo.metricsbook.io/
+  - title: Give agents a straight answer
+    text: An agent that asks a page for a filter it doesn't have is told what it can use. It no longer gets another month's number.
+    release: 0.10.0
+    href: /docs/guides/pages/#filters-in-a-call
+  - title: Connect Codex to an open project
+    text: Adding a project without sign-in, such as our demo, no longer ends in an error.
+    release: 0.10.0
+    href: /docs/guides/connecting-mcp/#connect-your-client
+  - title: Fewer false alarms
+    text: A table that seldom changes, such as holidays, no longer counts as late when its source was asked and had nothing new.
+    release: 0.6.2
+    href: /docs/use/metrics/#see-how-fresh-a-number-is
+  - title: Style a page your way
+    text: Give any page, section or block its own colours, corners and spacing, in one CSS file.
+    release: 0.6.0
+    href: /docs/guides/pages/#give-a-page-a-look-of-your-own
+upgrade:
+  text: One command moves your files to the new format and lists what's left for you. These five are worth knowing first.
+  items:
+    - release: 0.6.0
+      text: The Postgres warehouse, Snowflake and the Railway target are gone, and BigQuery only builds. Back up first, and export rows that no source still holds. Your own client must now wait while a person approves a change.
+    - release: 0.7.0
+      text: Metrics have new field names in the API and the MCP connector. Check your own client.
+    - release: 0.9.0
+      text: With policy tags, a column whose source can't be traced now fails the check. Run it before you deploy.
+    - release: 0.9.1
+      text: This release and 0.9.0 tighten which files a load or a build may open. Upgrade soon if people you don't fully trust can change your project's code.
+    - release: 0.10.0
+      text: The sidebar changes colour, a page refuses a filter it doesn't have, and dbt no longer reads a .env file.

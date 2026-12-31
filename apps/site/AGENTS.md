@@ -21,6 +21,8 @@ each term one in `src/content/glossary/`, and `src/content.config.ts` says which
 parts a file has. The `[slug].astro` page of each folder under `pages/` draws
 them, so every page of a kind has the same parts in the same order. "Write a
 comparison, a post or a glossary term" below has the rules.
+`/news/` has one YAML file a month in `src/content/news/`:
+`docs/agents/site-page-types.md` says how to write it.
 `/integrations/` renders `src/data/integrations.json` and the warehouses and
 projects in `src/lib/stack.ts`, which the front page's `#oss` shares. A person
 regenerates the JSON's dlt half by hand, with network, after every dlt
