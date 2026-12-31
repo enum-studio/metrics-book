@@ -179,6 +179,9 @@ def run_maintain_in_process(
     )
     server.start()
     monkeypatch.setattr(lake_step, "SMALL_FILE_BYTES", small_file_bytes)
+    # The step narrows the umask of its own process, which here is the test's.
+    umask = os.umask(0o022)
+    os.umask(umask)
     try:
         with attach(warehouse):
             pass
@@ -195,6 +198,7 @@ def run_maintain_in_process(
             ]
         )
     finally:
+        os.umask(umask)
         server.stop.set()
         step.close()
         server.join(timeout=10)
