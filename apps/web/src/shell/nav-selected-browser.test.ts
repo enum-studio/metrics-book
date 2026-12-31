@@ -43,3 +43,20 @@ it.each(["soft", "filled"])("fills one row, nav_item: %s", async (style) => {
   expect(await filled(section + row())).toEqual(["Sales"]);
   await page.close();
 });
+
+it("prints a dark sidebar with its ground, and a light one as the browser does", async () => {
+  const page = await browser.newPage();
+  await page.setContent(
+    `<!doctype html><style>${css}</style><aside class="navigation-sidebar look-rail dark"></aside><header class="look-rail"></header>`,
+  );
+  await page.emulateMedia({ media: "print" });
+  const printed = (selector: string) =>
+    page
+      .locator(selector)
+      .evaluate((each) =>
+        getComputedStyle(each).getPropertyValue("print-color-adjust"),
+      );
+  expect(await printed("aside")).toBe("exact");
+  expect(await printed("header")).toBe("economy");
+  await page.close();
+});

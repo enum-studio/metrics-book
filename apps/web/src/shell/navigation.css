@@ -20,6 +20,12 @@
     );
 }
 
+/* A browser prints no ground colours, which would leave this sidebar's light text on
+   white paper. */
+.look-rail.dark {
+  print-color-adjust: exact;
+}
+
 /* With forced colours the ground is the reader's own, so a logo drawn for a dark
    ground brings that ground with it, and an icon takes the colour of its text. */
 @media (forced-colors: active) {
