@@ -105,7 +105,14 @@ A guide or a comparison has an opinion, and the opinion has facts.
    finds one unfair line stops believing the rest.
 4. **Look for the counter-example before you write "none" or "only".** Then write
    "we found none", and what you read.
-5. **Say what the reader takes on** with ours: the server, the age, what it can't
+5. **Compare the price of the same job.** Metrics Book loads, builds, stores,
+   answers and shows. A BI tool often only shows, so add the loading, the tables
+   and the warehouse in front of it before you set the two prices side by side,
+   for the same people, data and questions. Then say what makes theirs cheaper.
+6. **Follow a price as it grows.** The entry price says little when the next step
+   doubles it, as a rented capacity does. Show the steps, and what forces the
+   reader up one.
+7. **Say what the reader takes on** with ours: the server, the age, what it can't
    do yet.
 
 ## Go deep in plain words

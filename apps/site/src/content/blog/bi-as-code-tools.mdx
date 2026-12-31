@@ -41,7 +41,7 @@ With files in git, every change leaves an answer to those three questions. You a
 
 The last one changes which tool is best. When an agent does the building, you want the tool that catches the agent's mistakes.
 
-## Ask five questions before you choose
+## Ask six questions before you choose
 
 Every tool here says it works with git. These questions show how much it means.
 
@@ -49,7 +49,8 @@ Every tool here says it works with git. These questions show how much it means.
 2. **Can somebody change a number on screen?** If they can, your files and your live reports drift apart.
 3. **What does the check catch?** Some checks only see that a file is written correctly. The useful ones find each report your change breaks.
 4. **Do you pay extra to use your own repository?** For several tools git comes with the dearer plan.
-5. **Who runs it?** A hosted tool costs more each month, and saves you a server.
+5. **What do you have to buy in front of it?** Loading, tables and a warehouse can cost more than the BI tool.
+6. **Who runs it?** A hosted tool costs more each month, and saves you a server.
 
 ## Compare all eleven tools
 
@@ -123,24 +124,39 @@ A change can be correct and still move last year's numbers. Your board has alrea
 
 With Metrics Book, you take a snapshot of your numbers before a change goes live, and `mb verify` compares them after. If a closed period moved and the proposal didn't say it would, the check fails and names the metric. Looker comes closest: you can write [a test that holds one year's total](https://docs.cloud.google.com/looker/docs/reference/param-model-test) to a figure you type in. We found no other tool here that describes comparing your numbers before and after for you.
 
-### Git isn't an upgrade
+### You pay for one server, not four tools
 
-There's no paid plan, so nothing is kept back for one. You pay for a server.
+Most tools on this list are the last step. Before a report can show net sales, something has to load the data, build the tables, store them and answer each question. With most of these tools you buy that separately. In Metrics Book it's all there.
+
+Here's what the steps before the report cost for 1 TB of data and 3,000 questions a day.
+
+| Step | A tool for it | A month | In Metrics Book |
+|---|---|---|---|
+| Load the data | [Fivetran](https://www.fivetran.com/pricing), four common sources | $511 | Included |
+| Build the tables | [dbt](https://www.getdbt.com/pricing), one developer | $100 | Included |
+| Store it and answer | BigQuery, [as we count it](/docs/cost/) | $843 | Included |
+| **Before the first report** | Three tools | **$1,454** | **$70 for the server** |
+
+Now add the BI tool on top.
 
 <Bars
-  caption="Dollars a month for 50 people, with reports in your own git repository. List prices on 31 December 2026, billed monthly."
+  caption="Dollars a month for the whole chain: loading, tables, warehouse and BI for 50 people. List prices on 31 December 2026."
   unit="dollars"
   bars={[
-    { name: "Metrics Book, the server", value: 22, loud: true },
-    { name: "Metabase Pro", value: 1055 },
-    { name: "Rill Growth", value: 1500 },
-    { name: "Holistics Standard", value: 1800 },
-    { name: "Evidence Team", value: 2500 },
-    { name: "Lightdash Cloud Pro", value: 3000 },
+    { name: "Metrics Book, the server", value: 70, loud: true },
+    { name: "The chain with Power BI Pro, no git", value: 2154 },
+    { name: "With Metabase Pro", value: 2509 },
+    { name: "With Power BI Premium Per User", value: 2654 },
+    { name: "With Holistics Standard", value: 3254 },
+    { name: "With Lightdash Cloud Pro", value: 4454 },
   ]}
 />
 
-Read the chart fairly. The others include hosting and support, and Rill adds computing time. Lightdash and Evidence also have open-source versions you can run yourself for free, with fewer features. Our server is sized for 50 GB of data and 500 questions a day, and your own time isn't in there. [Work out your cost](/docs/cost/).
+The gap grows with every question. An agent can send 30 queries for one answer. At 30,000 queries a day, BigQuery alone costs about $5,787 a month, and our server costs $207.
+
+**What makes the others cheaper.** You can load with a free tool, run dbt yourself, and let a cache answer some questions. Power BI can keep a copy of the data, and then opening a report doesn't reach BigQuery. Lightdash also has a free version you host, with fewer features. Rill and Evidence answer from a copy of their own, so they aren't in the chart. They cost $1,500 and $2,500 a month for 50 people, before computing time at Rill.
+
+**What our price leaves out.** The hosted tools include hosting and support. With us, the time to set up and run the server is yours. [Work out your own cost](/docs/cost/).
 
 ### Nobody can change a metric unseen
 
@@ -183,7 +199,7 @@ Metabase is the easiest tool here to hand to a colleague. You ask by clicking, a
 
 **Why it's good.** You build in a test copy, it sends your work to git, and the live copy [only reads what was approved](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync). That's a clean way to work for people who'd rather click than write.
 
-**Where we're better.** Users, groups, permissions, alerts and subscriptions [stay out of git](https://www.metabase.com/articles/dashboards-as-code). In Metrics Book the access rules and the shared alerts are files, reviewed like the rest. Metabase's git also starts at $575 a month, and everyone on one copy shares one branch. For work side by side you need a copy for each.
+**Where we're better.** Users, groups, permissions, alerts and subscriptions [stay out of git](https://www.metabase.com/articles/dashboards-as-code). In Metrics Book the access rules and the shared alerts are files, reviewed like the rest. Metabase's git also starts at $575 a month, before the warehouse it asks, and everyone on one copy shares one branch. For work side by side you need a copy for each.
 
 **Choose it if** most of your people want to ask their own questions by clicking.
 
@@ -231,9 +247,23 @@ Looker made this way of working known. Its language, LookML, has kept metrics in
 
 Power BI can save a report and its model as [text files](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview). An agent can read them, and you can put them in git today at no extra cost.
 
-**Why it's good.** You keep what you have. With Fabric, you can keep reports, models and pipelines in git together.
+**Why it's good.** You keep what you have. With Fabric, one vendor runs the whole chain, and you can keep reports, models and pipelines in git together.
 
-**Where we're better.** To connect the online service to git the $14 Pro licence isn't enough. You need [Premium Per User licences or a capacity](https://learn.microsoft.com/en-us/fabric/cicd/faq). With us it's part of a free tool, and people who only read need no licence. In the online service somebody can also change a report first and send it to git later. In Metrics Book the review always comes first. See [the full comparison with Power BI](/compare/power-bi/).
+**Where we're better.** Power BI starts cheap and climbs in steps. The $14 Pro licence can't connect the online service to git. For that you need [Premium Per User licences or a capacity](https://learn.microsoft.com/en-us/fabric/cicd/faq), which is computing power you rent by the month.
+
+| Step | You need it for | A month, for 50 people |
+|---|---|---|
+| Pro | Sharing reports | $700 |
+| Premium Per User | Reports in git, and larger models | $1,200 |
+| The smallest capacity, F2, and Pro | Pipelines and a warehouse in Fabric, with git | $1,017 |
+| A larger one, F16, and Pro | More data and more questions | $3,234 |
+| F64 | People who only read need no licence | $10,138, and Pro for those who build |
+
+Each size [costs twice the one before](https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/). When your reports and agents use up a capacity, Microsoft first [holds new requests back for 20 seconds, then refuses them](https://learn.microsoft.com/en-us/fabric/enterprise/throttling) until the use has evened out. So you tune your reports, wait, or pay for the next size. Our server grows too, but from $22 to $70 to $207, and nobody needs a licence to read.
+
+These are prices for West Europe with the capacity on day and night. You pay less if you commit for a year or pause it at night. We haven't tested which size 1 TB and 3,000 questions a day would need. Microsoft's own calculator gives you an estimate.
+
+In the online service somebody can also change a report first and send it to git later. In Metrics Book the review always comes first. See [the full comparison with Power BI](/compare/power-bi/).
 
 **Choose it if** your company runs on Microsoft and your analysts are happy there.
 

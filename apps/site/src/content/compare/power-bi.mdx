@@ -12,7 +12,7 @@ price:
   title: 50 people, one month
   rival: { name: Power BI Pro, usd: 700 }
   us: { name: "Metrics Book, the server", usd: 22 }
-  note: "List prices. The server is sized for 50 GB of data and 500 questions a day. Left out: the time to set it up and run it, and what you pay for your agent."
+  note: "List prices. Our server also does the loading, the tables and the warehouse. Power BI Pro is the reports. The server is sized for 50 GB of data and 500 questions a day. Left out: the time to set it up and run it, and what you pay for your agent."
   cites: [powerbi, cost]
 fit:
   us:
@@ -82,6 +82,8 @@ Power BI Pro costs $14 a person each month, and people need it to open a shared 
 
 The $22 holds while 500 questions a day are enough. More data or more questions need a bigger server. [Work out yours](/docs/cost/).
 
+Those licences pay for the reports alone. Our server also loads the data, builds the tables and answers the questions. Buy a tool for each of those steps, and Power BI Pro is $700 of [about $2,154 a month](/compare/data-stack/) for 50 people and 1 TB of data. Our server for that size is $70.
+
 Does your Microsoft 365 plan already include Power BI Pro, as E5 does? Then you save nothing on licences until you change that plan.
 
 <Sources cites={["powerbi", "cost"]} />
@@ -102,7 +104,17 @@ A question here is one query. Agents run many for each answer: 50 people who eac
 
 Microsoft sells the whole chain as well. It's called Fabric, and it's a good fit if you want one vendor to run it all.
 
-The smallest size costs about $317 a month, and everyone who opens a report still needs a Pro licence. The size called F64 costs about $10,138 a month. From there up, people who only read need no licence.
+You rent a capacity, and each size costs twice the one before.
+
+| Capacity | A month | Who still needs a Pro licence |
+|---|---|---|
+| F2 | $317 | Everyone who opens a report |
+| F8 | $1,267 | Everyone who opens a report |
+| F16 | $2,534 | Everyone who opens a report |
+| F32 | $5,069 | Everyone who opens a report |
+| F64 | $10,138 | Only the people who build |
+
+When your reports and agents use up a capacity, Microsoft [holds new requests back for 20 seconds, then refuses them](https://learn.microsoft.com/en-us/fabric/enterprise/throttling) until the use has evened out. Then you tune your reports, wait, or pay for the next size. A year paid ahead costs less, and you can pause a capacity at night.
 
 <Sources cites={["fabric", "powerbifeatures"]} />
 
