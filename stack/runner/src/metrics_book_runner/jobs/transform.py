@@ -49,6 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from metrics_book.dbt_dotenv import NO_DOTENV
 from metrics_book.dbt_profile import write_profile
 from metrics_book.output.codes import (
     PARTIAL_BUILD_SYNCED_MART_SKIPPED,
@@ -860,6 +861,7 @@ def dbt_environment(context: JobContext, run_dir: Path) -> dict[str, str]:
         "MB_RUN_PROFILES_DIR": str(run_dir / "profiles"),
         # No tool calls home from the jobs container.
         "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+        **NO_DOTENV,
     }
     from_warehouse = context.warehouse.dbt_environment(context.run_id)
     # Neither may decide the other's names, so a clash is refused, not won.

@@ -119,6 +119,7 @@ def test_dbt_reads_what_the_warehouse_gives_it_whichever_warehouse_it_is(
         "MB_RUN_ID": context.run_id,
         "MB_RUN_PROFILES_DIR": str(tmp_path / "profiles"),
         "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
+        "PYTHON_DOTENV_DISABLED": "1",
         "MB_STUB_RUN_ID": context.run_id,
     }
 
