@@ -24,6 +24,9 @@
 .prose > * + h2 {
   margin-top: clamp(3rem, 6vw, 4.5rem);
 }
+.prose > * + figure.shot {
+  margin-top: var(--space-6);
+}
 .prose > h2 + * {
   margin-top: var(--space-4);
 }

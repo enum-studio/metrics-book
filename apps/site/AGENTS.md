@@ -122,8 +122,9 @@ stories and the pages under Tools have their parts in
 8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
    also needs a row in the header's Compare menu and in `src/links.ts`. A
    glossary term needs neither: `/glossary/` lists it by its `shelf`.
-9. A post is one of three kinds. A guide helps a reader choose between tools: one
-   table, the same parts for each tool, who it isn't for, and "choose X if". A
+9. A post is one of three kinds. A guide helps a reader choose between tools: our
+   pick with the facts behind it, one table, the same parts for each tool, who it
+   isn't for, "choose X if", and no scripts ("Take a side" in the style page). A
    deep dive takes apart a hard problem we solved in this repository, so that a
    reader with the same problem can solve it: what was hard, what we tried and
    dropped, how it works, what we measured and what it costs. Feature news shows
