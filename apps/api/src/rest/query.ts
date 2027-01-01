@@ -228,6 +228,7 @@ export function queryRoutes(
             await queries
               .queryDataset(c.get("principal"), input, {
                 responseSignal,
+                overRest: true,
                 async prepareAnswer(answer, heldSignal) {
                   const prepared = await prepareQueryAnswer(
                     answer,

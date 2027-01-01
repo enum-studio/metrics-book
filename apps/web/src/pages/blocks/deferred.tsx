@@ -1,8 +1,8 @@
 import { lazy, Suspense, type ComponentProps, type ReactNode } from "react";
 import type { Markdown } from "../../catalog/markdown/markdown";
 import type { LineView } from "../../charts/line";
-import { Loading } from "../../shell/states";
 import { loadLine, loadMarkdown } from "./renderers";
+import { BlockSkeleton } from "./skeleton";
 
 const Chart = lazy(() =>
   loadLine().then(({ LineView }) => ({ default: LineView })),
@@ -14,10 +14,16 @@ const Text = lazy(() =>
 /** Exports wait for a renderer's code before checking that it has drawn. */
 export function ReportRenderer({
   what,
+  as = { shape: "prose" },
   waiting,
   children,
 }: {
   what: string;
+  /** The outline of what is coming; lines of text without it. */
+  as?: Pick<
+    ComponentProps<typeof BlockSkeleton>,
+    "shape" | "inputs" | "height"
+  >;
   /** What stands there until the code is in; a loading line without it. */
   waiting?: ReactNode;
   children: ReactNode;
@@ -27,7 +33,7 @@ export function ReportRenderer({
       fallback={
         waiting ?? (
           <div data-custom-settled="pending">
-            <Loading what={what} />
+            <BlockSkeleton what={what} {...as} />
           </div>
         )
       }
@@ -37,10 +43,11 @@ export function ReportRenderer({
   );
 }
 
+const CHART = { shape: "trend" } as const;
 /** Report figures and tables can paint while a visible line chart loads. */
 export function ReportLine(props: ComponentProps<typeof LineView>) {
   return (
-    <ReportRenderer what="chart">
+    <ReportRenderer what="chart" as={CHART}>
       <Chart {...props} />
     </ReportRenderer>
   );

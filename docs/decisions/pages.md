@@ -1950,3 +1950,36 @@ numbers of two teams side by side under one heading may answer no question.
 
 Stops being right when one page needs to compare values of a filter that other
 pages take one at a time. The option then belongs on the page's entry.
+
+## A block that waits shows the outline of what is coming
+
+Decided 1 January 2027.
+
+A reader clicked through places on a map whose pages are drawn by a script. The
+panel showed a title over an empty white box for about 40 seconds: the script's
+frame is blank until it draws, and its questions had met the query limit and
+waited without a word. Nobody could tell that from a broken page.
+
+- **One outline for each kind of block** (`apps/web/src/pages/blocks/skeleton.tsx`):
+  tiles, a table, a line, bars, a bridge, a map, a pivot, a statement, a card, a list,
+  text, and a plain one for a project's own drawing. They are made of the kit's
+  `mb-loading`, take their number of tiles, columns and rows from the block's
+  inputs, and have the height the block will have, so the page does not move
+  when the numbers arrive. To an export, a preview and a screen reader an
+  outline is the loading line it replaces. Screens outside pages keep that line.
+- **A drawing's frame is covered until it shows something.** The frame says so
+  once its document holds words, a picture, a mark or a loading shape of its
+  own. A box with nothing in it does not count. A script may send this message
+  itself: it only takes the outline off its own frame. The outline comes back
+  only when the frame starts again empty, never over a drawing that stands.
+- **A wait for a limit is said, with the seconds left.** "Busy, trying again in
+  8 seconds." stands on the outline, or on the drawing when it shows something.
+  When the last try is refused the failure box takes the outline's place, with
+  Try again. A drawing that stands stays, with a line that some numbers did not
+  arrive and the same button.
+- **A drawing that closes asks nothing more.** Its questions are cancelled, and
+  so are those that wait for their next try.
+
+The limit itself: [reports.md](reports.md), a 429 on a query.
+
+Stops being right when pages arrive with their numbers and nothing waits.

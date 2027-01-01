@@ -1531,9 +1531,11 @@
     }
   }
 
-  /* While a block loads, a shimmering shape takes its place. */
+  /* While a part loads, a shimmering shape takes its place. A block has an
+     outline of its own (pages/blocks/skeleton.css), over a frame too. */
   .skeleton,
-  [data-block] [data-loading]:not(dialog *) {
+  [data-block]
+    [data-loading]:not(dialog *):not(:where([data-skeleton], iframe)) {
     display: block;
     border-radius: var(--radius-control);
     background: linear-gradient(
@@ -1547,7 +1549,8 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .skeleton,
-    [data-block] [data-loading]:not(dialog *) {
+    [data-block]
+      [data-loading]:not(dialog *):not(:where([data-skeleton], iframe)) {
       animation: shimmer calc(var(--mb-duration-medium) * 4) infinite;
     }
   }

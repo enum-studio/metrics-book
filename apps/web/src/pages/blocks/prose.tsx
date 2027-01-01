@@ -3,10 +3,10 @@ import { useContext } from "react";
 import { ReportMarkdown } from "./deferred";
 import { labelOf, lookup } from "../../catalog/terms/data";
 import { treeQuery } from "../../api/catalog";
-import { Loading } from "../../shell/states";
 import { PageDefinition } from "../definition-context";
 import { BlockEmpty, BlockFailure } from "./state";
 import type { BlockProps } from "./types";
+import { BlockSkeleton } from "./skeleton";
 
 export function needsCatalogLinks(text: unknown) {
   return typeof text === "string" && /[\[`<]/.test(text);
@@ -30,7 +30,10 @@ export default function Prose({ inputs }: BlockProps) {
       </div>
     );
   if (tree.error !== null) return <BlockFailure error={tree.error} />;
-  if (tree.data === undefined) return <Loading what="the prose links" />;
+  if (tree.data === undefined)
+    return (
+      <BlockSkeleton what="the prose links" shape="prose" waits={[tree]} />
+    );
   return (
     <div className="max-w-(--measure)">
       <ReportMarkdown

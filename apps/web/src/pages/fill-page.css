@@ -193,8 +193,8 @@
     min-block-size: 0;
   }
 
-  /* What stands in the block's place: its loading line, a refusal, the plain
-     map where a browser cannot draw streets. */
+  /* What stands in the block's place: a refusal, or the plain map where a
+     browser cannot draw streets. */
   .fill-page
     > .block-stack
     > section
@@ -209,6 +209,47 @@
     > .block-titled
     > :not(iframe, dialog, .city) {
     margin: var(--space-4) var(--sheet-pad-x);
+  }
+
+  /* Its outline fills the window as the block will, whatever height the page's
+     file gives the block, so the page does not scroll while it waits. */
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > :is(.block-skeleton, :has(> .block-skeleton):not(.frame-cover)),
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    > .block-titled
+    > :is(.block-skeleton, :has(> .block-skeleton):not(.frame-cover)) {
+    flex: 1;
+    box-sizing: border-box;
+    block-size: 100% !important;
+    min-block-size: 0;
+    margin: 0;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    :has(> .block-skeleton):not(.frame-cover, .block-titled)
+    > .block-skeleton {
+    block-size: 100% !important;
+  }
+
+  .fill-page
+    > .block-stack
+    > section
+    > .report-section-blocks
+    > [data-block]
+    .block-skeleton:not(.frame-cover *, .city *) {
+    padding: var(--space-4) var(--sheet-pad-x);
   }
 
   .fill-page

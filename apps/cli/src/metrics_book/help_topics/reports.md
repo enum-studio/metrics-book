@@ -304,6 +304,12 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   record columns or an open row's parts are read. Dim the marks rather than
   clearing them. While another filter or split is read, the table dims the
   drawing itself and says it is loading.
+- Until the script shows something, the page keeps an outline over the drawing's
+  frame, so draw no loading state of your own unless it says more. Words, an
+  SVG mark, a canvas, a picture or `mb-loading` take the outline off; an empty box
+  does not. When the query limit holds the script's questions back, the page says
+  so and when it tries again. When the last try is refused, it offers Try again,
+  which starts the script anew.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Call it when you have drawn an
   answer, or from a click that changed what you show: the table takes it for

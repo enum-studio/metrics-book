@@ -551,21 +551,23 @@ it("sends each Merchandising query once when the brand table answers first", asy
 // The queries of Executive flash that the date filter reaches, each sent again on "Last month".
 const FLASH_DATED = 9;
 
+/** What the signed-in person's browser may ask in a minute (PAGE_QUESTION_RATE_LIMIT). */
+const QUESTIONS = 400;
 /**
- * Fills the user's query limit in the database's current minute, the window the
- * api counts in, with at least 10 s of it left, so the next click is refused
- * however long the page took to load. Only the query bucket: a page view also
- * counts a recent_visit bucket for the same person.
+ * The questions of the signed-in person's own browser: a report's queries,
+ * counted in the query bucket under a longer id. The answer warm-up reads
+ * beside them as its own service account, under its own limit, and is never
+ * counted here.
  */
-/**
- * The signed-in person's query tokens. The answer warm-up reads beside them
- * as its own service account, under its own limit, and is never counted here.
- * Nor is a limit the person has beside their queries, such as the one on calls
- * about requests: it is kept in the same bucket under a longer id.
- */
-const PERSON_QUERIES =
-  "bucket = 'query' and principal_kind = 'person' and principal_id in (select id from \"user\")";
+const PERSON_QUESTIONS =
+  "bucket = 'query' and principal_kind = 'person' and principal_id in (select 'questions:' || id from \"user\")";
 
+/**
+ * Fills the person's question limit, and the query limit their downloads draw
+ * on, in the database's current minute, the window the api counts in, with at
+ * least 10 s of it left, so the next click is refused however long the page
+ * took to load.
+ */
 async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   const { rows } = await pool.query<{ left: string }>(
     "select 60 - mod(extract(epoch from now()), 60) as left",
@@ -573,11 +575,21 @@ async function fillQueryLimit(pool: ReturnType<typeof deadlinedPool>) {
   const left = Number(rows[0]?.left);
   if (left < 10)
     await new Promise((resolve) => setTimeout(resolve, left * 1000 + 100));
-  await pool.query(
-    `delete from query_rate where ${PERSON_QUERIES} and window_start < (select max(window_start) from query_rate where ${PERSON_QUERIES})`,
+  const person = await pool.query<{ id: string }>(
+    `delete from query_rate where ${PERSON_QUESTIONS} returning principal_id as id`,
   );
+  const questions = person.rows[0]?.id;
+  if (questions === undefined)
+    throw new Error("The report has asked nothing yet.");
   await pool.query(
-    `update query_rate set count = 60, window_start = to_timestamp(floor(extract(epoch from now()) / 60) * 60) where ${PERSON_QUERIES}`,
+    `insert into query_rate (bucket, principal_kind, principal_id, window_start, count)
+     select 'query', 'person', id, to_timestamp(floor(extract(epoch from now()) / 60) * 60), count
+     from unnest($1::text[], $2::int[]) as filled(id, count)
+     on conflict (bucket, principal_kind, principal_id, window_start) do update set count = excluded.count`,
+    [
+      [questions, questions.slice("questions:".length)],
+      [QUESTIONS, 60],
+    ],
   );
 }
 
@@ -603,8 +615,8 @@ it("retries a real query limit once, then shows it when the limit still holds", 
     });
     await fillQueryLimit(pool);
     await pool.query(
-      `insert into query_rate (bucket, principal_kind, principal_id, window_start, count) select bucket, principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate where ${PERSON_QUERIES}`,
-      [60],
+      `insert into query_rate (bucket, principal_kind, principal_id, window_start, count) select bucket, principal_kind, principal_id, window_start + interval '1 minute', $1 from query_rate where ${PERSON_QUESTIONS}`,
+      [QUESTIONS],
     );
     const attempts: {
       status: number;
@@ -653,11 +665,11 @@ it("retries a real query limit once, then shows it when the limit still holds", 
     // The api's Retry-After reaches its window's end: every retry counts in
     // the next one. The answer warm-up's reads count against its own account.
     const counts = await pool.query<{ count: number }>(
-      `select count from query_rate where ${PERSON_QUERIES} order by window_start`,
+      `select count from query_rate where ${PERSON_QUESTIONS} order by window_start`,
     );
     expect(counts.rows.map((row) => row.count)).toEqual([
-      60 + FLASH_DATED,
-      60 + FLASH_DATED,
+      QUESTIONS + FLASH_DATED,
+      QUESTIONS + FLASH_DATED,
     ]);
     await browserExpect(frame.locator(".status").first()).toContainText(
       /You have reached the query limit.*Try again in \d+ seconds/,

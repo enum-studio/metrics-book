@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../../shell/brand";
 import { waterfallCsv } from "../csv";
 import { DownloadText, useCsvOffered } from "../download-csv";
-import { Loading } from "../../../shell/states";
 import { useBlockRead } from "../../page-read";
 import {
   usePageMetricDescriptors,
@@ -14,6 +13,7 @@ import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { waterfallQuery } from "./data";
 import { WaterfallFigure } from "./figure";
+import { BlockSkeleton } from "../skeleton";
 
 export default function Waterfall({ inputs, filters }: BlockProps) {
   const spec = waterfallOf(inputs);
@@ -47,7 +47,8 @@ export default function Waterfall({ inputs, filters }: BlockProps) {
         error={new Error("The waterfall needs the page’s data read.")}
       />
     );
-  if (!brand.data || !answer.data) return <Loading what="the waterfall" />;
+  if (!brand.data || !answer.data)
+    return <BlockSkeleton what="the waterfall" shape="bridge" />;
   const { rows, label, openingDate } = answer.data;
   return (
     <WaterfallFigure

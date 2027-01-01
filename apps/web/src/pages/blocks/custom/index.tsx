@@ -13,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   ownFontsQuery,
@@ -21,11 +22,13 @@ import {
 } from "../../../reports/fonts";
 import { useActionConfirm, useOpenPage } from "../../../reports/action-confirm";
 import { mountReport, type Datasets } from "../../../reports/host";
+import { ApiError } from "../../../api/client";
 import { brandQuery } from "../../../shell/brand";
 import { ExplainedAt } from "../../../shell/explained";
-import { Loading, NothingDrawn } from "../../../shell/states";
+import { BusyLine, NothingDrawn } from "../../../shell/states";
 import { groupFilter, pageTarget, useRowsOpener } from "../../../rows/open";
 import { BlockFailure } from "../state";
+import { BlockSkeleton, shapeOf } from "../skeleton";
 import {
   usePageDrawnMetrics,
   usePageMetricDescriptors,
@@ -61,6 +64,7 @@ import {
   type NameShown,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
+  frameHeight,
   LISTENS_WITHIN_MS,
   scriptText,
 } from "../drawn-marks";
@@ -89,10 +93,6 @@ export function blockDefinition(
   // anything there: a script with a name already taken is refused whole.
   return `<!doctype html><html><head><meta charset="utf-8">${NO_PREFETCH}<style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>(() => {const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);})()</script></body></html>`;
 }
-
-/** The block's `height` input; a drawing without one keeps 320 px. */
-const frameHeight = (height: unknown) =>
-  typeof height === "number" ? height : 320;
 
 const NO_FONTS: OwnFonts = {};
 const NO_ACTIONS: never[] = [];
@@ -164,6 +164,13 @@ export function CustomFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<Error>();
+  // The script has shown something, or has nothing to show: the outline over
+  // its frame goes.
+  const [shown, setShown] = useState(false);
+  // When the next try of a question goes out that a limit holds back.
+  const [busyUntil, setBusyUntil] = useState<number>();
+  // A limit refused a question on its last try, under a drawing that stands.
+  const [unanswered, setUnanswered] = useState(false);
   // What a custom block's script offers with `mb.csv`.
   const [offering, setOffering] = useState<string>();
   const offersCsv = useCsvOffered(props.inputs);
@@ -447,7 +454,27 @@ export function CustomFrame({
     if (!loaded) return;
     setError(undefined);
     setOffering(undefined);
+    setShown(false);
+    setBusyUntil(undefined);
+    setUnanswered(false);
     let drawn = false;
+    // Whether the reader sees anything of it, which may be before it is done.
+    let seen = false;
+    const show = () => {
+      seen = true;
+      setShown(true);
+    };
+    let left = false;
+    let refusal: ApiError | undefined;
+    const waiting = new Set<{ until: number }>();
+    const say = () => {
+      if (left) return;
+      setBusyUntil(
+        waiting.size === 0
+          ? undefined
+          : Math.min(...[...waiting].map(({ until }) => until)),
+      );
+    };
     let silent: number | undefined;
     const body = frame.current?.contentDocument?.body;
     if (!body) {
@@ -492,6 +519,7 @@ export function CustomFrame({
               choices: now.choices,
               pending: now.pending,
               stream: line,
+              shows: show,
               listens: () => listened.current?.(true),
               figures: { ...now.figures, writer: formatterSource(brand) },
               change: askChange,
@@ -509,13 +537,31 @@ export function CustomFrame({
             ...(dateConditions?.[dataset] ?? []),
           ],
         }),
+        limits: {
+          waits(ms) {
+            const wait = { until: Date.now() + ms };
+            waiting.add(wait);
+            say();
+            return () => {
+              waiting.delete(wait);
+              say();
+            };
+          },
+          refused(error) {
+            if (left) return;
+            refusal = error;
+            // What stands keeps standing, with a way to ask again beside it.
+            if (seen) setUnanswered(true);
+            else setError(error);
+          },
+        },
         onFailure() {
           // What failed is not trusted with the next answer: it starts again.
           line.listening = false;
           // A fault after the block has drawn leaves the drawing standing,
           // unless what stands is an older answer under a newer choice.
           if (!drawn || line.stale) {
-            setError(new Error("Custom block script failed"));
+            setError(refusal ?? new Error("Custom block script failed"));
             // The drawing is hidden now, and its box with it.
             showTip(null, () => false);
           }
@@ -540,6 +586,16 @@ export function CustomFrame({
               framePath === "/report-preview-frame" ? 0 : LISTENS_WITHIN_MS,
             );
           if (state === "passed") drawn = true;
+          if (state === "failed" && !seen && refusal === undefined)
+            // Its questions failed and it says nothing of it: not an empty box.
+            setError(
+              new ApiError(
+                0,
+                "drawing_unread",
+                "This drawing could not read its numbers.",
+              ),
+            );
+          if (state !== "pending") show();
           if (state === "passed") {
             settleFitted();
             return;
@@ -562,6 +618,7 @@ export function CustomFrame({
       window.clearTimeout(silent);
       window.clearTimeout(settling.current);
       settling.current = undefined;
+      left = true;
       // A card and a hover box belong to the drawing that opened them.
       setNamed(null);
       showTip(null, () => false);
@@ -598,9 +655,19 @@ export function CustomFrame({
   useEffect(() => {
     mounted.current?.setTheme(props.theme);
   }, [props.theme, loaded]);
+  const again = () => {
+    setError(undefined);
+    setGeneration((count) => count + 1);
+  };
+  const covered = error === undefined && !shown;
   return (
     <>
-      {error && <BlockFailure error={error} />}
+      {error && (
+        <BlockFailure
+          error={error}
+          {...(error instanceof ApiError && { retry: again })}
+        />
+      )}
       {dialog}
       {named !== null && frame.current !== null && (
         <ExplainedAt
@@ -647,6 +714,31 @@ export function CustomFrame({
           <BlockToolsHint />
         </div>
       )}
+      {error === undefined &&
+        (covered || busyUntil !== undefined || unanswered) && (
+          <OverFrame>
+            {covered && (
+              <BlockSkeleton
+                what="the drawing"
+                shape={shapeOf(blockKind)}
+                inputs={props.inputs}
+                height="fill"
+              />
+            )}
+            {busyUntil !== undefined ? (
+              <BusyLine until={busyUntil} />
+            ) : (
+              unanswered && (
+                <p role="status" data-unanswered className="busy-line">
+                  Some numbers did not arrive.
+                  <button type="button" className="mb-button" onClick={again}>
+                    Try again
+                  </button>
+                </p>
+              )
+            )}
+          </OverFrame>
+        )}
       <iframe
         ref={frame}
         hidden={error !== undefined}
@@ -661,6 +753,54 @@ export function CustomFrame({
         }}
       />
     </>
+  );
+}
+
+/**
+ * What the page lays over a drawing's frame, in the frame's own place. Beside
+ * the frame and out of the flow: the frame stays the child its block's rules
+ * name (fill-page.css, row-height.css), and nothing moves when this goes.
+ */
+function OverFrame({ children }: { children: ReactNode }) {
+  const own = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  }>();
+  useLayoutEffect(() => {
+    // The frame comes right after this, and its own ref is not set yet.
+    const under = own.current?.nextElementSibling;
+    if (!(under instanceof HTMLElement)) return;
+    const measure = () => {
+      setAt({
+        top: under.offsetTop,
+        left: under.offsetLeft,
+        width: under.offsetWidth,
+        height: under.offsetHeight,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    // The box around it too: what stands above the frame may come later.
+    const watch = new ResizeObserver(measure);
+    watch.observe(under);
+    if (under.parentElement !== null) watch.observe(under.parentElement);
+    return () => {
+      watch.disconnect();
+    };
+  }, []);
+  return (
+    <div
+      ref={own}
+      data-over-frame=""
+      className="frame-cover"
+      // Before any rule of a page that gives each part a margin.
+      style={{ ...at, margin: 0 }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -732,7 +872,14 @@ export function DrawnMarks({
     fonts === undefined ||
     viewer === undefined
   )
-    return <Loading what="the drawing" />;
+    return (
+      <BlockSkeleton
+        what="the drawing"
+        shape={shapeOf(props.inputs.block)}
+        inputs={props.inputs}
+        height={frameHeight(props.inputs.height)}
+      />
+    );
   return (
     <CustomFrame
       key={viewer ?? "shared"}
@@ -815,7 +962,15 @@ export default function CustomBlock(props: BlockProps) {
     [alerts, records, kind, inputs, drawn],
   );
   if (hideMemberBlock) return <NothingDrawn />;
-  if (unresolved) return <Loading what="the custom block" />;
+  const waiting = (
+    <BlockSkeleton
+      what="the custom block"
+      shape={shapeOf(block)}
+      inputs={inputs}
+      height={frameHeight(inputs.height)}
+    />
+  );
+  if (unresolved) return waiting;
   const script = scriptText(props.inputs);
   if (script === undefined)
     return <BlockFailure error={new Error("Custom block script missing")} />;
@@ -823,7 +978,7 @@ export default function CustomBlock(props: BlockProps) {
   if (error !== null) return <BlockFailure error={error} />;
   if (look instanceof Error) return <BlockFailure error={look} />;
   if (content.data === undefined || brand === undefined || fonts === undefined)
-    return <Loading what="the custom block" />;
+    return waiting;
   return (
     <CustomFrame
       key={viewer ?? "shared"}

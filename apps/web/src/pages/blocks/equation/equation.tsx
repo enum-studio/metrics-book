@@ -4,7 +4,6 @@ import { treeQuery, type Tree } from "../../../api/catalog";
 import { metricQuery, operands } from "../../../catalog/metric/queries";
 import { MetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
-import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { useBlockRead } from "../../page-read";
 import {
@@ -21,6 +20,7 @@ import "./equation.css";
 import { tileQuery } from "../data";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
+import { BlockSkeleton } from "../skeleton";
 
 type Target = { dataset: string; metric: string };
 
@@ -169,7 +169,13 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
   if (isHidden(error)) return <NotVisible />;
   if (error) return <BlockFailure error={error} />;
   if (detail.data === undefined || tree.data === undefined)
-    return <Loading what="the metric equation" />;
+    return (
+      <BlockSkeleton
+        what="the metric equation"
+        shape="tiles"
+        waits={[detail, tree]}
+      />
+    );
   const { range, comparison } = figures;
   const anyHidden = answers.some((answer) => isHidden(answer.error));
   // Wait only for a term's first answer. Once one has failed, each card shows
@@ -179,7 +185,13 @@ function Sum({ reference, props }: { reference: Target; props: BlockProps }) {
     !anyHidden &&
     answers.some((answer) => answer.isLoading && answer.errorUpdateCount === 0)
   )
-    return <Loading what="the metric equation" />;
+    return (
+      <BlockSkeleton
+        what="the metric equation"
+        shape="tiles"
+        waits={[detail, tree]}
+      />
+    );
   return (
     <div className="space-y-2">
       <EquationContent

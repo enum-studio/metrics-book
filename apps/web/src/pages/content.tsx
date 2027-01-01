@@ -98,6 +98,7 @@ import "./row-height.css";
 import "./guide.css";
 import "./print.css";
 import "./fill-page.css";
+import { shapeOf } from "./blocks/skeleton";
 
 const NO_INPUTS = {};
 const SPAN = {
@@ -438,7 +439,10 @@ function PageBlock({
       <BlockBoundary asked={asked}>
         <BlockIdContext.Provider value={id}>
           <BlockSays.Provider value={says}>
-            <ReportRenderer what={readable(name)}>
+            <ReportRenderer
+              what={readable(name)}
+              as={{ shape: shapeOf(name), inputs: blockInputs }}
+            >
               <BlockCsv
                 name={typeof title === "string" ? title : readable(name)}
                 inputs={blockInputs}

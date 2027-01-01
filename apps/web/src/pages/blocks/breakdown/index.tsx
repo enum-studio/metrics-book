@@ -16,7 +16,6 @@ import {
 import { useQueries } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { createContext, type CSSProperties } from "react";
-import { Loading } from "../../../shell/states";
 import { usePageMetricDescriptors, type PageViewer } from "../../viewer";
 import { BlockFailure } from "../state";
 import { metricRefs, type BlockProps } from "../types";
@@ -24,6 +23,7 @@ import { breakdownRead } from "./data";
 import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import "./breakdown.css";
+import { BlockSkeleton } from "../skeleton";
 
 /**
  * Whether a section's tiles show their breakdowns. The section draws one
@@ -208,7 +208,7 @@ export function TileBreakdown({
     <div data-kpi-breakdown data-open={shown ? "" : undefined} inert={!shown}>
       <div className="kpi-breakdown">
         {breakdown.state === "loading" ? (
-          shown && <Loading what="the breakdown" />
+          shown && <BlockSkeleton what="the breakdown" shape="bars" rows={3} />
         ) : breakdown.state === "failed" ? (
           <BlockFailure error={breakdown.error} />
         ) : breakdown.state === "unsplit" ? (

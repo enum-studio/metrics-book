@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { treeQuery, type Tree } from "../../../api/catalog";
-import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
 
 import type { Metric } from "../../../catalog/metrics";
+import { BlockSkeleton } from "../skeleton";
 export {
   allMetrics,
   counted,
@@ -45,9 +45,11 @@ export function ReadingCatalog({
 }: {
   children: (tree: Tree) => ReactNode;
 }) {
-  const { data, error } = useQuery(treeQuery);
+  const tree = useQuery(treeQuery);
+  const { data, error } = tree;
   if (error !== null) return <BlockFailure error={error} />;
-  if (data === undefined) return <Loading what="the catalog" />;
+  if (data === undefined)
+    return <BlockSkeleton what="the catalog" shape="list" waits={[tree]} />;
   if (data.domains.length === 0 && data.terms.length === 0)
     return <BlockEmpty>No definitions are visible.</BlockEmpty>;
   return (

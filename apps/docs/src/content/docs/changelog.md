@@ -16,6 +16,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 - **Twelve months by week draw one line for both comparisons.** The previous period of 12 months now reads the weeks 52 weeks earlier, as last year does. It read 53 weeks back, so the two lines differed under the same headline. Each further year, such as in 24 months, adds 52 weeks.
 - **The headline does not change.** The number beside the chart and the breakdown table still compare the exact days. There is one exception: an opening figure (`rollup:first`) read by week, or by month against a previous period in days, took its comparison from the line, where it could be two days added together, and now reads the exact first day.
 - **A reader under row rules sees the weekly last-year line too.** It was empty for them.
+- **A block that waits shows the outline of what is coming.** Tiles, tables, charts, maps and a project's own drawings each show a shimmering shape in the block's own size, so the page does not move when the numbers arrive. Before, a drawing stood as an empty white box until its script was done.
+- **A drawing says when it has to wait.** When the query limit holds its questions back, the block says "Busy, trying again in 8 seconds." If the last try is refused too, it offers Try again. A drawing you have left, such as the last place you clicked on a map, asks nothing more.
+- **Clicking quickly through pages with drawings of their own no longer runs into the query limit.** A page whose script asks 12 to 20 questions used up a person's 60 queries a minute after a few clicks, and the next page stood empty until the minute was over. What a signed-in person's own browser asks for pages and reports now counts apart, up to 400 questions a minute. API keys, service accounts, MCP, `mb` and the public demo keep their limits, and so do a person's search and alerts.
 
 ## 0.10.0 (2026-12-31)
 
