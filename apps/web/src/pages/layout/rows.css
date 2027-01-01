@@ -127,7 +127,7 @@
 }
 
 /* Saved views ahead of the chips take their own width: the chips follow them. */
-.page-filters > .views-bar:has(~ .chip) {
+:is(.page-filters, .filter-chips) > .views-bar:has(~ .chip) {
   flex: 0 1 auto;
 }
 

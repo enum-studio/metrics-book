@@ -480,6 +480,7 @@ function TabRow({
               ref={saveButton}
               type="button"
               className="view-tab view-new"
+              title="Save view"
               aria-haspopup="dialog"
               aria-expanded={saving}
               onClick={() => {
@@ -487,7 +488,7 @@ function TabRow({
               }}
             >
               <Plus size={16} aria-hidden="true" />
-              Save view
+              <span className="view-words">Save view</span>
             </button>
           </>
         )}

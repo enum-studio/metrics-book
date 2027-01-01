@@ -136,6 +136,9 @@ export function PageActions({
             {stays ? (
               // Below 1024 the row may say it with its icon alone.
               <span className="button-words">{action.label}</span>
+            ) : action.kind === "save" ? (
+              // A filter bar short of room does too (pages/dashboard.css).
+              <span className="save-words">{action.label}</span>
             ) : (
               action.label
             )}

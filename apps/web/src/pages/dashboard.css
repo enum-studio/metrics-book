@@ -432,6 +432,127 @@
   }
 }
 
+.filter-chips,
+.filter-dates-short {
+  display: contents;
+}
+
+[data-mb-chip] > .filter-dates-short {
+  display: none;
+}
+
+/* From 1280 the bar is one line: the chips wrap in a box of their own beside
+   the buttons, and the quiet parts get shorter as the bar does, whatever the
+   window: the sidebar may be open. Not where a layout puts the bar in a row of
+   boxes or lets it scroll, which has its own width to keep. */
+@media (width >= 1280px) {
+  .page-controls:not([data-scroll="sideways"], [data-mb-group] > *)
+    > .page-filters[data-dashboard-filters] {
+    container: filter-bar / inline-size;
+    align-items: flex-start;
+
+    /* As narrow as its widest chip; where even that leaves the buttons no
+       room, they take the next line rather than cover it. */
+    > .filter-chips {
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      min-inline-size: min-content;
+    }
+
+    > .filter-end {
+      flex: 0 0 auto;
+      max-inline-size: 100%;
+    }
+
+    > .filter-bar-title {
+      align-self: center;
+    }
+
+    /* Save view alone takes its own width, not a list's room. */
+    .views-bar:not(:has(.views)) {
+      flex: none;
+    }
+
+    /* Who read it is the least of the bar: how many, and the sentence on
+       hover. A layout that asks for words keeps them. */
+    .filter-actions:not([data-labels="words"]) .u-chip:has(.u-total) {
+      .u-text {
+        position: absolute;
+        overflow: hidden;
+        inline-size: 1px;
+        block-size: 1px;
+        clip-path: inset(50%);
+      }
+
+      .u-total {
+        display: inline;
+      }
+    }
+
+    /* Export keeps its word. */
+    .filter-actions:not([data-labels="icons"]) [data-export-menu] {
+      .button-words {
+        position: static;
+        inline-size: auto;
+        block-size: auto;
+        clip-path: none;
+      }
+
+      .button-words ~ svg {
+        display: block;
+      }
+
+      .button-icon {
+        display: none;
+      }
+    }
+  }
+}
+
+/* Shorter in this order: the alert button, then Save and Save view, then the
+   comparison's dates. */
+@container filter-bar (width < 1700px) {
+  .filter-actions:not([data-labels="words"]) [data-metric-alert-action] {
+    .button-words {
+      position: absolute;
+      overflow: hidden;
+      inline-size: 1px;
+      block-size: 1px;
+      clip-path: inset(50%);
+    }
+
+    .button-words ~ svg {
+      display: none;
+    }
+  }
+}
+
+@container filter-bar (width < 1600px) {
+  .filter-actions:not([data-labels="words"])
+    [data-page-actions]
+    :is(.save-words, .button-words),
+  .view-new .view-words {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+@container filter-bar (width < 1500px) {
+  [data-mb-chip][data-compare] > .filter-dates {
+    display: none;
+  }
+
+  [data-mb-chip][data-compare] > .filter-dates-short {
+    display: inline;
+  }
+}
+
 /* The boxes around the bar's buttons (filter-bar.tsx, StripEnd) take no part
    in the bar from 640, where the menu is never open; a dialog's own colour
    would still reach the buttons. */

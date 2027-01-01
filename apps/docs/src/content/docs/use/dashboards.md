@@ -41,3 +41,5 @@ Select a headline number to open its metric's full page: what it measures, how i
 A large number in a table is short, such as 9.03M. Point at it to read the full number, or press **View large** to see them all in full.
 
 "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/docs/use/alerts/).
+
+When the filter bar is short of room, "Set up alert", "Save" and "Save view" show as their icons, and the Compare chip leaves out its dates. Point at one to read what it is. The number beside the people icon is how many people and agents read the page in the last 30 days.

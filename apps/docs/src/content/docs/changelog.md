@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **A page's filter bar takes less room on a wide window.** From 1280 px the buttons stay on the first line, and only the filters wrap when there are many. Who read the page shows as an icon and a count. As room runs out, "Set up alert", "Save" and "Save view" show as icons and the comparison leaves out its dates. Pointing at one says what it is. Nothing changes on a phone, and a project changes nothing. [Filters](/docs/use/dashboards/)
 
 ## 0.10.0 (2026-12-31)
 

@@ -256,9 +256,9 @@ it.each(
     {
       width,
       chips: "one",
-      hide: `.page-filters > [data-mb-chip] ~ [data-mb-chip], ${ALONE}`,
+      hide: `.filter-chips > [data-mb-chip] ~ [data-mb-chip], ${ALONE}`,
     },
-    { width, chips: "no", hide: `.page-filters > [data-mb-chip], ${ALONE}` },
+    { width, chips: "no", hide: `.filter-chips > [data-mb-chip], ${ALONE}` },
   ]),
 )(
   "keeps the buttons at the right edge of a $width strip with $chips chip",
@@ -681,6 +681,135 @@ it("closes the phone's sheet cleanly when the window grows and the buttons move"
       .getByRole("status")
       .filter({ hasText: "Preparing PDF" })
       .waitFor();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+// From 1280 the bar is one line: its quiet parts get shorter as the bar does
+// (dashboard.css). `?full` fills it, with the sidebar open.
+const bar = (page: Page) =>
+  page.evaluate(() => {
+    const found = document.querySelector<HTMLElement>("fieldset.page-filters");
+    if (found === null) throw new Error("no bar");
+    const drawn = (selector: string) =>
+      [...found.querySelectorAll<HTMLElement>(selector)].filter(
+        (each) => each.getClientRects().length > 0,
+      );
+    const box = (each: Element) => each.getBoundingClientRect();
+    const chips = drawn("[data-mb-chip], .view-new");
+    const buttons = drawn(".filter-end :is(button, [data-fresh])");
+    const first = Math.min(...chips.map((each) => box(each).top));
+    return {
+      height: Math.round(box(found).height),
+      lines: new Set(
+        chips.map((each) => Math.round((box(each).top - first) / 34)),
+      ).size,
+      // The buttons stand on the first line, at the right.
+      apart: Math.max(
+        ...buttons.map((each) => Math.abs(box(each).top - first)),
+      ),
+      short: Math.round(
+        box(found).right -
+          Number.parseFloat(getComputedStyle(found).paddingRight) -
+          Math.max(...buttons.map((each) => box(each).right)),
+      ),
+      over: found.scrollWidth - found.clientWidth,
+      cut: chips.filter((each) => each.scrollWidth > each.clientWidth + 1)
+        .length,
+      narrow: drawn(".filter-actions .mb-button").filter(
+        (each) => box(each).width < 32,
+      ).length,
+    };
+  });
+
+const full = async (width: number, query = "") => {
+  const page = await open(width);
+  await page.goto(`${page.url()}&full${query}`);
+  await page.locator("[data-strip-end] .u-chip").waitFor({ state: "attached" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await settled(page);
+  return page;
+};
+
+it.each([
+  // What is left over: at 1280 even one chosen dimension takes a second line,
+  // and three do until 1920.
+  { width: 1280, chosen: 1, lines: 2 },
+  { width: 1440, chosen: 1, lines: 1 },
+  { width: 1600, chosen: 1, lines: 1 },
+  { width: 1920, chosen: 1, lines: 1 },
+  { width: 1280, chosen: 3, lines: 2 },
+  { width: 1600, chosen: 3, lines: 2 },
+  { width: 1920, chosen: 3, lines: 1 },
+])(
+  "keeps the buttons on the first line of a $width bar with $chosen chosen ($lines)",
+  async ({ width, chosen, lines }) => {
+    const page = await full(width, `&chosen=${String(chosen)}`);
+    try {
+      const found = await bar(page);
+      expect(found.lines).toBe(lines);
+      expect(found.apart).toBeLessThanOrEqual(4);
+      if (lines === 1) expect(found.height).toBeLessThan(60);
+      expect(found.short).toBe(0);
+      expect(found.over).toBeLessThanOrEqual(0);
+      expect(found.cut).toBe(0);
+      expect(found.narrow).toBe(0);
+      for (const name of [
+        "Read by 3 people and 3 agents",
+        "Set up alert",
+        "Save view",
+        "Export",
+        "Clear filters",
+      ])
+        expect(
+          await page.getByRole("button", { name, exact: true }).count(),
+          name,
+        ).toBe(1);
+      const usage = page.locator("[data-strip-end] .u-chip");
+      expect(await usage.locator(".u-total").getAttribute("data-total")).toBe(
+        "6",
+      );
+      expect(await usage.locator(".u-total").isVisible()).toBe(true);
+      expect(await usage.getAttribute("title")).toContain(
+        "Read by 3 people and 3 agents",
+      );
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("says no full day yet in a short chip, and the sentence on hover", async () => {
+  const page = await full(1600, "&chosen=1&period=today");
+  try {
+    const compare = page.locator("[data-compare]");
+    expect(await compare.locator(".filter-dates-short").isVisible()).toBe(true);
+    expect(await compare.locator(".filter-dates").isVisible()).toBe(false);
+    expect(await compare.getAttribute("title")).toBe(
+      "No complete day to compare yet",
+    );
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("keeps the strip of a 375 bar as it was", async () => {
+  const page = await full(375, "&chosen=1");
+  try {
+    // One sideways strip: the chips' box takes no part and the count is left out.
+    expect(
+      await page
+        .locator(".filter-chips")
+        .evaluate((each) => getComputedStyle(each).display),
+    ).toBe("contents");
+    expect(await page.locator("[data-strip-end] .u-chip").isVisible()).toBe(
+      false,
+    );
+    const found = await bar(page);
+    expect(found.height).toBe(46);
+    expect(found.lines).toBe(1);
   } finally {
     await page.close();
   }

@@ -1272,9 +1272,19 @@ table on one row. The first number of one product stood 557 px down the page at
   page is for, and the subtitle is its first sentence. A PDF, a slide, Present
   and a preview have nothing to open, so there it keeps its line.
 - **Dashboard filters stand above the title.** The period and comparison come
-  first. A wide screen shows the comparison dates in the chip. Its menu gives
-  the same dates on a phone. Family tabs follow the title. A block that fills
+  first. A wide screen shows the comparison dates in the chip where the bar has
+  room. Its menu gives the same dates on a phone. Family tabs follow the title. A block that fills
   the window keeps its compact toolbar.
+- **From 1280 px the bar is one line.** The chips wrap in a box of their own and
+  the buttons stay on the first line, at the right. The quiet parts get shorter
+  as the bar does, by container queries, since the sidebar may be open: who read
+  the page is always an icon and a count, then "Set up alert" drops its words,
+  then "Save" and "Save view", then the comparison its dates. "Export", "Clear
+  filters" and the values keep theirs. It is not enough everywhere: with the
+  sidebar open and ordinary values, a 1280 px window still takes a second line
+  for one chosen dimension, and three take one until 1920 px. Revisit when the
+  period chip gets shorter. A layout that puts the bar in a row of boxes or
+  lets it scroll keeps its own width.
 - **An entity page is titled with the entity's name.** The page's name stands above
   it and leads to the page whose block links to this one, if the reader may open
   that page.

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  Fragment,
   createContext,
   type KeyboardEvent,
   type ReactNode,
@@ -162,6 +163,9 @@ function ChoiceChip({
   const set = useSetFilter();
   const anchor = useRef<HTMLButtonElement>(null);
   const name = sentence(filter.name);
+  // A bar short of room drops the comparison's dates (dashboard.css), so its
+  // chip says them on hover too.
+  const compares = filter.kind === "compare";
   return (
     <>
       <button
@@ -174,6 +178,8 @@ function ChoiceChip({
         aria-expanded={open}
         aria-label={`${name}: ${sentence(value)}`}
         aria-description={dates}
+        data-compare={compares || undefined}
+        title={compares ? dates : undefined}
         onClick={() => {
           setOpen(!open);
         }}
@@ -191,6 +197,11 @@ function ChoiceChip({
         {dates !== undefined && (
           <span className="filter-dates" aria-hidden="true">
             {dates}
+          </span>
+        )}
+        {dates === NOTHING_COMPLETE && (
+          <span className="filter-dates-short" aria-hidden="true">
+            no full day yet
           </span>
         )}
         <ChevronDown size={16} aria-hidden="true" />
@@ -1088,6 +1099,14 @@ function foldToFit(end: HTMLElement, strip: Element, bar: Element) {
 }
 
 /**
+ * The chips and what stands among them: a box of its own only on a wide window
+ * (dashboard.css), where they wrap beside the buttons.
+ */
+function ChipsBox({ children }: { children: ReactNode }) {
+  return <div className="filter-chips">{children}</div>;
+}
+
+/**
  * The page's buttons at the end of a phone's strip, which stay there while the
  * chips scroll beneath them. Folded, one button opens them as a bottom sheet:
  * the same buttons, never drawn again, so what one holds, such as a file being
@@ -1527,6 +1546,8 @@ export function FilterBar({
       resets={dimensions.some((filter) => dimensionDefault(filter).length > 0)}
     />
   );
+  // A layout with a middle group arranges the bar's own boxes itself.
+  const Chips = middle === undefined ? ChipsBox : Fragment;
   return (
     <>
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
@@ -1545,22 +1566,24 @@ export function FilterBar({
             {entity === "" || entity === undefined ? page.title : entity}
           </span>
         )}
-        {before}
-        {atEnd && <span className="ms-auto" data-mb-push="" />}
-        <ChosenContext
-          value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
-        >
-          <FilterChips
-            shown={shown}
-            values={values}
-            off={off}
-            order={order}
-            bar={bar}
-          />
-        </ChosenContext>
-        {!aboveHeading && reset}
-        {views}
-        {middle !== undefined && <div data-mb-group="middle">{middle}</div>}
+        <Chips>
+          {before}
+          {atEnd && <span className="ms-auto" data-mb-push="" />}
+          <ChosenContext
+            value={chosenFilters(shown, values.dimensions, shell.data?.filters)}
+          >
+            <FilterChips
+              shown={shown}
+              values={values}
+              off={off}
+              order={order}
+              bar={bar}
+            />
+          </ChosenContext>
+          {!aboveHeading && reset}
+          {views}
+          {middle !== undefined && <div data-mb-group="middle">{middle}</div>}
+        </Chips>
         {(trailing !== undefined ||
           actions !== undefined ||
           (aboveHeading && clear !== undefined)) && (

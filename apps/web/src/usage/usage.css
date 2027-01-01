@@ -34,6 +34,15 @@ span.u-cold {
   color: var(--mb-ink-muted);
 }
 
+/* Drawn in a page's filter bar alone (pages/dashboard.css). */
+.u-total {
+  display: none;
+}
+
+.u-total::after {
+  content: attr(data-total);
+}
+
 .u-pop {
   display: grid;
   gap: var(--space-2);

@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { treeQuery } from "../api/catalog";
+import { usageQuery } from "../api/usage";
 import { ownHomeQuery } from "../api/curation";
 import {
   resourceCountQuery,
@@ -32,8 +33,10 @@ import { viewsQuery } from "./views";
  * class. `?styles=` gives the shell's answer a project stylesheet, and
  * `?row=grouped` puts the filters beside the title, in a row of boxes.
  * `?page=tables` holds tables and statements with a value withheld in place of
- * the two sections (sealed-tables.fixture.ts).
- * filter-chips_browser_security_test.ts serves it.
+ * the two sections (sealed-tables.fixture.ts). `?full` fills the bar as a busy
+ * page does: three dimensions chosen, and who read it. `&period=today` leaves it
+ * no complete day to compare.
+ * filter-chips_browser_security_test.ts and filter-actions-browser.test.ts serve it.
  */
 const ASKED = new URLSearchParams(location.search);
 const PATH = "sales/overview";
@@ -205,12 +208,40 @@ client.setQueryData(treeQuery.queryKey, {
   catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
 });
 
+const FULL = ASKED.has("full");
+if (FULL)
+  client.setQueryData(usageQuery("page", PATH).queryKey, {
+    people_30d: 3,
+    agents_30d: 3,
+    reads_30d: 12,
+    unused_days: null,
+    history_since: "2026-10-01",
+    computed_through: null,
+    last_read_day: null,
+    how_counted: "Each person and agent once.",
+    rank: 1,
+    of: 4,
+    weeks: [],
+    doors: { web: 12, mcp: 0, api: 0, report: 0, sync: 0 },
+    teams: [],
+  });
+// `&chosen=` says how many of the dimensions are set.
+const chosen = new URLSearchParams(
+  Object.entries({
+    country: "DK",
+    channel: "web",
+    ...(FULL && { season: "summer" }),
+  }).slice(0, Number(ASKED.get("chosen") ?? 3)),
+);
+const period = ASKED.get("period");
+if (period !== null) chosen.set("period", period);
+
 const router = createRouter({
   routeTree,
   context: { queryClient: client },
   history: createMemoryHistory({
     initialEntries: [
-      `/pages/${PATH}${TABLES === undefined ? "?country=DK&channel=web" : ""}`,
+      `/pages/${PATH}${TABLES === undefined ? `?${chosen.toString()}` : ""}`,
     ],
   }),
 });
