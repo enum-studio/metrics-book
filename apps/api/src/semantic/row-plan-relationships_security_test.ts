@@ -83,6 +83,11 @@ it("takes the week's own words and nothing else beside them", async () => {
     "cast(o.order_id as varchar(1))",
     "cast(o.order_id as numeric(4, 1))",
     "mod((select count(*) from marts.orders), 7)",
+    "mod(o.order_id, 7) over ()",
+    "date_part('dow', o.order_date)",
+    `o.order_id::"interval"((select 1))`,
+    `o.order_id::"interval"(pg_sleep(1))`,
+    "o.order_id::interval day[]",
   ])
     await expect(
       verifyRowPlan(
