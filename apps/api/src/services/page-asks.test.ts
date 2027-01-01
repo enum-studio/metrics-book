@@ -1786,9 +1786,7 @@ describe("a block set against its plan", () => {
   });
 
   it("asks a table's actuals of the day so far where no day is complete, and its plan not at all", async () => {
-    const asks = await asked(
-      filtersOn("month_to_date", "2026-12-01", "2026-11-30"),
-    );
+    const asks = await asked(filtersOn("today", "2026-12-01", "2026-11-30"));
     const table = asks.filter(({ part }) => part.startsWith("table"));
     expect(table.length).toBeGreaterThan(1);
     expect(daysOf(table)).toEqual(new Set(["2026-12-01 2026-12-01"]));
@@ -1796,6 +1794,17 @@ describe("a block set against its plan", () => {
       expect(JSON.stringify(ask)).not.toContain("plan_net_sales");
     expect(JSON.stringify(table)).not.toContain("plan_variance");
     expect(JSON.stringify(table)).toContain("net_sales");
+  });
+
+  it("asks for all of November on 1 December, as last month does", async () => {
+    const days = { today: "2026-12-01", through: "2026-11-30" };
+    const first = filtersOn("month_to_date", days.today, days.through);
+    expect(daysOf(await asked(first))).toEqual(
+      new Set(["2026-11-01 2026-11-30"]),
+    );
+    expect(await asked(first)).toEqual(
+      await asked(filtersOn("last_month", days.today, days.through)),
+    );
   });
 
   it("asks a day alone that is the last of its month only once it is loaded", async () => {

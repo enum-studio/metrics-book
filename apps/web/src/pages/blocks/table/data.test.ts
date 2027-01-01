@@ -99,7 +99,7 @@ it.each([undefined, "orders.channel"])(
   },
 );
 
-it("keeps a table's rows on a period's first day, with its plan's cells empty", async () => {
+it("keeps a table's rows while no day is complete, with its plan's cells empty", async () => {
   const metrics = ["orders", "plan_orders", "plan_variance_of_orders"];
   vi.stubGlobal("fetch", () =>
     Promise.resolve(
@@ -149,7 +149,7 @@ it("keeps a table's rows on a period's first day, with its plan's cells empty", 
         "table",
         inputs,
         pageFilters(
-          [{ name: "period", kind: "period", default: "month_to_date" }],
+          [{ name: "period", kind: "period", default: "today" }],
           {},
           { today: "2026-12-01", through: "2026-11-30", weekStarts: "monday" },
         ),

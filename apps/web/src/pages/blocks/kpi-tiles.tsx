@@ -457,7 +457,8 @@ function TileView({
   const opens = useNumberLink(metric.link, filters, parameter);
   const hintId = useId();
   const hover = useHoveredPoint();
-  const { period, range, compare, weekStarts, soFar, through } = filters;
+  const { period, range, steppedBack, compare, weekStarts, soFar, through } =
+    filters;
   // A tile's sparkline is weekly over the weeks the page's range holds whole
   // once it is over.
   const { range: weekRange } = useMemo(
@@ -465,12 +466,21 @@ function TileView({
       sparkRanges({
         period,
         range,
+        steppedBack,
         comparison: filters.comparison,
         compare,
         weekStarts,
         soFar,
       }),
-    [period, range, filters.comparison, compare, weekStarts, soFar],
+    [
+      period,
+      range,
+      steppedBack,
+      filters.comparison,
+      compare,
+      weekStarts,
+      soFar,
+    ],
   );
   const { start, end } = weekRange;
   const scope = useMemo<SeriesScope>(
@@ -490,8 +500,15 @@ function TileView({
   );
   const weeks = data?.spark;
   const toDate = useMemo(
-    () => lastToDate(weeks ?? [], "week", { period, range, soFar, through }),
-    [weeks, period, range, soFar, through],
+    () =>
+      lastToDate(weeks ?? [], "week", {
+        period,
+        range,
+        steppedBack,
+        soFar,
+        through,
+      }),
+    [weeks, period, range, steppedBack, soFar, through],
   );
   const [pointer, setPointer] = useState(false);
   const [focused, setFocused] = useState(false);

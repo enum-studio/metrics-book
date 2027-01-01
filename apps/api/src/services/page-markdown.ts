@@ -2256,6 +2256,7 @@ export function createPageMarkdown(deps: Deps) {
               const words = unfinishedWords(step, grain, {
                 period: applied.period,
                 range,
+                steppedBack: applied.steppedBack,
                 soFar: applied.soFar,
                 through: applied.through,
               });
@@ -3745,9 +3746,10 @@ export function createPageMarkdown(deps: Deps) {
         });
     }
     const dates = pageDates(shown, top.text.facts ? page : undefined);
+    const { steppedBack } = pagePeriods;
     const words = [
       ...(dates?.map((line) => `${line}.`) ?? [
-        `Period: ${pagePeriods.range.start} to ${pagePeriods.range.end}${pagePeriods.soFar ? ", so far: no day of it is complete yet" : ""}.`,
+        `Period: ${pagePeriods.range.start} to ${pagePeriods.range.end}${pagePeriods.soFar ? ", so far: no day of it is complete yet" : ""}.${steppedBack === undefined ? "" : ` ${steppedBack}`}`,
         `Compare: ${pagePeriods.soFar ? "none" : pagePeriods.compare.replaceAll("_", " ")}.`,
         `Last complete day: ${lastCompleteDay(days)}.`,
       ]),

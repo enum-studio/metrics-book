@@ -150,6 +150,7 @@ function ChoiceChip({
   allowed,
   value,
   dates,
+  why,
   open,
   setOpen,
 }: {
@@ -157,6 +158,8 @@ function ChoiceChip({
   allowed: readonly string[];
   value: string;
   dates?: string;
+  /** Why the dates are not those the chip's name says (`PageFilters.steppedBack`). */
+  why?: string;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
@@ -166,6 +169,8 @@ function ChoiceChip({
   // A bar short of room drops the comparison's dates (dashboard.css), so its
   // chip says them on hover too.
   const compares = filter.kind === "compare";
+  const described =
+    dates !== undefined && why !== undefined ? `${dates}. ${why}` : dates;
   return (
     <>
       <button
@@ -177,9 +182,9 @@ function ChoiceChip({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${name}: ${sentence(value)}`}
-        aria-description={dates}
+        aria-description={described}
         data-compare={compares || undefined}
-        title={compares ? dates : undefined}
+        title={compares ? described : why}
         onClick={() => {
           setOpen(!open);
         }}
@@ -214,7 +219,7 @@ function ChoiceChip({
           setOpen(false);
         }}
       >
-        {dates !== undefined && <p className="pop-note">{dates}</p>}
+        {described !== undefined && <p className="pop-note">{described}</p>}
         {allowed.map((each) => (
           <button
             key={each}
@@ -1381,6 +1386,7 @@ function FilterChips({
                 ? `${periodDates}, so far`
                 : periodDates
             }
+            why={values.steppedBack}
             open={menu === filter.name}
             setOpen={opener(filter.name)}
           />

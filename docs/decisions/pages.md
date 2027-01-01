@@ -1619,9 +1619,28 @@ today's orders beside it.
 - **The reader's rights play no part.** The day follows every source, also one the
   reader may not see, so two readers never get different numbers. Only the date
   leaves, and only for metrics of datasets they may see (`threat_model.md`).
-- **No complete day yet.** Today, and a period on its first day, show the day so far
-  and compare nothing. The filter bar says so beside its dates. Below 1280 px it has no
-  room for them, so one line under the page's title says it.
+- **No complete day yet.** `today` shows the day so far and compares nothing. The filter
+  bar says so beside its dates. Below 1280 px it has no room for them, so one line under
+  the page's title says it.
+- **A period to date with no complete day is the one before it** (1 January 2027). On the
+  1st, Month to date covered today alone: balances read 0, rates had no value, and a page
+  that opens on it looked broken to every reader until the next load. Week, month, quarter
+  and year to date now cover the whole week, month, quarter or year before, compared as
+  `last_month` is, until the page's last complete day lies in the period. The chip keeps
+  the name the reader chose and shows the dates covered. Its tooltip, and the `Period:`
+  line of Markdown and `get_page`, say why: "January has no complete day yet, so this is
+  December." `steppedBack` on the page's filters holds those words.
+  - The page's own day (`days.through`) decides, once, so every block covers the same
+    period. A source that is later than the page's ends its own changes early inside that
+    period, as on any other day, and never moves one tile to another month.
+  - It steps back once. Where the loads are so late that the period before is not complete
+    either, that period is cut as `last_month` is.
+  - We did not end the number yesterday all month long: a reader who asks for this month
+    expects today in it as soon as there is a day to compare it with.
+  - A rule by the calendar alone ("on the 1st") would leave the page empty on the 2nd when
+    a load fails, so the rule asks what is loaded.
+  - This stops being right if sources load through the day and readers open a page on the
+    1st to watch the month begin. `today` is for that now.
 - **A resource that yields nothing at all counts as not read.** It may have asked
   nobody. A pipeline that looked and knows its file is still current yields an empty
   page (`docs/standards/pipelines.md`). Guessing here would call a day complete
@@ -1663,12 +1682,15 @@ today beside a gap without it would show three numbers that do not add up.
 - **The actual's sources decide the day.** A plan is written ahead, so when it was last
   loaded says nothing about the days it is for. A late plan holds nothing back, also
   where the block shows the gap without its actual.
-- **No complete day yet.** On a period's first day, and in `today`, the plan and the gap
-  are empty and the block says there is no complete day to compare. A tile of the metric
-  itself shows the day so far. A table keeps its rows and their actuals so far, leaves the
-  plan and the gap out of its queries and draws their cells empty: a table with no rows on
-  the first of every month reads as broken. A map, pivot or statement with a plan in it is
-  empty that day. A trend with a `window` ends on the day before.
+- **No complete day yet.** In `today`, and where the actual's own source has brought no day
+  of the page's period, the plan and the gap are empty and the block says there is no
+  complete day to compare. A tile of the metric itself shows the day so far. A table keeps
+  its rows and their actuals so far, leaves the plan and the gap out of its queries and
+  draws their cells empty: a table with no rows reads as broken. A map, pivot or statement
+  with a plan in it is empty then. A trend with a `window` ends on the last complete day.
+  A period to date on its first day is no such case since 1 January 2027: it covers the
+  period before (the decision above), so its actual and its plan are both whole. This stops
+  being right when that decision does.
 - **A period that is over does not change** once all its days are loaded. It asks the same
   queries as before.
 - **What keeps its own days.** A block with `period: false`, a waterfall and an explained
