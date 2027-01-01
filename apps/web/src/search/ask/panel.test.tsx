@@ -129,6 +129,7 @@ async function open({
   demo = false,
   name,
   data = TILE,
+  days = OVER,
 }: {
   answer?: AskAnswer | Response | Promise<Response>;
   use?: AskUse | Response;
@@ -137,6 +138,8 @@ async function open({
   demo?: boolean;
   name?: string;
   data?: string;
+  /** The days of the page a found block stands on. */
+  days?: Page["days"];
 } = {}) {
   const sent: { path: string; body: unknown }[] = [];
   served.answer = async (request) => {
@@ -204,7 +207,7 @@ async function open({
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
         title: "Merchandising",
-        days: OVER,
+        days,
         filter_definitions: [
           { name: "period", kind: "period", default: "month_to_date" },
         ],
@@ -362,6 +365,28 @@ it("claims no period for a metric that has no date", () => {
   expect(words("some")).toMatch(/, last month where a metric has a date$/u);
   expect(words("none")).toMatch(/, all dates$/u);
 });
+
+it.each([
+  ["a new block", MADE],
+  ["a page's own block", FOUND],
+])(
+  "says why the Month to date of %s is the month before",
+  async (_, answer) => {
+    const days = { today: "2027-01-01", through: "2026-12-31" };
+    await asked({
+      answer: {
+        ...answer,
+        period: "month_to_date",
+        ...(answer.outcome === "made" && { days }),
+      },
+      days,
+    });
+    await says("January has no complete day yet, so this is December.");
+    const why = panel()?.querySelector("[data-stepped-back]");
+    expect(why?.closest("details")).toBeNull();
+    expect(why?.className).not.toMatch(/truncate|line-clamp|hidden/u);
+  },
+);
 
 it("copies a new block for a page file", async () => {
   const write = vi.fn(() => Promise.resolve());

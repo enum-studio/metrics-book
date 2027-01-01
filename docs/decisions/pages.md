@@ -1644,7 +1644,9 @@ today's orders beside it.
   slide or picture names, and the `Period:` line of Markdown and `get_page` say why:
   "January has no complete day yet, so this is December." Below 1280 px the chip has no
   room for its dates, so the line under the page's title says it, whatever the page
-  compares with. `steppedBack` on the page's filters holds those words, in English on
+  compares with. A page with no period chip says it there at every width. The line is
+  sealed from a project's stylesheet. A block kept in Your space and an answer of Ask AI
+  have no chip either, and say it beside their numbers. `steppedBack` on the page's filters holds those words, in English on
   every project, as the rest of the app is.
   - Under `prior_year` a whole week meets the week 52 weeks earlier, so the tile, its
     sparkline and its chart set the same days against it.

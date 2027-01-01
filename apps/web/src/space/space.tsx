@@ -498,7 +498,7 @@ function SpaceBlock({
 }) {
   const kept = useMemo(() => block.filters ?? {}, [block.filters]);
   const one = useOneBlock(block.page, block.place, kept);
-  const { page, own, open } = one;
+  const { page, own, open, values } = one;
   const nameOf = useFilterNameOf();
   const refused =
     page.error instanceof ApiError &&
@@ -520,6 +520,11 @@ function SpaceBlock({
             {" · "}
             {filterWords(own, nameOf) || "The page's filters"}
           </span>
+          {open === undefined && values?.steppedBack !== undefined && (
+            <span data-stepped-back className="block text-meta text-ink-muted">
+              {values.steppedBack}
+            </span>
+          )}
         </span>
         <ItemMenu item={item} {...menu} />
       </div>

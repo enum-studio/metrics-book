@@ -54,6 +54,7 @@ import { liveRefs } from "./blocks/table/live-data";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
+import { ShellFiltersContext } from "./blocks/shell-filters";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
 import {
   ChangesUntil,
@@ -964,6 +965,10 @@ function PageBody({
         ? NOTHING_COMPLETE
         : undefined
       : `${filters.steppedBack}${nothingYet ? ` ${NOTHING_COMPLETE}.` : ""}`;
+  const shellFilters = useContext(ShellFiltersContext);
+  const periodChip = (page.filter_definitions ?? shellFilters ?? []).some(
+    ({ name, kind }) => kind === "period" && page.filters.includes(name),
+  );
   const picture =
     pictureWidth === undefined
       ? undefined
@@ -1152,13 +1157,16 @@ function PageBody({
                       }
                       live={live}
                       note={
-                        // The filter bar says it beside its dates, which it
-                        // leaves out below 1280 px (.filter-dates).
+                        // The period chip says it with its dates, which it
+                        // leaves out below 1280 px (.filter-dates). A page
+                        // without one says it here at every width.
                         live &&
                         underTitle !== undefined && (
                           <p
                             data-nothing-yet
-                            className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
+                            // No project class may restyle why the dates are these.
+                            data-mb-sealed=""
+                            className={`order-last col-span-full m-0 basis-full text-meta text-ink-muted${periodChip ? " xl:hidden" : ""}`}
                           >
                             {underTitle}
                           </p>

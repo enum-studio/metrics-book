@@ -562,6 +562,7 @@ column scrolls with the rest. Projects with no class on a page see none of this.
 | A failed or refused block's notice, and `PageFailureNotices` | it says the page is incomplete |
 | The freshness part's content | it says the numbers may be late |
 | The filter line of an export | it says what the numbers are filtered to |
+| The line under a page's title on a period with no complete day | it says which days the numbers are of |
 | A figure's `where` words and a table's `All dates` note | they say a number is a part, not the whole |
 | Dialogs and sheets: Export, a metric's sheet, the questions sheet | they are the core's controls |
 | Present's controls. The sections it shows are the page's and keep their classes (L5) | they are the core's controls |

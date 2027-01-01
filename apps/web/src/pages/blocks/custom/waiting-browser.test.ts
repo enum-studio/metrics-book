@@ -56,6 +56,15 @@ const SCRIPTS: Record<string, string> = {
      document.body.append(title);`,
   ),
   quiet: `document.body.dataset.ready = "yes";`,
+  // A control with no words of its own, which is not yet a sight of it.
+  pressable: asks(
+    2,
+    `const press = document.createElement("button");
+     press.setAttribute("aria-label", "Open");
+     press.style.cssText = "width:80px;height:24px";
+     press.onclick = () => { press.setAttribute("aria-label", "Pressed"); };
+     document.body.append(press);`,
+  ),
   // Each tells of its failed question itself, on a later animation frame, as a
   // drawing that is animated does: at once, or after a while.
   refused: explains(0),
@@ -267,6 +276,34 @@ it("gives way to the failure box and its Try again when the last try is refused 
   await failure.getByRole("button", { name: "Try again" }).click();
   await drawing(page).getByText("Drawn").waitFor();
   expect(await failure.count()).toBe(0);
+  await page.close();
+});
+
+it("keeps the keyboard out of the drawing while the failure box stands over it", async () => {
+  let reopened = false;
+  const page = await open("pressable", () => ({
+    status: reopened ? 200 : 403,
+  }));
+  const retry = page.getByRole("alert").getByRole("button", {
+    name: "Try again",
+  });
+  await retry.waitFor();
+  const button = drawing(page).getByRole("button", { includeHidden: true });
+  await retry.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  expect(await button.getAttribute("aria-label")).toBe("Open");
+  reopened = true;
+  await retry.click();
+  await drawing(page).getByText("Drawn").waitFor();
+  // The box has left: the drawing's own control is the keyboard's again.
+  expect(
+    await page.locator("[data-block] > iframe").getAttribute("inert"),
+  ).toBeNull();
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await drawing(page).getByRole("button", { name: "Pressed" }).waitFor();
   await page.close();
 });
 

@@ -1195,6 +1195,20 @@ it("says under the title that a period has no complete day yet, only while it co
   expect(said()).toBeUndefined();
 });
 
+it("says why Month to date is the month before at every width, on a page with no period chip", async () => {
+  await openPage({
+    page: {
+      days: { today: "2027-01-01", through: "2026-12-31" },
+      filters: ["compare", "country"],
+    },
+  });
+  const said = document.querySelector("[data-nothing-yet]");
+  expect(said?.textContent).toBe(
+    "January has no complete day yet, so this is December.",
+  );
+  expect(said?.classList).not.toContain("xl:hidden");
+});
+
 it("says under the title why Month to date is the month before, whatever the page compares with, and in its files", async () => {
   const said = () => document.querySelector("[data-nothing-yet]");
   const words = () =>
@@ -1207,8 +1221,9 @@ it("says under the title why Month to date is the month before, whatever the pag
       page: days,
     });
     expect(said()?.textContent).toBe(why);
-    // Only where the chips have no room for their dates.
+    // Only where the chips have no room for their dates, and in no project's look.
     expect(said()?.classList).toContain("xl:hidden");
+    expect(said()?.hasAttribute("data-mb-sealed")).toBe(true);
     expect(words()).toMatch(
       /^Month to date: 1\D+31 Dec 2026; January has no complete day yet, so this is December; /u,
     );

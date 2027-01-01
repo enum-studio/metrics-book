@@ -752,7 +752,9 @@ export function CustomFrame({
       )}
       {/* There before its words: a screen reader says what comes into a region
           it knows, and may pass over one that arrives with its words. */}
-      <p role="status" data-says className="sr-only">
+      {/* Pinned up: `sr-only` is absolute, and from its own place with nothing
+          positioned above it, it would make a short window scroll. */}
+      <p role="status" data-says className="sr-only top-0">
         {error === undefined &&
           (busyUntil !== undefined ? BUSY : unanswered && UNANSWERED)}
       </p>
@@ -794,6 +796,8 @@ export function CustomFrame({
         hidden={error !== undefined}
         aria-label={name}
         src={framePath}
+        // Unseen under the failure box, so the keyboard stays out of it too.
+        inert={unread !== undefined}
         data-custom-settled={error ? "failed" : "pending"}
         data-loading={error ? undefined : ""}
         className="block w-full border-0"
