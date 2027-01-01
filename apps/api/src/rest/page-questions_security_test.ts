@@ -22,10 +22,20 @@ const session: Principal = {
   client_id: null,
   connection: { kind: "session", id: "s1" },
 };
-const PINNED = {
+/** An export that may ask the question below, so it reaches the count. */
+const PINNED: NonNullable<Principal["page_export"]> = {
   id: "00000000-0000-4000-8000-000000000001",
   format: "pdf",
-} as unknown as NonNullable<Principal["page_export"]>;
+  catalog_datasets: ["sales"],
+  query_datasets: ["sales"],
+  row_scopes: {},
+  alert_sources: {},
+  record_sources: {},
+  alert_rules: [],
+  reference_date: "2026-12-01",
+  conditions: [],
+  filters: [],
+};
 
 /** The query route for one caller, and what each count was asked. */
 function route(principal: Principal, separate = true) {
@@ -112,6 +122,20 @@ it("counts a browser session's question under the person's own questions, and re
     reason: "rate_limited",
     principal: { id: "reader" },
   });
+});
+
+it("counts two sessions of one person together", async () => {
+  const asked = [];
+  for (const id of ["s1", "s2"]) {
+    const { ask, taken } = route({
+      ...session,
+      connection: { kind: "session", id },
+    });
+    await ask();
+    asked.push(taken);
+  }
+  expect(asked[0]).toHaveLength(1);
+  expect(asked[1]).toEqual(asked[0]);
 });
 
 it("counts a question an admin asks while viewing as a person for that person", async () => {
@@ -262,14 +286,18 @@ it("keeps a page export and a caller that is not the query route on the query bu
   await expect(queries.describeDataset(session, "sales")).rejects.toMatchObject(
     { status: 429 },
   );
-  // An export pins its own datasets, and this one names none.
+  expect(taken.map(({ count }) => count)).toEqual(["query", "query"]);
+  // An export asked for in a browser reads with that session, so only the
+  // export it carries keeps its question here.
+  const rendering = route({ ...session, page_export: PINNED });
   await expect(
-    queries.queryDataset({ ...session, page_export: PINNED }, input, {
+    rendering.queries.queryDataset({ ...session, page_export: PINNED }, input, {
       overRest: true,
     }),
-  ).rejects.toThrow();
-  expect(taken.map(({ count }) => count)).not.toContain("questions");
-  expect(taken.length).toBeGreaterThanOrEqual(2);
+  ).rejects.toMatchObject({ status: 429 });
+  expect(rendering.taken).toEqual([
+    { count: "query", asked: ["person", "reader", "query", "dataset_query"] },
+  ]);
 });
 
 it("keeps a browser session on the query bucket where no separate count is given", async () => {

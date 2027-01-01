@@ -552,7 +552,7 @@ it("sends each Merchandising query once when the brand table answers first", asy
 const FLASH_DATED = 9;
 
 /** What the signed-in person's browser may ask in a minute (PAGE_QUESTION_RATE_LIMIT). */
-const QUESTIONS = 400;
+const QUESTIONS = 240;
 /**
  * The questions of the signed-in person's own browser: a report's queries,
  * counted in the query bucket under a longer id. The answer warm-up reads

@@ -307,12 +307,13 @@ fetch shows a plain error beside the button and starts no download. A pending
 export disables the button.
 The host waits for `Retry-After` on a query's 429, retries once, then names
 the viewer's query limit and the new wait. Closing the frame cancels a wait.
-A signed-in person's own browser may ask 400 questions a minute, for reports
-and the scripts of pages together, counted apart from the 60 queries a minute
-their tokens, search and alerts draw on. A page's script asks 12 to 20
-questions, so at 60 the fourth page in a minute was refused, and its reader had
-done nothing unusual. 400 is 20 questions a page and a page every 3 seconds. The
-api knows such a question by the session behind it, never by what the request
+A signed-in person's own browser may ask 240 questions a minute, for reports
+and the scripts of pages together and over all their sessions, counted apart from
+the 60 queries a minute their tokens, search and alerts draw on. A page's script
+asks 12 to 20 questions, so at 60 the fourth page in a minute was refused, and its
+reader had done nothing unusual. 240 is the limit on page reads too: 20 questions a
+page and a page every 5 seconds. An answer over 1,000 rows is read on in pages, and
+each later page still draws on the 60, as a CSV of a stored result does. The api knows such a question by the session behind it, never by what the request
 says, and every other caller keeps 60
 ([threat model](../security/threat_model.md), B2). A migration for a bucket of its
 own was not needed: the count has its own name in the ordinary bucket, as record

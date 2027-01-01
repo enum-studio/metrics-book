@@ -4,6 +4,7 @@ import { roleUrl } from "../../test/database.js";
 import type { Principal } from "../access/principal.js";
 import { pageQuestioner } from "./query.js";
 import {
+  BROWSER_READ_RATE_LIMIT,
   createRateLimiter,
   PAGE_QUESTION_RATE_LIMIT,
   pageQuestionLimiter,
@@ -51,11 +52,13 @@ const ask = (who: Principal) => {
   return pageQuestionLimiter(pool).take(questioner, "query", "dataset_query");
 };
 
-it("holds a page opened every 3 seconds with 20 questions, and refuses the question after", async () => {
+it("holds a page opened every 5 seconds with 20 questions, and refuses the question after", async () => {
   expect(PAGE_QUESTION_RATE_LIMIT).toEqual({
-    limit: (60 / 3) * 20,
+    limit: (60 / 5) * 20,
     windowSeconds: 60,
   });
+  // As many as the same person's page reads, and no more.
+  expect(PAGE_QUESTION_RATE_LIMIT).toEqual(BROWSER_READ_RATE_LIMIT);
   expect(QUERY_RATE_LIMIT).toEqual({ limit: 60, windowSeconds: 60 });
   await clear();
   await used(QUESTIONS(reader), PAGE_QUESTION_RATE_LIMIT.limit - 1);
@@ -67,6 +70,19 @@ it("holds a page opened every 3 seconds with 20 questions, and refuses the quest
   });
   // Another person has a count of their own.
   expect(await ask(other)).toEqual({ allowed: true });
+});
+
+it("counts two sessions of one person together, so a second sign-in asks no more", async () => {
+  const second: Principal = {
+    ...reader,
+    connection: { kind: "session", id: "s2" },
+  };
+  await clear();
+  await used(QUESTIONS(reader), PAGE_QUESTION_RATE_LIMIT.limit - 2);
+  expect(await ask(reader)).toEqual({ allowed: true });
+  expect(await ask(second)).toEqual({ allowed: true });
+  for (const session of [reader, second])
+    expect(await ask(session)).toMatchObject({ allowed: false });
 });
 
 it("keeps a person's questions and their query limit apart, both ways", async () => {
