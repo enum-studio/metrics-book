@@ -1275,16 +1275,27 @@ table on one row. The first number of one product stood 557 px down the page at
   first. A wide screen shows the comparison dates in the chip where the bar has
   room. Its menu gives the same dates on a phone. Family tabs follow the title. A block that fills
   the window keeps its compact toolbar.
-- **From 1280 px the bar is one line.** The chips wrap in a box of their own and
-  the buttons stay on the first line, at the right. The quiet parts get shorter
-  as the bar does, by container queries, since the sidebar may be open: who read
-  the page is always an icon and a count, then "Set up alert" drops its words,
-  then "Save" and "Save view", then the comparison its dates. "Export", "Clear
-  filters" and the values keep theirs. It is not enough everywhere: with the
-  sidebar open and ordinary values, a 1280 px window still takes a second line
-  for one chosen dimension, and three take one until 1920 px. Revisit when the
-  period chip gets shorter. A layout that puts the bar in a row of boxes or
-  lets it scroll keeps its own width.
+- **From 1280 px the bar is one line, and it measures itself to stay one.** The
+  chips have a box of their own and the buttons stand at the right. When they do
+  not all fit, the bar gives up the least it can, in this order: the buttons'
+  words, for icons; the buttons, for one "More actions" that opens them as a menu;
+  the comparison's dates; the words "Period" and "Compare"; the period's dates.
+  Who read the page, Save, the alert, Save view, Clear filters and the page's own
+  actions are in the menu. Export and the freshness mark stay beside it. Every
+  date and name left out is in the chip's hover text, its description or its
+  list. Fixed widths were tried first and failed: with the sidebar open a 1280 px
+  window has 948 px for the bar, and the room chips need depends on their words.
+  So the bar reads its own height at a step (`bar-fit.ts`) and takes the first
+  step with the fewest lines, before the page is painted. The same room gives the
+  same bar, so nothing flickers between two. Three short values beside "+ Filter"
+  fit at 1280 px; more, or long ones, wrap, and then it gives up only what saves a
+  line. The page's name in a bar that sticks shows only in room that is left, so
+  scrolling moves nothing. It measures again when the window, the sidebar, a chip
+  or a button changes, never for a size a project's stylesheet gives the page.
+  What it leaves out is not drawn, rather than hidden, so a chip that is there
+  keeps its words (`filter-chips.css`). A layout that asks for words (`labels:
+  words`) keeps its buttons. One that puts the bar in a row of boxes, has a middle
+  group or lets it scroll keeps its own width.
 - **An entity page is titled with the entity's name.** The page's name stands above
   it and leads to the page whose block links to this one, if the reader may open
   that page.

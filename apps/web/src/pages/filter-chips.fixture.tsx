@@ -34,11 +34,12 @@ import { viewsQuery } from "./views";
  * `?row=grouped` puts the filters beside the title, in a row of boxes.
  * `?page=tables` holds tables and statements with a value withheld in place of
  * the two sections (sealed-tables.fixture.ts). `?full` fills the bar as a busy
- * page does: three dimensions chosen, and who read it. `&period=today` leaves it
- * no complete day to compare.
+ * page does: three of four dimensions chosen (`&chosen=` says how many), and who
+ * read it. `&period=today` leaves it no complete day to compare.
  * filter-chips_browser_security_test.ts and filter-actions-browser.test.ts serve it.
  */
 const ASKED = new URLSearchParams(location.search);
+const FULL = ASKED.has("full");
 const PATH = "sales/overview";
 const styles = ASKED.get("styles");
 
@@ -71,6 +72,15 @@ const SHELL: Shell = {
     },
     { name: "channel", kind: "dimension", dimension: "shop.channel" },
     { name: "season", kind: "dimension", dimension: "shop.season" },
+    ...(FULL
+      ? [
+          {
+            name: "brand",
+            kind: "dimension" as const,
+            dimension: "shop.brand",
+          },
+        ]
+      : []),
   ],
   exports: [],
   csv: true,
@@ -208,7 +218,6 @@ client.setQueryData(treeQuery.queryKey, {
   catalog: { git_sha: "abc1234", synced_at: "2026-10-30T10:00:00Z" },
 });
 
-const FULL = ASKED.has("full");
 if (FULL)
   client.setQueryData(usageQuery("page", PATH).queryKey, {
     people_30d: 3,
@@ -225,12 +234,11 @@ if (FULL)
     doors: { web: 12, mcp: 0, api: 0, report: 0, sync: 0 },
     teams: [],
   });
-// `&chosen=` says how many of the dimensions are set.
 const chosen = new URLSearchParams(
   Object.entries({
     country: "DK",
     channel: "web",
-    ...(FULL && { season: "summer" }),
+    ...(FULL && { season: "summer", brand: "north" }),
   }).slice(0, Number(ASKED.get("chosen") ?? 3)),
 );
 const period = ASKED.get("period");

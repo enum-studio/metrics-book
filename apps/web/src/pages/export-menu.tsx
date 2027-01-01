@@ -340,7 +340,9 @@ function ContextExportMenu({
   // One format needs no menu: the button names what it does, and gives way to
   // the file's own link once that is ready.
   const [only] = formats;
-  if (formats.length === 1 && only !== undefined)
+  if (formats.length === 1 && only !== undefined) {
+    const words =
+      only === "present" ? LABELS.present : `Download ${LABELS[only]}`;
     return (
       <div
         className="relative flex flex-wrap items-center gap-2"
@@ -351,6 +353,7 @@ function ContextExportMenu({
             type="button"
             className="mb-button"
             ref={trigger}
+            title={words}
             disabled={pending}
             onClick={() => {
               if (only === "present") {
@@ -365,15 +368,14 @@ function ContextExportMenu({
               aria-hidden="true"
               className="button-icon hidden"
             />
-            <span className="button-words">
-              {only === "present" ? LABELS.present : `Download ${LABELS[only]}`}
-            </span>
+            <span className="button-words">{words}</span>
           </button>
         )}
         {pending && <p role="status">Preparing {LABELS[format]}…</p>}
         {refusal}
       </div>
     );
+  }
   return (
     // Popover closes itself on focus leaving its panel, Escape and an outside
     // pointer. Its panel renders under body, so a blur check here would close
@@ -386,6 +388,7 @@ function ContextExportMenu({
         type="button"
         className="mb-button"
         ref={trigger}
+        title="Export"
         aria-haspopup="dialog"
         aria-controls={open ? choicesId : undefined}
         aria-expanded={open}

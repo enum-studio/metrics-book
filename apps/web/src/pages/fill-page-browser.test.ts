@@ -445,7 +445,8 @@ it("leaves the same block on an ordinary page a box of its own height", async ()
 }, 60_000);
 
 it("keeps freshness beside Clear filters and names the dashboard once its title is covered", async () => {
-  const { page } = await open([1280, 640], "box&set");
+  // Wide enough that Clear filters stands in the bar and not in its menu.
+  const { page } = await open([1920, 640], "box&set");
   const bar = page.locator("[data-dashboard-filters]");
   const fresh = await bar.locator("[data-fresh]").boundingBox();
   const clear = await bar

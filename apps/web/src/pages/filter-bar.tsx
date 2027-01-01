@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Ellipsis,
+  FunnelX,
   ListFilter,
   Plus,
   X,
@@ -17,16 +18,18 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { ApiError } from "../api/client";
 import { brandQuery } from "../shell/brand";
-import { moveBetweenRows, Popover } from "../shell/popover";
+import { moveBetweenRows, placeUnder, Popover } from "../shell/popover";
 import { RefusalState } from "../shell/states";
 import { readable, sentence } from "../shell/text";
 import { treeQuery } from "../api/catalog";
 import { datasetQuery } from "../catalog/dataset/queries";
+import { BarFoldContext, focusFirst, useBarFold } from "./bar-fit";
 import {
   optionsQuery,
   optionsSourceQuery,
@@ -151,6 +154,8 @@ function ChoiceChip({
   value,
   dates,
   why,
+  named,
+  dated = false,
   open,
   setOpen,
 }: {
@@ -160,15 +165,16 @@ function ChoiceChip({
   dates?: string;
   /** Why the dates are not those the chip's name says (`PageFilters.steppedBack`). */
   why?: string;
+  /** False where the bar has no room for a name its value says already. */
+  named: boolean;
+  /** Its dates always stand in the chip, so the hover text leaves them out. */
+  dated?: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
 }) {
   const set = useSetFilter();
   const anchor = useRef<HTMLButtonElement>(null);
   const name = sentence(filter.name);
-  // A bar short of room drops the comparison's dates (dashboard.css), so its
-  // chip says them on hover too.
-  const compares = filter.kind === "compare";
   const described =
     dates !== undefined && why !== undefined ? `${dates}. ${why}` : dates;
   return (
@@ -183,19 +189,22 @@ function ChoiceChip({
         aria-expanded={open}
         aria-label={`${name}: ${sentence(value)}`}
         aria-description={described}
-        data-compare={compares || undefined}
-        title={compares ? described : why}
+        data-chosen={filter.kind === "compare" ? value : undefined}
+        // A bar short of room drops the dates and the name (bar-fit.ts).
+        title={dated ? why : described}
         onClick={() => {
           setOpen(!open);
         }}
       >
-        <span
-          className="chip-k"
-          data-mb-chip-name=""
-          data-said={filter.kind === "period" || undefined}
-        >
-          {name}
-        </span>
+        {(named || value === "none") && (
+          <span
+            className="chip-k"
+            data-mb-chip-name=""
+            data-said={filter.kind === "period" || undefined}
+          >
+            {name}
+          </span>
+        )}
         <span className="chip-v" data-mb-chip-value="">
           {sentence(value)}
         </span>
@@ -1030,10 +1039,21 @@ function watchStuck(
 function ClearFiltersButton({
   clear,
   resets,
+  row = false,
 }: {
   clear: () => void;
   resets: boolean;
+  /** As a row of the folded buttons' menu. */
+  row?: boolean;
 }) {
+  const words = resets ? "Reset filters" : "Clear filters";
+  if (row)
+    return (
+      <button type="button" className="opt-row" onClick={clear}>
+        <FunnelX size={16} aria-hidden="true" />
+        <span>{words}</span>
+      </button>
+    );
   return (
     <button
       type="button"
@@ -1042,9 +1062,7 @@ function ClearFiltersButton({
       data-filter-clear=""
       onClick={clear}
     >
-      <span data-mb-chip-name="">
-        {resets ? "Reset filters" : "Clear filters"}
-      </span>
+      <span data-mb-chip-name="">{words}</span>
     </button>
   );
 }
@@ -1053,16 +1071,6 @@ function ClearFiltersButton({
 const onPhone = () =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(width < 640px)").matches;
-
-/** Focuses the first button that takes it: Save is not drawn where the top bar has it. */
-function focusFirst(within: Element | null) {
-  for (const each of within?.querySelectorAll<HTMLElement>(
-    "[data-strip-items] :is(button:not(:disabled), a[href])",
-  ) ?? []) {
-    each.focus({ preventScroll: true });
-    if (document.activeElement === each) break;
-  }
-}
 
 /**
  * Folds the buttons at a phone strip's end into one where they would not leave
@@ -1116,13 +1124,24 @@ function ChipsBox({ children }: { children: ReactNode }) {
  * chips scroll beneath them. Folded, one button opens them as a bottom sheet:
  * the same buttons, never drawn again, so what one holds, such as a file being
  * made, stays. That holds across widths too: from 640 the boxes drawn here are
- * `display: contents` (dashboard.css) and the buttons stand in the bar.
+ * `display: contents` (dashboard.css) and the buttons stand in the bar, until a
+ * wide one is short of room (bar-fit.ts). Then the same button opens them in a
+ * menu under it, with Save view and Clear filters, and Export stays beside it.
  */
-function StripEnd({ children }: { children: ReactNode }) {
+function StripEnd({
+  bar: { open, setOpen, folded, more, setBeside, setViews },
+  clear,
+  children,
+}: {
+  bar: ReturnType<typeof useBarFold>;
+  /** Clear filters, as a row of the menu. */
+  clear: ReactNode;
+  children: ReactNode;
+}) {
   const end = useRef<HTMLDivElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  /** Open on a phone: a sheet from below, not a menu under the button. */
+  const sheet = useMemo(() => open && onPhone(), [open]);
   /** The one button had the focus when it was last drawn. */
   const moreHeld = useRef(false);
 
@@ -1152,9 +1171,13 @@ function StripEnd({ children }: { children: ReactNode }) {
   }, [open]);
 
   // A window that grows past a phone's has no sheet: its buttons are in the bar.
+  // One whose width changes under the menu may have room for them again.
   useEffect(() => {
+    let wide = window.innerWidth;
     const grown = () => {
-      if (onPhone()) return;
+      const same = window.innerWidth === wide;
+      wide = window.innerWidth;
+      if (same || onPhone()) return;
       // The browser has already taken the focus from a button it hid; one
       // that has since gone elsewhere stays there.
       const held = document.activeElement;
@@ -1167,7 +1190,7 @@ function StripEnd({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener("resize", grown);
     };
-  }, []);
+  }, [more, setOpen]);
 
   useLayoutEffect(() => {
     const dialog = menu.current;
@@ -1175,14 +1198,22 @@ function StripEnd({ children }: { children: ReactNode }) {
     const box = end.current;
     if (!open || dialog === null) return;
     dialog.showModal();
+    const place = () => {
+      placeUnder(dialog, back);
+    };
+    if (!sheet) {
+      place();
+      window.addEventListener("scroll", place, true);
+    }
     focusFirst(box);
     return () => {
+      window.removeEventListener("scroll", place, true);
       dialog.close();
       back?.focus({ preventScroll: true });
-      // Not drawn from 640.
+      // Not drawn where the buttons are in the bar.
       if (document.activeElement !== back) focusFirst(box);
     };
-  }, [open]);
+  }, [open, sheet, more]);
 
   const close = () => {
     setOpen(false);
@@ -1194,6 +1225,8 @@ function StripEnd({ children }: { children: ReactNode }) {
         type="button"
         className="mb-button"
         data-strip-more=""
+        // What no project's stylesheet hides, as it stands for Clear filters.
+        data-mb-chip={folded ? "" : undefined}
         aria-label="More actions"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -1214,7 +1247,7 @@ function StripEnd({ children }: { children: ReactNode }) {
         ref={menu}
         data-strip-menu=""
         className={open ? "pop" : undefined}
-        data-sheet={open ? "" : undefined}
+        data-sheet={sheet ? "" : undefined}
         // As other sheets: out of reach of a project's stylesheet.
         data-mb-sealed={open ? "" : undefined}
         // Closed, it is no dialog to a screen reader, only a group.
@@ -1248,20 +1281,27 @@ function StripEnd({ children }: { children: ReactNode }) {
         {open && (
           <div className="pop-head">
             <span>Actions</span>
-            <button
-              type="button"
-              className="icon-button pop-x"
-              aria-label="Close"
-              onClick={close}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
+            {sheet && (
+              <button
+                type="button"
+                className="icon-button pop-x"
+                aria-label="Close"
+                onClick={close}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
         <div data-strip-items="" className={open ? "pop-body" : undefined}>
           {children}
+          <div data-strip-view="">
+            <div ref={setViews} />
+            {folded && clear}
+          </div>
         </div>
       </dialog>
+      <div ref={setBeside} data-strip-beside="" />
     </div>
   );
 }
@@ -1275,6 +1315,7 @@ function FilterChips({
   values,
   off,
   order,
+  shows,
   bar,
 }: {
   /** The page's filters, the ones it needs first. */
@@ -1282,6 +1323,8 @@ function FilterChips({
   values: PageFilters;
   off: readonly string[];
   order: "period_first" | "as_listed";
+  /** What the bar has room for. */
+  shows: ReturnType<typeof useBarFold>["shows"];
   /** The bar the chips stand in, where one taken back is found again. */
   bar: RefObject<HTMLFieldSetElement | null>;
 }) {
@@ -1387,6 +1430,8 @@ function FilterChips({
                 : periodDates
             }
             why={values.steppedBack}
+            named={shows.names}
+            dated={shows.dates}
             open={menu === filter.name}
             setOpen={opener(filter.name)}
           />
@@ -1397,6 +1442,7 @@ function FilterChips({
             allowed={COMPARES}
             value={values.compare}
             dates={dates}
+            named={shows.names}
             open={menu === filter.name}
             setOpen={opener(filter.name)}
           />
@@ -1532,13 +1578,14 @@ export function FilterBar({
     ...listed.filter((filter) => filter.needed === undefined),
   ];
   const dimensions = shown.filter((filter) => filter.kind === "dimension");
-  if (
+  const empty =
     compact &&
     shown.length === 0 &&
     !framed &&
     trailing === undefined &&
-    actions === undefined
-  )
+    actions === undefined;
+  const fold = useBarFold(bar, !empty);
+  if (empty)
     return row !== undefined && views ? (
       <div className={row.classes} data-mb-row={row.name}>
         {views}
@@ -1546,16 +1593,16 @@ export function FilterBar({
     ) : (
       (views ?? null)
     );
+  const resets = dimensions.some(
+    (filter) => dimensionDefault(filter).length > 0,
+  );
   const reset = clear !== undefined && (
-    <ClearFiltersButton
-      clear={clear}
-      resets={dimensions.some((filter) => dimensionDefault(filter).length > 0)}
-    />
+    <ClearFiltersButton clear={clear} resets={resets} />
   );
   // A layout with a middle group arranges the bar's own boxes itself.
   const Chips = middle === undefined ? ChipsBox : Fragment;
   return (
-    <>
+    <BarFoldContext value={fold.fold}>
       <div ref={sentinel} data-filter-sentinel aria-hidden="true" />
       <fieldset
         ref={bar}
@@ -1583,6 +1630,7 @@ export function FilterBar({
               values={values}
               off={off}
               order={order}
+              shows={fold.shows}
               bar={bar}
             />
           </ChosenContext>
@@ -1598,11 +1646,30 @@ export function FilterBar({
             className="filter-end ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
           >
             {trailing}
-            {aboveHeading && reset}
-            {actions !== undefined && <StripEnd>{actions}</StripEnd>}
+            {aboveHeading && fold.shows.clear && reset}
+            {actions !== undefined && (
+              <StripEnd
+                bar={fold}
+                clear={
+                  aboveHeading &&
+                  clear !== undefined && (
+                    <ClearFiltersButton
+                      clear={() => {
+                        fold.setOpen(false);
+                        clear();
+                      }}
+                      resets={resets}
+                      row
+                    />
+                  )
+                }
+              >
+                {actions}
+              </StripEnd>
+            )}
           </span>
         )}
       </fieldset>
-    </>
+    </BarFoldContext>
   );
 }

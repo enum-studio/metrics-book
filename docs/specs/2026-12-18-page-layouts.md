@@ -80,7 +80,7 @@ is `apps/web/src/pages/page.tsx` and `content.tsx`; its CSS is `page-head.css`,
 | The bar sticks under the top | from 640, not on a fill page | `filter-bar.tsx` (`sm:sticky`), `fill-page.css` |
 | Below 640 filters and views are one sideways strip | `edge-strip` | `page.tsx`, `dashboard.css` |
 | Freshness, then the actions, end the filter bar on a dashboard (#761) | `trailing`, `actions` | `page.tsx`: `onBar` |
-| Below 1536 the actions on the filter bar are icons | | `dashboard.css` (`.filter-actions`) |
+| From 1280 the filter bar measures itself: short of room, its actions become icons and then one menu. In a bar that does not, they are icons below 1536 | | `bar-fit.ts`, `dashboard.css` (`data-yield`) |
 | Below 640 the actions stay at the right edge of the sideways strip, as icons, or as one button that opens them where they would leave less than a chip and a half in view, and the usage chip and the questions count hide; what an export says while it works or why it was refused is a notice at the foot of the window | | `dashboard.css`, `filter-bar.tsx` |
 | Below 1024 Save stands in the shell's top bar | | `saved.css`, `save-button.tsx` |
 | From 1024 the tabs share the title's row, under one rule; below, they take the line under it; an entity page's tabs always do | | `content.tsx` (`tabsInHead`), `page-head.css` |
@@ -684,7 +684,7 @@ part also takes `class:`.
 | `filters` | the chips, `+ Filter`, Clear or Reset filters | `period_first: true \| false` (false draws the chips as the page lists them); `name_when_stuck: true \| false` |
 | `views` | the reader's saved views, Save view | none |
 | `freshness` | how fresh the page's inputs are | `size: chip \| icon` (`icon` as the page draws it today: the clock or the warning alone, its words in the tip on hover and focus, the list on a press; `chip`: the clock and a word, or the warning alone when inputs are late, not drawn yet) |
-| `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words from 1536); `counts: shown \| hidden` |
+| `actions` | the page's buttons: its members below | `labels: words \| icons \| auto` (`auto`: words where the bar has room); `counts: shown \| hidden` |
 | `questions` | the page's questions | placed in `below`, or left out: then a sheet opened from the actions |
 | `sections` | the body | placed by `body`, never in a row |
 
