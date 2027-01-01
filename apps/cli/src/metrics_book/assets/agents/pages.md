@@ -141,38 +141,27 @@ step the metric opens by on its own page, and the finest step a page's trend
 offers for it. So `grain: month` takes day and week off every trend that holds
 the metric, though never the step the page file sets. `grain_switch: false` on a
 trend offers no other step.
-A running period's number includes today so far; its change compares complete days
-only and says to which day. The last complete day is the last one that every
-source behind the number was read after, in `brand.time_zone`. `today` compares
-nothing. A week, month, quarter or year to date with no complete day yet, as on
-its first day, covers the whole one before it, compared as `last_month` is: on 1
-January `month_to_date` is December. A whole week meets the week 52 weeks earlier
-under `prior_year`. The page's own last complete day decides that for every block.
-`get_page` and every export say it beside the period, so quote those dates, never
-the period's name alone. A block with
-`plan_variance_of_<metric>`, or with a metric and its `plan_<metric>`, holds
-complete days only, since a plan already counts all of today: the actual, the plan
-and the gap end on that day, `filters.range` too, and the block says which. Of
-`kpi_tiles` only those tiles do, `filters.range` stays the period and
-`filters.planned` lists them. With no complete day yet the plan and the gap are
-empty; a table keeps its rows and the actuals so far. A query you write yourself
-has the dates you give it: end a plan and its actual on the same complete day. A
-`draw` script never reads the clock: `filters.range` holds the number's days,
-`filters.whole` the complete ones where those are fewer, `filters.comparison` the
-days before, and `filters.days.today` the project's date. `filters.soFar` is true
-where no day is complete yet, so the script can say that. `filters.steppedBack` is
-there where a period to date covers the one before it, and holds the sentence that
-says so: "January has no complete day yet, so this is December." Then
-`filters.period` is still `month_to_date`, so a script that writes "This month"
-goes by `filters.range`.
-Over a period that is over (yesterday, last month, quarter or year), a trend or
-a tile's sparkline draws whole weeks and months only, so its points can add up
-to less than the tile's number; a `window` ends on its last whole step. Where
-days of the period are left out, Metrics Book's own chart and `get_page` say
-which it holds; a `draw` script gets the points and notes, not those days. A
-step that is not whole says `to date`, or `(2 of 7 days)` where the period cuts
-it, and a tile's line rings it. A
-line is solid to its end: dashed means the comparison and dotted a plan.
+A running period's number includes today so far; its change compares complete days only and says
+to which day. The last complete day is the last one that every source behind the number was read
+after, in `brand.time_zone`. `today` compares nothing. A week, month, quarter or year to date
+with no complete day yet, as on its first day, covers the whole one before it, compared as
+`last_month` is: on 1 January `month_to_date` is December. A whole week meets the week 52 weeks
+earlier under `prior_year`. The page's own last complete day decides that for every block.
+`get_page` and every export say it beside the period, so quote those dates. A block with
+`plan_variance_of_<metric>`, or with a metric and its `plan_<metric>`, holds complete days only,
+since a plan already counts all of today: the actual, the plan and the gap end on that day,
+`filters.range` too, and the block says which. Of `kpi_tiles` only those tiles do,
+`filters.range` stays the period and `filters.planned` lists them. With no complete day yet plan
+and gap are empty; a table keeps its rows and the actuals. A query you write yourself has the
+dates you give it: end a plan and its actual on the same complete day. The days a `draw` script
+gets are in `page-scripts.md`.
+Over a period that is over (yesterday, last month, quarter or year), a trend or a tile's
+sparkline draws whole weeks and months only, so its points can add up to less than the
+tile's number; a `window` ends on its last whole step. Where days of the period are left
+out, Metrics Book's own chart and `get_page` say which it holds; a `draw` script gets the
+points and notes, not those days. A step that is not whole says `to date`, or `(2 of 7
+days)` where the period cuts it, and a tile's line rings it. A line is solid to its end:
+dashed means the comparison and dotted a plan.
 PDF and PowerPoint use `--pdf` and `--pptx`; the command queues the export,
 waits for it and saves the requested file. Both render as the signed-in person.
 A `statement` block sets `size: a4` or `size: letter`. Its optional `label`
