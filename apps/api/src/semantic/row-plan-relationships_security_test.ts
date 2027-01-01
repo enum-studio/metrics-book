@@ -44,3 +44,52 @@ it("refuses a plan that reaches a table through an interval-overlap or a composi
       status: 403,
     });
 });
+
+/** anfra's week grain, as it compiles it: back to the week's first day. */
+const week = (day: string, of = day) =>
+  `cast(${day} as date) + ((-mod(cast(extract(dow from ${of}) as integer) - 1 + 7, 7)) * interval '1' day)`;
+
+it("proves a number by week, and still needs the rule on every table it reads", async () => {
+  const by = `${week("o.order_date")} as period, count(*)`;
+  await expect(
+    verifyRowPlan(
+      `select ${by} ${scoped} where c.country='DK' group by 1 order by 1`,
+      [rule],
+      joins,
+    ),
+  ).resolves.toBeUndefined();
+  for (const sql of [
+    `select ${by} ${scoped} group by 1`,
+    `select ${by} ${scoped} where c.country='SE' group by 1`,
+    `select ${by} ${scoped} where c.country='DK' or extract(dow from o.order_date)=1 group by 1`,
+    `select ${by} ${scoped} where mod(c.country,1)='DK' group by 1`,
+    `select ${by} ${scoped} left join marts.orders other on other.order_date=o.order_date where c.country='DK' group by 1`,
+  ])
+    await expect(verifyRowPlan(sql, [rule], joins), sql).rejects.toMatchObject({
+      status: 403,
+    });
+});
+
+it("takes the week's own words and nothing else beside them", async () => {
+  for (const column of [
+    week("o.order_date", "(select max(order_date) from marts.orders)"),
+    week("o.order_date", "x.order_date"),
+    "extract(epoch from o.order_date)",
+    "extract(year from o.order_date)",
+    "pg_catalog.extract('dow', o.order_date)",
+    "other.extract('dow', o.order_date)",
+    "other.mod(o.order_id, 7)",
+    "pg_catalog.pg_read_file('x')",
+    "cast(o.order_id as varchar(1))",
+    "cast(o.order_id as numeric(4, 1))",
+    "mod((select count(*) from marts.orders), 7)",
+  ])
+    await expect(
+      verifyRowPlan(
+        `select ${column} as x ${scoped} where c.country='DK'`,
+        [rule],
+        joins,
+      ),
+      column,
+    ).rejects.toMatchObject({ status: 403 });
+});
