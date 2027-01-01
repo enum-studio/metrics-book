@@ -9,7 +9,7 @@ jobs: [{ title: Change a data app's period, line: Open a data app and pick the m
 
 ## Pick the period you want to read
 
-A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. A number beside its plan is the exception: both end on the last complete day, and the page says which. Your team chose the period a page opens on.
+A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. On the first day of a month, Month to date shows the whole month before, and the chip says why. Week, Quarter and Year to date do the same. A number beside its plan is the exception: both end on the last complete day, and the page says which. Your team chose the period a page opens on.
 
 ## Compare it with the period before or last year
 

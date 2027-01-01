@@ -273,7 +273,9 @@ The answer has `columns` (label, unit, direction), `rows` (each value as stored,
 `short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and
 `for`, which names whose numbers they are. A date stays `YYYY-MM-DD`. `period` is one of
 `today`, `yesterday`, `week_to_date`, `month_to_date`, `quarter_to_date`, `year_to_date`,
-`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`. Over HTTP it is
+`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`, and the
+answer's `period` has its `from` and `to`: on its first day, a period to date is the whole
+one before it. Over HTTP it is
 `POST /api/v1/apps/<app>/reads/<read>` with `{}` or `keys`, `filters` and `period`, and
 for a person the header `metrics-book-person` with their token.
 

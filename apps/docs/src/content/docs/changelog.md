@@ -8,6 +8,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 ## Unreleased
 
 - **A long page name in the sidebar stays on one line.** The name is cut with "..." where it pushed the arrow that opens its sub pages down to a line of its own. Pointing at it shows the whole name.
+- **Month to date is no longer empty on the 1st.** On the first day of a month no day of it is complete, so a page on Month to date covered a few hours of today: balances read 0 and rates had no value. It now shows the whole month before until the first day is complete, with the comparison Last month has. Week, Quarter and Year to date do the same. The period chip keeps its name and shows the dates covered, and its tooltip says why: "January has no complete day yet, so this is December." `get_page` and every export cover the same days, and an app's own reads step back the same way. All blocks of a page change together, also where one source is late. Today is unchanged: it shows the day so far and compares with nothing. [Arrange sections, filters and exports](/docs/guides/pages/#arrange-sections-filters-and-exports)
+- **Upgrade notes.** A number read with `month_to_date` on the 1st is now last month's. An agent or a script that writes the month beside it should take the dates from the answer, not from the name of the period. A drawing script finds the sentence in `filters.steppedBack`. The `ecommerce` template's `blocks/net_sales_walk.js` no longer says "This year" for the year before; `mb templates install ecommerce` brings it to a project that has not edited its copy.
 
 ## 0.10.0 (2026-12-31)
 

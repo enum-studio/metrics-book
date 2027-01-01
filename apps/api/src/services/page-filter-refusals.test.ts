@@ -118,6 +118,13 @@ describe("a period or comparison the page has no name for", () => {
     });
   });
 
+  it("is refused with last month for its days, also on the first of a month", () => {
+    const first = { ...page, days: { today: "2026-12-01" } };
+    expect(
+      refusal({ period: "2026-11-01 to 2026-11-30" }, first),
+    ).toMatchObject({ suggestion: 'Pass filters: {"period":"last_month"}.' });
+  });
+
   it("is refused where the days are no period's, and for two dates in a list", () => {
     for (const given of ["2026-10-01 to 2026-10-31", "2026-10", "2026-13"])
       expect(refusal({ period: given })).toMatchObject({

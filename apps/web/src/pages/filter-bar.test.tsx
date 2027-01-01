@@ -133,6 +133,48 @@ it("shows the comparison dates in the project's locale on the chip and in its me
   expect(popover()?.querySelector(".pop-note")?.textContent).toBe(dates);
 });
 
+it("keeps the chosen period's name on its first day, with the dates it covers and why", async () => {
+  const onFirst = (period: string, locale = "en-GB") =>
+    openAt(`/pages/sales/overview?period=${period}`, (client) => {
+      const days = { today: "2027-01-01", through: "2026-12-31" };
+      client.setQueryData(pageQuery("sales/overview").queryKey, {
+        ...PAGE,
+        days,
+      });
+      client.setQueryData(brandQuery.queryKey, (brand) =>
+        brand === undefined ? undefined : { ...brand, locale },
+      );
+    });
+  await onFirst("month_to_date");
+  const why = "January has no complete day yet, so this is December.";
+  const dates = chip("period").querySelector(".filter-dates")?.textContent;
+  expect(chip("period").querySelector(".chip-v")?.textContent).toBe(
+    "Month to date",
+  );
+  expect(dates).toMatch(/^1\D+31 Dec 2026$/u);
+  expect(chip("period").title).toBe(why);
+  expect(chip("period").getAttribute("aria-description")).toBe(
+    `${String(dates)}. ${why}`,
+  );
+  // Compared as any whole month, so neither chip says there is nothing yet.
+  expect(chip("compare").getAttribute("aria-description")).toMatch(
+    /^1\D+30 Nov 2026$/u,
+  );
+  act(() => {
+    chip("period").click();
+  });
+  expect(popover()?.querySelector(".pop-note")?.textContent).toContain(why);
+  close();
+  await onFirst("month_to_date", "fr-FR");
+  expect(chip("period").title).toBe(
+    "janvier has no complete day yet, so this is décembre.",
+  );
+  close();
+  await onFirst("today");
+  expect(chip("period").hasAttribute("title")).toBe(false);
+  expect(chip("period").getAttribute("aria-description")).toMatch(/, so far$/u);
+});
+
 it("adds a filter from + Filter: the unset declared dimensions, then the chosen one's values to search and check", async () => {
   const { router } = await openAt(
     "/pages/sales/overview",
