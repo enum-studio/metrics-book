@@ -1,12 +1,12 @@
 import {
-  day,
   addDays,
+  addMonths,
   bucketOf,
   memberFilter,
   numeric,
   compared,
   valuesAql,
-  weekShiftDays,
+  pointShift,
 } from "./metric-values-data.js";
 export {
   bucketOf,
@@ -72,17 +72,6 @@ const FONT = fileURLToPath(
     .resolve("@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf"),
 );
 
-function addMonths(date: string, months: number) {
-  const at = new Date(date);
-  const target = new Date(
-    Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + months, 1),
-  );
-  const last = new Date(
-    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  target.setUTCDate(Math.min(at.getUTCDate(), last));
-  return day(target);
-}
 function bucketsOf(
   start: string,
   end: string,
@@ -302,13 +291,16 @@ export function createMetricValuesService(deps: {
           : addMonths(date, compare === "last_year" ? -12 : -length);
 
       // The headline compares the exact period. A point of the line compares
-      // with the same, but a week with a week, a whole number of weeks back.
-      const weekDays =
-        grain === "week" ? weekShiftDays(compare, start, shifted(start)) : null;
-      const rowShifted =
-        weekDays === null
-          ? shifted
-          : (date: string) => addDays(date, -weekDays);
+      // with the same, but a week with a week and a month with a month.
+      const own = pointShift({
+        compare,
+        grain,
+        months: inMonths ? length : null,
+        start,
+        end: through ?? complete,
+        previousStart: shifted(start),
+      });
+      const rowShifted = own?.move ?? shifted;
       // A partial history would compare different days and invent a verdict.
       // Each shift has its own first day, so either may hold without the other.
       const held = (moved: (date: string) => string) =>
@@ -318,11 +310,7 @@ export function createMetricValuesService(deps: {
           ? "-1 year"
           : `-${String(length)} ${inMonths ? "month" : "day"}`;
       const shift = held(shifted) ? interval : null;
-      const rowShift = !held(rowShifted)
-        ? null
-        : weekDays === null
-          ? interval
-          : `-${String(weekDays)} day`;
+      const rowShift = held(rowShifted) ? (own?.interval ?? interval) : null;
 
       const view = {
         metric: metric.name,
@@ -518,9 +506,9 @@ export function createMetricValuesService(deps: {
         );
         const chosen = held[0];
         const first = chosen === undefined ? EMPTY : (of.get(chosen) ?? EMPTY);
-        // A week's own comparison is 52 weeks back, and the headline's the
-        // exact period, whose total is its first value.
-        return chosen !== undefined && grain === "week"
+        // A point with its own shift is not compared with the exact period,
+        // whose total is its first value.
+        return chosen !== undefined && own !== null
           ? { ...first, comparison: range.comparison }
           : first;
       };

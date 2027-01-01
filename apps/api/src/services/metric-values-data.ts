@@ -6,6 +6,18 @@ const NUMBER = /^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/u;
 export const day = (date: Date) => date.toISOString().slice(0, 10);
 export const addDays = (date: string, days: number) =>
   day(new Date(Date.parse(date) + days * 86_400_000));
+/** A day the target month does not have is that month's last day. */
+export function addMonths(date: string, months: number) {
+  const at = new Date(date);
+  const target = new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + months, 1),
+  );
+  const last = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(at.getUTCDate(), last));
+  return day(target);
+}
 
 export function bucketOf(date: string, grain: Grain, weekStart: number) {
   if (grain === "day") return date;
@@ -18,19 +30,70 @@ export function bucketOf(date: string, grain: Grain, weekStart: number) {
  * meets one with the same weekdays. A year is a day or two more than 52 weeks,
  * and a week moved by it takes days of two weeks: a level read at the end of
  * each week would then be there twice. Last year is 52 weeks back, as on a page
- * (`yearEarlier` in page-filters.ts). The previous period is the fewest whole
- * weeks that hold it, so its weeks never reach into the view's own.
+ * (`yearEarlier` in page-filters.ts), and so is a previous period of whole
+ * years, 52 weeks for each, so 12 months draw one line for both. Any other
+ * previous period is the fewest whole weeks that hold it, so its weeks never
+ * reach into the view's own.
  */
-export const weekShiftDays = (
-  compare: ValuesAnswer["compare"],
+const weekShiftDays = (
+  years: number | null,
   start: string,
   previousStart: string,
 ) =>
-  compare === "last_year"
-    ? 364
-    : Math.ceil(
+  years === null
+    ? Math.ceil(
         (Date.parse(start) - Date.parse(previousStart)) / (7 * 86_400_000),
-      ) * 7;
+      ) * 7
+    : 364 * years;
+
+/**
+ * The fewest whole months back that leave no day in both periods. Moved by
+ * days instead, a month takes days of two months, and a level read at the end
+ * of each month would then be there twice.
+ */
+function monthShift(start: string, end: string) {
+  let months = 1;
+  while (addMonths(end, -months) >= start) months += 1;
+  return months;
+}
+
+/**
+ * The shift of a view's points where it is not the exact period's own: whole
+ * weeks by week, and whole months by month for a previous period in days. Null
+ * where the points move as the totals do.
+ */
+export function pointShift(view: {
+  compare: ValuesAnswer["compare"];
+  grain: Grain;
+  /** The period's length where it is counted in months. */
+  months: number | null;
+  start: string;
+  end: string;
+  /** The first day of the exact period before. */
+  previousStart: string;
+}): { interval: string; move: (date: string) => string } | null {
+  const { compare, grain, months, start, end } = view;
+  if (grain === "week") {
+    const years =
+      compare === "last_year"
+        ? 1
+        : months !== null && months % 12 === 0
+          ? months / 12
+          : null;
+    const days = weekShiftDays(years, start, view.previousStart);
+    return {
+      interval: `-${String(days)} day`,
+      move: (date) => addDays(date, -days),
+    };
+  }
+  if (grain !== "month" || compare !== "previous_period" || months !== null)
+    return null;
+  const back = monthShift(start, end);
+  return {
+    interval: `-${String(back)} month`,
+    move: (date) => addMonths(date, -back),
+  };
+}
 
 /** anfra answers every number as text: a decimal's digits or a double's shortest form. */
 export function numeric(cell: unknown): string | null {
@@ -82,8 +145,8 @@ export function memberFilter(
 /**
  * The one query of a view: each level's numbers are columns of the same rows.
  * A period's comparison and a total's have their own shift, since a week
- * compares with a week and the headline with the exact days. Without its
- * shift, a level has no comparison column.
+ * compares with a week, a month with a month and the headline with the exact
+ * days. Without its shift, a level has no comparison column.
  */
 export function valuesAql(view: {
   metric: string;
@@ -91,7 +154,7 @@ export function valuesAql(view: {
   field: string | null;
   /** The totals' shift as an AQL interval: the exact period before. */
   shift: string | null;
-  /** The periods' shift: the same, but whole weeks at the week grain. */
+  /** The periods' shift: the same, or the whole weeks or months of pointShift. */
   rowShift: string | null;
   grain: Grain;
   start: string;

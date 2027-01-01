@@ -49,8 +49,8 @@ export function ruledViewAql(view: {
  * row-plan verifier proves only a filtered select over the scoped facts, so
  * `of_all` and `relative_period` cannot reach it: each level is its own
  * query, and the comparison reads the shifted window the same way. The levels
- * by period shift as the view's rows do, a week by whole weeks, and the totals
- * by the exact period. A comparison bucket counts only when its shift lands on
+ * by period shift as the view's rows do, a week by whole weeks and a month by
+ * whole months, and the totals by the exact period. A comparison bucket counts only when its shift lands on
  * a bucket start; otherwise that bucket's comparison is null.
  */
 export async function ruledRows(view: {
@@ -68,7 +68,7 @@ export async function ruledRows(view: {
   dateOf: (cell: unknown) => string | null;
   /** The totals' shift: the exact period before. Null compares no total. */
   shifted: ((date: string) => string) | null;
-  /** The periods' shift: the same, but whole weeks at the week grain. */
+  /** The periods' shift: the same, or the whole weeks or months of pointShift. */
   rowShifted: ((date: string) => string) | null;
   periodTotals: boolean;
 }) {

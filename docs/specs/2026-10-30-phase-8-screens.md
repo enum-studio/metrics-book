@@ -171,7 +171,9 @@ What the metric's numbers are, over a range, against last year.
   each labelled at its right end and in a legend. A crosshair tooltip shows
   the period, both values and the change; an unfinished week or month says
   "(so far)". Weeks are compared with the same week 52 weeks earlier, so
-  weekdays line up; the headline keeps the exact days. Y-axis ticks fall on round steps. One axis only.
+  weekdays line up. Against a previous period in days, months are compared
+  with the month a whole number of months earlier. The headline keeps the
+  exact days. Y-axis ticks fall on round steps. One axis only.
 - **Breakdown table**: the members in a fixed order with fixed colours
   (colour follows the member, never its rank), with value, share (left out
   for a ratio), last year and change, and an All row. Clicking a row filters

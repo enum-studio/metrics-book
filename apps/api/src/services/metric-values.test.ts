@@ -17,6 +17,7 @@ import {
   rolesFromPalette,
   type ValuesQueries,
 } from "./metric-values.js";
+import { pointShift } from "./metric-values-data.js";
 import { ServiceError } from "./query.js";
 import { trendRanges } from "@metrics-book/charts/page-filters";
 import type { QueryTransforms } from "../semantic/query-input.js";
@@ -519,7 +520,7 @@ describe("the range", () => {
   });
 });
 
-describe("a week compares with a week", () => {
+describe("a week compares with a week, and a month with a month", () => {
   const split: Page = {
     fields: [
       "period",
@@ -553,15 +554,23 @@ describe("a week compares with a week", () => {
     ["week", "12m", "last_year", "-364 day", "-1 year", "2024-10-28"],
     ["week", "28d", "previous_period", "-28 day", "-28 day", "2026-08-24"],
     ["week", "90d", "previous_period", "-91 day", "-90 day", "2026-04-20"],
-    ["week", "12m", "previous_period", "-371 day", "-12 month", "2024-10-21"],
+    // Whole years are 52 weeks each, so 12 months read the weeks of last year.
+    ["week", "12m", "previous_period", "-364 day", "-12 month", "2024-10-28"],
+    ["week", "24m", "previous_period", "-728 day", "-24 month", "2022-10-31"],
+    ["week", "6m", "previous_period", "-182 day", "-6 month", "2025-10-27"],
     ["day", "28d", "last_year", "-1 year", "-1 year", "2025-09-22"],
     ["day", "90d", "previous_period", "-90 day", "-90 day", "2026-04-23"],
     ["month", "12m", "last_year", "-1 year", "-1 year", "2024-11-01"],
     ["month", "12m", "previous_period", "-12 month", "-12 month", "2024-11-01"],
+    ["month", "90d", "last_year", "-1 year", "-1 year", "2025-07-01"],
+    ["month", "90d", "previous_period", "-3 month", "-90 day", "2026-04-01"],
+    ["month", "28d", "previous_period", "-1 month", "-28 day", "2026-08-01"],
   ])(
     "shifts a %s of %s against %s by %s, and its totals by %s",
     async (grain, period, compare, rows, totals, first) => {
-      const { read, asked } = serviceWith(split);
+      const { read, asked } = serviceWith(split, {
+        values: { ...VALUES, periods: [...VALUES.periods, "6m", "24m"] },
+      });
       const answer = await read({
         grain,
         period,
@@ -588,16 +597,20 @@ describe("a week compares with a week", () => {
 
   it.each([
     // The 28 days from 22 September 2026 read 22 or 23 September 2025.
-    ["2025-09-22", "last_year", "28d", true, true],
-    ["2025-09-23", "last_year", "28d", true, false],
-    ["2025-09-24", "last_year", "28d", false, false],
+    ["2025-09-22", "last_year", "28d", "week", true, true],
+    ["2025-09-23", "last_year", "28d", "week", true, false],
+    ["2025-09-24", "last_year", "28d", "week", false, false],
     // The 90 days from 22 July 2026 read 23 April or the day before.
-    ["2026-04-22", "previous_period", "90d", true, true],
-    ["2026-04-23", "previous_period", "90d", false, true],
-    ["2026-04-24", "previous_period", "90d", false, false],
+    ["2026-04-22", "previous_period", "90d", "week", true, true],
+    ["2026-04-23", "previous_period", "90d", "week", false, true],
+    ["2026-04-24", "previous_period", "90d", "week", false, false],
+    // Three months back is 22 April too.
+    ["2026-04-22", "previous_period", "90d", "month", true, true],
+    ["2026-04-23", "previous_period", "90d", "month", false, true],
+    ["2026-04-24", "previous_period", "90d", "month", false, false],
   ])(
-    "with history from %s against %s over %s compares the line: %s, the headline: %s",
-    async (since, compare, period, line, headline) => {
+    "with history from %s against %s over %s by %s compares the line: %s, the headline: %s",
+    async (since, compare, period, grain, line, headline) => {
       const { read, asked } = serviceWith(
         split,
         {},
@@ -607,7 +620,7 @@ describe("a week compares with a week", () => {
         undefined,
         since,
       );
-      await read({ grain: "week", period, compare, breakdown: "channel" });
+      await read({ grain, period, compare, breakdown: "channel" });
       expect(Object.keys(shifts(asked.at(-1)?.aql)).sort()).toEqual(
         [
           ...(line ? ["comparison", "period_comparison"] : []),
@@ -673,27 +686,83 @@ describe("a week compares with a week", () => {
     },
   );
 
-  it("keeps an opening figure's headline on the exact period", async () => {
-    const { read } = serviceWith(
-      {
-        fields: [
-          "period",
-          "value",
-          "comparison",
-          "total_value",
-          "total_comparison",
-        ],
-        records: [
-          ["2026-09-21", "90", "70", "90", "68"],
-          ["2026-09-28", "95", "72", "90", "68"],
-        ],
-      },
-      { tags: ["rollup:first"] },
+  it.each([
+    ["2026-10-03", "2026-12-31", 3, "2026-07-03", "2026-09-30"],
+    ["2026-02-01", "2026-02-28", 1, "2026-01-01", "2026-01-28"],
+    // 91 days: three months back ends on the day the period starts.
+    ["2026-01-30", "2026-04-30", 4, "2025-09-30", "2025-12-30"],
+    // 30 days over a short February, which one month back would meet.
+    ["2026-01-31", "2026-03-01", 2, "2025-11-30", "2026-01-01"],
+    ["2026-03-01", "2026-03-30", 1, "2026-02-01", "2026-02-28"],
+    ["2026-01-01", "2026-12-31", 12, "2025-01-01", "2025-12-31"],
+  ])(
+    "moves the months of %s to %s back by %i, the fewest that share no day",
+    (start, end, months, from, to) => {
+      const shift = pointShift({
+        compare: "previous_period",
+        grain: "month",
+        months: null,
+        start,
+        end,
+        previousStart: start,
+      });
+      expect(shift?.interval).toBe(`-${String(months)} month`);
+      expect([shift?.move(start), shift?.move(end)]).toEqual([from, to]);
+    },
+  );
+
+  it("names the months it reads before the 90 days to 31 December", async () => {
+    const { read, asked } = serviceWith(
+      totals("1", "1"),
+      {},
+      "2027-01-01T09:00:00Z",
+      "monday",
+      "2026-12-31",
     );
-    const { headline, series } = await read({ period: "28d", grain: "week" });
-    expect([headline.value, headline.comparison]).toEqual(["90", "68"]);
-    expect(series[1]?.points[0]?.value).toBe("70");
+    const { from, to, series } = await read({
+      period: "90d",
+      grain: "month",
+      compare: "previous_period",
+    });
+    expect([from, to]).toEqual(["2026-10-03", "2026-12-31"]);
+    expect(shifts(asked.at(-1)?.aql)).toEqual({
+      comparison: "-3 month",
+      total_comparison: "-90 day",
+    });
+    expect(series[1]?.points.map(({ start }) => start)).toEqual([
+      "2026-07-01",
+      "2026-08-01",
+      "2026-09-01",
+    ]);
   });
+
+  it.each([
+    ["week", "28d", "last_year", "2026-09-21", "2026-09-28"],
+    ["month", "90d", "previous_period", "2026-07-01", "2026-08-01"],
+  ])(
+    "keeps an opening figure's headline on the exact period by %s",
+    async (grain, period, compare, first, second) => {
+      const { read } = serviceWith(
+        {
+          fields: [
+            "period",
+            "value",
+            "comparison",
+            "total_value",
+            "total_comparison",
+          ],
+          records: [
+            [first, "90", "70", "90", "68"],
+            [second, "95", "72", "90", "68"],
+          ],
+        },
+        { tags: ["rollup:first"] },
+      );
+      const { headline, series } = await read({ period, grain, compare });
+      expect([headline.value, headline.comparison]).toEqual(["90", "68"]);
+      expect(series[1]?.points[0]?.value).toBe("70");
+    },
+  );
 });
 
 describe("the breakdown", () => {
@@ -1492,11 +1561,17 @@ describe("on real anfra, the sample build", () => {
     );
   }, 60_000);
 
-  /** A metric's own weeks over some days, without any comparison. */
-  const weekly = async (metric: string, from: string, to: string, ds: string) =>
+  /** A metric's own weeks or months over some days, without any comparison. */
+  const alone = async (
+    metric: string,
+    grain: string,
+    from: string,
+    to: string,
+    ds: string,
+  ) =>
     (
       await direct(
-        `explore { dimensions { period: ${D} | week() } measures { v: ${metric} } filters { ${D} >= @${from}, ${D} <= @${to} } sorts { period asc } }`,
+        `explore { dimensions { period: ${D} | ${grain}() } measures { v: ${metric} } filters { ${D} >= @${from}, ${D} <= @${to} } sorts { period asc } }`,
         ds,
       )
     ).records.map(([start, value]) => ({ start, value }));
@@ -1516,20 +1591,47 @@ describe("on real anfra, the sample build", () => {
       "ecommerce_inventory",
     ],
   ])(
-    "compares each week of %s with that week's own number",
+    "compares each week and month of %s with its own number",
     async (_, metric, rollup, dataset) => {
-      for (const [compare, from, to, total] of [
+      for (const { compare, grain, through, points, line, total } of [
         // The 90 days from 27 July to 24 October 2026, 52 weeks back.
-        ["last_year", "2025-07-28", "2025-10-25", ["2025-07-27", "2025-10-24"]],
+        {
+          compare: "last_year",
+          grain: "week",
+          through: "2026-10-24",
+          points: 13,
+          line: ["2025-07-28", "2025-10-25"],
+          total: ["2025-07-27", "2025-10-24"],
+        },
         // And 13 weeks back, where the headline is 90 days back.
-        [
-          "previous_period",
-          "2026-04-27",
-          "2026-07-25",
-          ["2026-04-28", "2026-07-26"],
-        ],
+        {
+          compare: "previous_period",
+          grain: "week",
+          through: "2026-10-24",
+          points: 13,
+          line: ["2026-04-27", "2026-07-25"],
+          total: ["2026-04-28", "2026-07-26"],
+        },
+        // By month, three months back: an opening level was there twice.
+        {
+          compare: "previous_period",
+          grain: "month",
+          through: "2026-10-24",
+          points: 4,
+          line: ["2026-04-27", "2026-07-24"],
+          total: ["2026-04-28", "2026-07-26"],
+        },
+        // The 90 days from 3 October to 31 December 2025: a closing level was.
+        {
+          compare: "previous_period",
+          grain: "month",
+          through: "2025-12-31",
+          points: 3,
+          line: ["2025-07-03", "2025-09-30"],
+          total: ["2025-07-05", "2025-10-02"],
+        },
       ] as const) {
-        const input = { period: "90d", grain: "week", compare };
+        const input = { period: "90d", grain, compare };
         const answers = [];
         for (const ruled of [false, true])
           answers.push(
@@ -1537,20 +1639,21 @@ describe("on real anfra, the sample build", () => {
               metric,
               [`rollup:${rollup}`],
               input,
-              "2026-10-25T12:00:00Z",
+              new Date(Date.parse(through) + 1.5 * 86_400_000).toISOString(),
               dataset,
               0,
               ruled,
             ),
           );
-        const expected = await weekly(metric, from, to, dataset);
-        expect(expected).toHaveLength(13);
+        const [from, to] = line;
+        const expected = await alone(metric, grain, from, to, dataset);
+        expect(expected).toHaveLength(points);
         const exact = await direct(
           `explore { measures { v: ${metric} } filters { ${D} >= @${total[0]}, ${D} <= @${total[1]} } }`,
           dataset,
         );
         for (const answer of answers) {
-          expect(answer.through).toBe("2026-10-24");
+          expect(answer.through).toBe(through);
           expect(
             answer.series[1]?.points.map(({ start, value }) => ({
               start,
@@ -1564,25 +1667,66 @@ describe("on real anfra, the sample build", () => {
     60_000,
   );
 
-  it("answers the same under row rules, split by a field", async () => {
-    const answers = [];
-    for (const ruled of [false, true])
-      answers.push(
-        await read(
-          "total_net_sales_excl_vat",
-          ["rollup:sum"],
-          { period: "90d", grain: "week", breakdown: "channel" },
-          "2026-10-25T12:00:00Z",
-          "ecommerce_sales",
-          0,
-          ruled,
-        ),
-      );
-    const [plain, ruled] = answers;
-    expect(ruled?.series).toEqual(plain?.series);
-    expect(ruled?.headline).toEqual(plain?.headline);
-    expect(ruled?.breakdown).toEqual(plain?.breakdown);
-  }, 60_000);
+  it.each([
+    ["week", "last_year"],
+    ["month", "previous_period"],
+  ])(
+    "answers the same under row rules, by %s against %s, split by a field",
+    async (grain, compare) => {
+      const answers = [];
+      for (const ruled of [false, true])
+        answers.push(
+          await read(
+            "total_net_sales_excl_vat",
+            ["rollup:sum"],
+            { period: "90d", grain, compare, breakdown: "channel" },
+            "2026-10-25T12:00:00Z",
+            "ecommerce_sales",
+            0,
+            ruled,
+          ),
+        );
+      const [plain, ruled] = answers;
+      expect(ruled?.series).toEqual(plain?.series);
+      expect(ruled?.headline).toEqual(plain?.headline);
+      expect(ruled?.breakdown).toEqual(plain?.breakdown);
+    },
+    60_000,
+  );
+
+  it.each([
+    ["a sum", "total_net_sales_excl_vat", "sum", "ecommerce_sales"],
+    [
+      "a level",
+      "latest_number_of_units_on_hand",
+      "last",
+      "ecommerce_inventory",
+    ],
+  ])(
+    "draws 12 months of %s by week the same against last year and the previous period",
+    async (_, metric, rollup, dataset) => {
+      for (const ruled of [false, true]) {
+        const answers = [];
+        for (const compare of ["last_year", "previous_period"])
+          answers.push(
+            await read(
+              metric,
+              [`rollup:${rollup}`],
+              { period: "12m", grain: "week", compare },
+              "2026-10-25T12:00:00Z",
+              dataset,
+              0,
+              ruled,
+            ),
+          );
+        const [year, previous] = answers;
+        expect(year?.series[1]?.points.at(-1)?.value).not.toBeNull();
+        expect(previous?.series).toEqual(year?.series);
+        expect(previous?.headline).toEqual(year?.headline);
+      }
+    },
+    60_000,
+  );
 
   it.each([
     // 29 February 2024 has no day a year later, and 29 to 31 May none in February.

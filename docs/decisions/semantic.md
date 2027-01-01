@@ -1629,25 +1629,38 @@ shop, with anfra 0.30.0:
   the same fault in its first point.
 - A sum read seven days that began on another weekday.
 - The previous period had the same fault where its days are not whole weeks.
+- By month, a previous period in days had it too. The opening stock of July 2026
+  stood against 5,116 units, twice the 2,558 that were there.
 
-The view now has two shifts (`weekShiftDays` and `valuesAql` in
+The view now has two shifts (`pointShift` and `valuesAql` in
 `apps/api/src/services/metric-values-data.ts`):
 
 | What compares | Against last year | Against the previous period |
 |---|---|---|
-| A point by week | 364 days back | the fewest whole weeks that hold the period: 91 days for 90 |
-| A point by day or month | 1 year back | the period's own length back |
+| A point by week | 364 days back | 364 days back for each year of 12 or 24 months; else the fewest whole weeks that hold the period: 91 days for 90 |
+| A point by month | 1 year back | the fewest whole months that share no day with a period in days: 3 months for 90 days; a period in months, its own length |
+| A point by day | 1 year back | the period's own length back |
 | The headline, and a member's total in the breakdown | 1 year back | the period's own length back |
 
 - **The headline keeps the exact days.** It is one number over the whole period,
-  so no week has to line up, and it reads the same by day, week or month. The
-  points of the weekly comparison line therefore need not add up to it.
+  so no week or month has to line up, and it reads the same by day, week or month.
+  The points of a comparison line by week, or by month against a period in days,
+  therefore need not add up to it.
+- **Whole years are 52 weeks each.** The year before 12 months is last year, so both
+  comparisons draw one line under one headline. The fewest whole weeks that hold 12
+  months are 53, which drew another line. Twelve months are a day or two longer than
+  52 weeks, so the line's last days can be the view's first. Each point is still one week.
+- **A month in days keeps its days.** In the 90 days to 31 December 2026, 3 to 31
+  October meets 3 to 31 July, and December meets September. Where the view ends on the
+  last day of a short month, the month it meets ends on that day of the month too: 1 to
+  28 February meets 1 to 28 November. A previous period in months does the same.
 - **Each shift has its own history.** A comparison is left out where its first day
   is before the metric's first day. So a line may have one where the headline has
   none, and the other way round, and neither reads a part of a period.
 - **An opening figure's headline is the exact period's too.** A metric tagged
-  `rollup:first` takes its headline from the first point. By week it now takes the
-  comparison from the exact period's total, which is that period's first value.
+  `rollup:first` takes its headline from the first point. Where the points have a shift
+  of their own, it now takes the comparison from the exact period's total, which is that
+  period's first value.
 - **Pages use the same 52 weeks** (`yearEarlier` in
   `packages/charts/src/page-filters.ts`), and so do alerts by week.
 - **A day is never two days.** From the last day of February 2025, a year back is
@@ -1655,10 +1668,6 @@ The view now has two shifts (`weekShiftDays` and `valuesAql` in
   again, so 29 February has no day to stand against, and the last days of a long
   month have none in a shorter one. Under row rules, each such day reads the
   shorter month's last day instead.
-
-**What stays as it was.** By month, a previous period counted in days still moves by
-those days, so a month's comparison is as many days and not a calendar month. A
-level read at a month's end can then hold two month ends.
 
 This stops being right when anfra can shift a grain by whole steps of its own.
 

@@ -469,7 +469,9 @@ explore {
 
 `relative_period` shifts the date range by a year for the second measure, so
 both come from one definition and one dataset. The page's period and comparison
-controls choose the dates. For example, the two series contain these values:
+controls choose the dates. With `| week()`, go back 52 weeks instead,
+`interval(-364 day)`: a year moves days into another week, and can add two
+weeks together. For example, the two series by month contain these values:
 
 | Month          | Net sales | Last year |
 | -------------- | --------: | --------: |

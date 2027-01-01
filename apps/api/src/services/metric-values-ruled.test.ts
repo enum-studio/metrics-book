@@ -255,6 +255,52 @@ describe("a metric's values under row rules", () => {
       );
   });
 
+  it("compares months with whole months back and the totals with the exact days", async () => {
+    const { asked, read } = view(
+      (aql) => {
+        const now = aql.includes("@2026-10-03");
+        return aql.includes("period:")
+          ? {
+              fields: ["period", "value"],
+              records: now
+                ? [
+                    ["2026-10-01", "10"],
+                    ["2026-11-01", "11"],
+                    ["2026-12-01", "12"],
+                  ]
+                : [
+                    ["2026-07-01", "7"],
+                    ["2026-08-01", "8"],
+                    ["2026-09-01", "9"],
+                  ],
+            }
+          : { fields: ["value"], records: [[now ? "33" : "25"]] };
+      },
+      {
+        field: null,
+        start: "2026-10-03",
+        end: "2026-12-31",
+        buckets: ["2026-10-01", "2026-11-01", "2026-12-01"],
+        shifted: back(90),
+        rowShifted: monthsBack(3),
+      },
+    );
+    expect((await read()).records).toEqual([
+      ["2026-10-01", "10", "7", "33", "25"],
+      ["2026-11-01", "11", "8", "33", "25"],
+      ["2026-12-01", "12", "9", "33", "25"],
+    ]);
+    const windows = asked.flatMap((aql) =>
+      aql.includes("@2026-10-03")
+        ? []
+        : [/filters \{ (.*?) \}/u.exec(aql)?.[1]],
+    );
+    expect(windows).toEqual([
+      `${DATE} >= @2026-07-03, ${DATE} <= @2026-09-30`,
+      `${DATE} >= @2026-07-05, ${DATE} <= @2026-10-02`,
+    ]);
+  });
+
   it.each([
     ["the line alone", { shifted: null, rowShifted: back(364) }, ["3", null]],
     ["the totals alone", { shifted: lastYear, rowShifted: null }, [null, "4"]],
