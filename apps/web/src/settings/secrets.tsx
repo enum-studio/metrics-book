@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AdminSearch } from "../admin/ui";
 import { ApiError } from "../api/client";
 import type { components } from "../api/schema";
+import { firstSentence } from "../catalog/datasets-list";
 import { matches } from "../catalog/list-filter";
 import { ago } from "../pages/freshness";
 import { DataGroup, DataRow, DataTable } from "../shell/data-table";
@@ -22,6 +23,7 @@ import {
   StateChip,
   stateIn,
   UsedBy,
+  Words,
   type HintsOf,
   type Secret,
 } from "./secret-panel";
@@ -101,6 +103,13 @@ const soonest = (secret: Secret) =>
     .sort((a, b) => (a.rotate_by ?? "").localeCompare(b.rotate_by ?? ""))
     .at(0);
 
+/**
+ * Optional and set in no container: it waits in its area's fold. One that a
+ * container does hold is in use, though the api calls it not set.
+ */
+const unused = ({ state, containers }: Secret) =>
+  state === "not_set" && !containers.some((held) => held.state === "set");
+
 /** Once where the containers hold the same value. */
 const lastFours = (hints: NonNullable<HintsOf>) =>
   [...new Set(hints.map(({ hint }) => `…${hint}`))].join(" ");
@@ -111,6 +120,7 @@ function SecretRow({
   hints,
   withHints,
   now,
+  explain = false,
   onOpen,
 }: {
   secret: Secret;
@@ -118,6 +128,8 @@ function SecretRow({
   hints: HintsOf;
   withHints: boolean;
   now: number;
+  /** Says under the name what it is for, in the first words of its description. */
+  explain?: boolean;
   onOpen: () => void;
 }) {
   const next = soonest(secret);
@@ -147,6 +159,11 @@ function SecretRow({
             value={secret.name}
             className="block font-normal text-ink-muted"
           />
+          {explain && secret.description !== "" && (
+            <span className="line-clamp-2 text-meta font-normal text-ink-secondary">
+              <Words text={firstSentence(secret.description)} />
+            </span>
+          )}
         </span>,
         <UsedBy key="used" secret={secret} />,
         <Status key="status" secret={secret} />,
@@ -191,6 +208,40 @@ function grouped(rows: readonly Secret[], alike: ReadonlyMap<string, Alike>) {
     }));
 }
 
+/** The closed row an area's unused optional secrets wait behind. */
+function Fold({
+  count,
+  area,
+  columns,
+  open,
+  onToggle,
+}: {
+  count: number;
+  area: string;
+  columns: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <DataRow
+      className="cursor-pointer"
+      onSelect={onToggle}
+      fold={{
+        open,
+        label: `${plural(count, "optional secret", "optional secrets")} not in use in ${area}`,
+        controls: undefined,
+        toggle: onToggle,
+      }}
+      cells={[
+        <span key="fold" className="font-normal text-ink-muted">
+          {count} optional, not in use
+        </span>,
+        ...Array<null>(columns - 1).fill(null),
+      ]}
+    />
+  );
+}
+
 function reporterNotice(reporter: Reporter) {
   const { container, reported_at } = reporter;
   if (reported_at === null)
@@ -222,18 +273,27 @@ function reporterNotice(reporter: Reporter) {
 
 function Counts({
   summary,
+  secrets,
 }: {
   summary: components["schemas"]["SecretSummary"];
+  secrets: readonly Secret[];
 }) {
+  // The api also counts as not set an optional one that only some containers hold.
+  const inUse = secrets.filter(
+    (secret) => secret.state === "not_set" && !unused(secret),
+  ).length;
   const tiles = [
     ["Set", summary.set, ""],
     ["Missing", summary.missing, summary.missing > 0 ? "text-worse" : ""],
     ["Replace soon", summary.due, summary.due > 0 ? "text-warning" : ""],
-    ["Not set or not reported", summary.not_set + summary.not_reported, ""],
+    ...(summary.not_reported > 0
+      ? ([["Not reported", summary.not_reported, ""]] as const)
+      : []),
+    ["Optional, not in use", summary.not_set - inUse, "text-ink-muted"],
   ] as const;
   return (
     <dl
-      className="kpi-tiles grid grid-cols-2 lg:grid-cols-4"
+      className={`kpi-tiles grid grid-cols-2 ${tiles.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}
       aria-label="Counts"
     >
       {tiles.map(([label, value, colour]) => (
@@ -292,6 +352,9 @@ function SecretList({
   // The search text and the open secret stay here: not in the address, not in storage.
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  // The areas whose fold a person opened or closed. A search opens the folds it
+  // finds something in, so a new search text starts them afresh.
+  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const now = Date.now();
   const { summary, secrets, not_shown } = list;
   const withHints = Object.values(hints).some((each) => each.length > 0);
@@ -315,6 +378,27 @@ function SecretList({
   const opened = secrets.find(({ name }) => name === open);
   // Gone from the list while its panel was open: it must not come back by itself.
   if (open !== null && opened === undefined) setOpen(null);
+  const head = [
+    "Secret",
+    "Used by",
+    "Status",
+    REPLACE_BY,
+    ...(withHints ? [LAST_FOUR] : []),
+  ];
+  const secretRow = (secret: Secret, explain = false) => (
+    <SecretRow
+      key={secret.name}
+      secret={secret}
+      alike={alike.get(secret.name)}
+      hints={hints[secret.name]}
+      withHints={withHints}
+      now={now}
+      explain={explain}
+      onOpen={() => {
+        setOpen(secret.name);
+      }}
+    />
+  );
   return (
     <>
       {list.containers.map((reporter) => {
@@ -327,7 +411,7 @@ function SecretList({
           )
         );
       })}
-      <Counts summary={summary} />
+      <Counts summary={summary} secrets={secrets} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!openOnly && (
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
@@ -336,7 +420,10 @@ function SecretList({
                 label="Find a secret"
                 placeholder="Find a secret"
                 value={search}
-                onChange={setSearch}
+                onChange={(value) => {
+                  setSearch(value);
+                  setFolds(new Map());
+                }}
               />
             </div>
             <Select
@@ -380,42 +467,42 @@ function SecretList({
               label="Secrets"
               grouped
               columnWidths={["w-2/5"]}
-              head={[
-                "Secret",
-                "Used by",
-                "Status",
-                REPLACE_BY,
-                ...(withHints ? [LAST_FOUR] : []),
-              ]}
+              head={head}
             >
-              {grouped(found, alike).map(({ area, rows }) => (
-                <DataGroup
-                  key={area}
-                  label={areaName(area)}
-                  heading={
-                    <>
-                      {areaName(area)}{" "}
-                      <span className="font-normal text-ink-muted">
-                        {rows.length}
-                      </span>
-                    </>
-                  }
-                >
-                  {rows.map((secret) => (
-                    <SecretRow
-                      key={secret.name}
-                      secret={secret}
-                      alike={alike.get(secret.name)}
-                      hints={hints[secret.name]}
-                      withHints={withHints}
-                      now={now}
-                      onOpen={() => {
-                        setOpen(secret.name);
-                      }}
-                    />
-                  ))}
-                </DataGroup>
-              ))}
+              {grouped(found, alike).map(({ area, rows }) => {
+                const folded = rows.filter(unused);
+                const shown = folds.get(area) ?? search.trim() !== "";
+                return (
+                  <DataGroup
+                    key={area}
+                    label={areaName(area)}
+                    heading={
+                      <>
+                        {areaName(area)}{" "}
+                        <span className="font-normal text-ink-muted">
+                          {rows.length}
+                        </span>
+                      </>
+                    }
+                  >
+                    {rows
+                      .filter((secret) => !unused(secret))
+                      .map((secret) => secretRow(secret))}
+                    {folded.length > 0 && (
+                      <Fold
+                        count={folded.length}
+                        area={areaName(area)}
+                        columns={head.length}
+                        open={shown}
+                        onToggle={() => {
+                          setFolds(new Map(folds).set(area, !shown));
+                        }}
+                      />
+                    )}
+                    {shown && folded.map((secret) => secretRow(secret, true))}
+                  </DataGroup>
+                );
+              })}
             </DataTable>
           )}
           {not_shown > 0 && (
