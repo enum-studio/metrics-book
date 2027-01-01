@@ -1,18 +1,38 @@
 ---
 title: "How to write access tests that catch a typo"
-description: "Test the allowed case one step from each denial, and expect the reason, so a typo turns your test red. With Cerbos policies you can run."
+description: "Test the allowed case one step from each denial, and expect the reason, so a typo turns your test red. For Postgres, Cerbos, OPA and your own code."
 headline: "How to write access tests that catch a typo"
 lede: "Write access tests that turn red when a role, action or field is misspelled."
 topic: Tests and tools
 published: 2026-12-29
+updated: 2027-01-01
 related: [glossary/row-level-security, blog/ai-agent-approval-what-was-approved, blog/cli-hangs-when-an-agent-runs-it]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-Your access test expects "denied", and it's green. In a system that denies by default, a misspelled role, action or field is denied too, so the test can pass without reaching your rule. Test the allowed case one step away from the denied one, and make your test expect the reason for the denial.
+Your test says that support can't refund a large order, and it's green. Then someone deletes the limit, and it's still green. The test had misspelled the role. Your system refuses every name it doesn't know, so it refused the typo and stopped there.
 
-Here's a made-up shop with one rule: support may refund an order in their own market, up to 1,000. It's written for [Cerbos](https://cerbos.dev), an open-source authorization engine.
+Two habits prevent this. Start each test from a case that is allowed, and change one thing to get the refusal. Then expect the reason for the refusal as well, wherever your system can give one. This page shows both in plain code, Postgres, Cerbos and OPA, and ends with a way to try out the tests you already have.
+
+## Look up what your test really accepts
+
+A refusal can have many causes, and most tests accept all of them.
+
+| Your test expects | It also passes when | Expect this as well |
+|---|---|---|
+| Any status but 200 | The session ran out (401), the address is wrong (404), the server broke (500) | The same call gives 200 for someone who may |
+| Exactly 403 | Another check said no first, such as a missing form token | An error code that names the rule |
+| 404, to hide that the order exists | The address in the test is misspelled | The same address gives 200 for its owner |
+| No rows, from Postgres | The setting is misspelled, or the table is empty | The rows this person should see |
+| Error `42501`, from Postgres | A grant is missing, and no policy was asked | The same insert works for an allowed row |
+| `not allow`, in OPA | A field name in the input is misspelled | `allow`, with one field changed |
+| `EFFECT_DENY`, in Cerbos | A role, action or attribute is misspelled | The output of the rule |
+| `false`, from your own function | Any name in the test is misspelled | `true`, with one argument changed |
+
+## Watch three green tests miss a deleted limit
+
+Take a made-up shop with one rule: support may refund an order in their own market, up to 1,000. It's written for [Cerbos](https://cerbos.dev), an open-source program that answers "may this person do this?" from rules in files.
 
 ```yaml
 # refund.yaml
@@ -33,7 +53,7 @@ resourcePolicy:
               - expr: R.attr.amount <= 1000
 ```
 
-## Find which green test proves your rule
+Here are three tests for it. Each one looks sensible:
 
 ```yaml
 # refund_test.yaml
@@ -59,59 +79,61 @@ tests:
       - {principal: anna, resource: order, actions: {delet: EFFECT_DENY}}
 ```
 
-Put both files in a folder and run `cerbos compile .`, which needs no server. The binary is in the [release downloads](https://github.com/cerbos/cerbos/releases/tag/v0.58.0), with a `checksums.txt` to compare. With Cerbos 0.58.0, the newest release and the one we use:
+Put both files in a folder and run `cerbos compile .`, which needs no server. The program is in the [release downloads](https://github.com/cerbos/cerbos/releases/tag/v0.58.0), with a `checksums.txt` to compare. We used 0.58.0:
 
 ```text
 3 tests executed [3 OK]
 ```
 
-Which of the three proves something about your rule? Delete the line with `amount <= 1000`, run it again, and you still get three OK. Support can now refund any amount in their market, and all three tests stay green.
+Now delete the line with `amount <= 1000` and run it again. Support can refund any amount in their market, and you still get three OK.
 
-The first test asks as `suport`, who has no rules at all. The second sends `contry`, so the rule is left unmatched: its country condition has nothing to read. The third asks about `delet`, an action outside every rule.
+Look closely at the test file. The first test asks as `suport`, a role that the rules have never heard of. The second sends `contry`, so the rule's country is missing. The third asks about `delet`, an action outside every rule. All three get the "no" they expect.
 
-Cerbos behaves as it should here. A firewall, a database grant or an `if` chain that ends in `return False` does the same, because refusing what's unknown is what you want from it.
+## See why an unknown name is refused
 
-## Turn on schemas and strict mode too
+Access systems start from "no", and stay there until a rule says yes. That's what you want in production. If someone forgets a rule, people are locked out and tell you, and your data stays where it is.
 
-Cerbos has two settings that catch bad input, and both are worth having.
+In a test, the same habit works against you. "No" answers your question, and it also answers every question that makes no sense. A "yes" is worth more. To get a "yes", the role, the action, the country and the amount all have to be right, so one "yes" checks every name you typed.
 
-[Schemas](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/schemas.adoc) describe which attributes a request may carry. With one that allows no extra fields, `contry` is rejected. A server only does that with `schema.enforcement: reject`; [the default is `none`](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/schema.adoc). [Strict evaluation](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/engine.adoc#strict_evaluation) denies an action when a condition raises an error, such as a missing attribute. Without it, a `DENY` rule whose condition errors is skipped, so we turn it on.
+Some names are checked for you. Postgres stops at `set role suport`, because roles exist in the database. A setting, a JSON field or a claim in a token is just text, and any text will do.
 
-Your tests need more than these two. Both answer a bad request with a denial, which is exactly what the tests expect. We ran the three tests with `--strict-evaluation`, and again with schemas: three OK each time. Whether `suport` is a role is also outside what a schema checks.
+## Start from yes, and change one thing
 
-## Allow at the limit, deny one step past
-
-Your denial means more when the same person is allowed the same thing one step earlier:
+So write down one allowed case, as close to the limits as you can get it. Then make each refusal from it by changing a single value.
 
 <Flow
-  caption="One value apart, so a typo in the role or action breaks the allowed half."
+  caption="One value apart, so the refusal can only come from the limit."
   steps={[
     { icon: "check", name: "1,000", note: "allowed", look: "good" },
     { icon: "x", name: "1,001", note: "denied", look: "bad" },
   ]}
 />
 
-```yaml
-# refund_test.yaml
-name: Refunds
-principals:
-  anna: {id: anna, roles: [support], attr: {market: DK}}
-resources:
-  at_limit: {id: "1001", kind: order, attr: {country: DK, amount: 1000}}
-  over_limit: {id: "1001", kind: order, attr: {country: DK, amount: 1001}}
-tests:
-  - name: Anna refunds 1,000 and not 1,001
-    input: {principals: [anna], resources: [at_limit, over_limit], actions: [refund]}
-    expected:
-      - {principal: anna, resource: at_limit, actions: {refund: EFFECT_ALLOW}}
-      - {principal: anna, resource: over_limit, actions: {refund: EFFECT_DENY}}
+In plain Python, with a function `may_refund(user, order)` for the same rule:
+
+```python
+anna = {"role": "support", "market": "DK"}
+order = {"country": "DK", "amount": 1000}
+
+assert may_refund(anna, order)
+for change in ({"amount": 1001}, {"country": "SE"}):
+    assert not may_refund(anna, order | change), change
+assert not may_refund(anna | {"role": "warehouse"}, order)
 ```
 
-Only one value differs between the two resources, so a typo in the role or the action breaks the allowed half. Change the limit to 10,000 and `over_limit` fails. Change it to 999 and `at_limit` fails. With 500 and 5,000 instead, someone could move the limit to 3,000 and stay green.
+`order | change` copies the order and replaces one field. This makes typos show themselves. If you write `amout: 1001`, the real amount stays 1,000, the refund is allowed, and the test fails. In TypeScript, `{ ...order, amount: 1001 }` does the same, and the compiler flags an unknown field when the result has a type.
 
-## Expect the reason of the denial
+Write one refusal for each condition in the rule: the amount, the market, the role. Stay right beside the limit. With 500 and 5,000 in the test, someone could move the limit to 3,000 and stay green.
 
-The pair still leaves open why the second one was refused. Cerbos rules can [return an output](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/outputs.adoc) when their condition is unmet. Add this to your rule, at the same depth as `condition`:
+Popular advice says to test both the allowed and the refused case. That's right, as long as they're neighbours. If Anna may refund order 1 and Ben is refused when deleting order 2, three things differ, and a typo in Ben's half goes unseen.
+
+For a web API, the rule is the same. Send one request that returns 200, change one thing, and expect the exact status. Log in the second person in the same way as the first, or you're testing the login.
+
+## Expect the reason
+
+One question is left: was it the limit that said no? If your system can tell, let the test ask. In your own code, return a reason such as `over_limit` with the refusal and compare it. If the reason would tell a stranger too much, write it to your log and give the caller a general message.
+
+Cerbos rules can [return an output](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/outputs.adoc) when their condition is unmet. Add this to the rule, at the same depth as `condition`:
 
 ```yaml
       output:
@@ -120,79 +142,143 @@ The pair still leaves open why the second one was refused. Cerbos rules can [ret
             R.attr.country != P.attr.market ? "other_market" : R.attr.amount > 1000 ? "over_limit" : "unknown"
 ```
 
-Then replace the last line of your test file, so the denial expects it:
+This test file then replaces the three tests. Around the one allowed case stand a refusal for the limit, one for the market and one for the role:
 
 ```yaml
+# refund_test.yaml
+name: Refunds
+principals:
+  anna: {id: anna, roles: [support], attr: {market: DK}}
+  ben: {id: ben, roles: [warehouse], attr: {market: DK}}
+resources:
+  at_limit: {id: "1001", kind: order, attr: &order {country: DK, amount: 1000}}
+  over_limit: {id: "1001", kind: order, attr: {<<: *order, amount: 1001}}
+  abroad: {id: "1001", kind: order, attr: {<<: *order, country: SE}}
+tests:
+  - name: Anna refunds 1,000 in her market, and nothing one step further
+    input:
+      principals: [anna, ben]
+      resources: [at_limit, over_limit, abroad]
+      actions: [refund]
+    expected:
+      - {principal: anna, resource: at_limit, actions: {refund: EFFECT_ALLOW}}
       - principal: anna
         resource: over_limit
         actions: {refund: EFFECT_DENY}
         outputs:
           - action: refund
-            expected:
-              - {src: resource.order.vdefault#support-refunds-own-market, val: over_limit}
+            expected: [{src: &rule "resource.order.vdefault#support-refunds-own-market", val: over_limit}]
+      - principal: anna
+        resource: abroad
+        actions: {refund: EFFECT_DENY}
+        outputs:
+          - {action: refund, expected: [{src: *rule, val: other_market}]}
 ```
 
-Now the denial has to come from this rule, for this person. We misspelled one thing at a time on the refused side, and each run turned red:
+It prints `6 tests executed [6 OK]`. Where you leave a person and an order out of `expected`, [Cerbos expects a denial](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/compile.adoc). That's how Ben's three cases are covered in silence.
 
-| Misspelled | What Cerbos reported for the output |
+The refused orders copy the allowed one and change one field. So a misspelled field leaves an order that is allowed, and the test fails. We misspelled one thing at a time, and the run turned red with this in it:
+
+| Misspelled in the test | What Cerbos reported |
 |---|---|
-| the role, the action or the resource kind | `ACTUAL: MISSING` |
-| `amount` | `ACTUAL: ERROR: no such key: amount` |
-| `country` | `ACTUAL: ERROR: no such key: country` |
+| `amount` or `country` in a refused order | `expected: EFFECT_DENY, actual: EFFECT_ALLOW` |
+| `amount`, `country` or the kind in the allowed order | `expected: EFFECT_ALLOW, actual: EFFECT_DENY` |
+| Anna's role | The same, and `ACTUAL: MISSING` where a reason was expected |
 
-The output works the reason out a second time. So it can name a part of the condition that somebody has since deleted, and you still need the allowed case one step earlier.
+Reasons have a price. You write the condition twice, and the second copy can keep naming a limit that someone deleted from the first. So keep the allowed case beside it. Cerbos also sends the output to your application, so write only what a caller may read.
 
-The costs: you write the condition twice, and your application gets the output in real responses too, so keep out of it anything the caller shouldn't read. For a rule that's one role check, the allowed and denied pair is enough.
+## Test row-level security in Postgres
 
-## Check your names against the declared ones
+Postgres can filter rows for you: a policy on the table decides [which rows each person sees](/glossary/row-level-security/). Here, the application writes the person's market into a setting, and the policy compares it:
 
-Your script can also check spelling without asking the engine. This one collects the roles, actions, kinds and attributes that the policies name, then reads the tests:
-
-```python
-import pathlib, re, yaml
-
-known = {"roles": set(), "actions": set(), "kinds": set(), "attrs": set()}
-files = sorted(pathlib.Path(".").glob("*.yaml"))
-for f in files:
-    policy = yaml.safe_load(f.read_text()).get("resourcePolicy")
-    if policy:
-        known["kinds"].add(policy["resource"])
-        for rule in policy["rules"]:
-            known["roles"].update(rule.get("roles", []))
-            known["actions"].update(rule["actions"])
-        known["attrs"].update(re.findall(r"[RP]\.attr\.(\w+)", f.read_text()))
-
-def check(what, name):
-    if name not in known[what]:
-        print(f"unknown {what[:-1]}: {name}")
-
-for f in files:
-    suite = yaml.safe_load(f.read_text())
-    people = suite.get("principals", {}).values()
-    things = suite.get("resources", {}).values()
-    for who in people:
-        for role in who["roles"]:
-            check("roles", role)
-    for thing in [*people, *things]:
-        for attr in thing.get("attr", {}):
-            check("attrs", attr)
-    for thing in things:
-        check("kinds", thing["kind"])
-    for test in suite.get("tests", []):
-        for action in test["input"]["actions"]:
-            check("actions", action)
+```sql
+alter table orders enable row level security;
+create policy own_market on orders
+  using (country = current_setting('app.market', true));
 ```
 
-Save it as `names.py`, and run it with PyYAML installed in the folder of the three tests. It prints:
+The usual test sets `app.market`, asks for Swedish orders and expects none. Misspell it as `app.markt`, and the real setting is missing. No country equals a missing one, so the result is empty and the test is green. We then loosened the policy to let in anyone who has a market, and that test stayed green. With `app.market` spelled right, the Swedish order was there to read.
 
-```text
-unknown role: suport
-unknown attr: contry
-unknown action: delet
+So ask for everything the person sees, and compare the whole list. This test is for a table `orders` with the columns `id`, `country` and `amount`. It adds two orders, looks at them from both sides, and takes them away again.
+
+```sql
+-- rls_test.sql
+begin;
+insert into orders values (901, 'DK', 1000), (902, 'SE', 1000);
+set local role support;
+do $$
+begin
+  assert row_security_active('orders'), 'this role skips the policies';
+  perform set_config('app.market', 'DK', true);
+  assert (select array_agg(id) from orders where id > 900) = '{901}', 'DK sees 901 only';
+  perform set_config('app.market', 'SE', true);
+  assert (select array_agg(id) from orders where id > 900) = '{902}', 'SE sees 902 only';
+end $$;
+rollback;
 ```
 
-It's a sketch. It leaves out derived roles, shared test fixtures, wildcards and the long form `request.resource.attr`, and a role that only exists to be refused would be reported too. A real version should take its names from wherever your roles and fields are declared.
+Run it with `psql -v ON_ERROR_STOP=1 -f rls_test.sql`, as the table's owner, or as a superuser if you use `force row level security`. That user also has to be able to switch to the role `support`, which needs `select` on the table. Use a test database with no ids above 900. It passed on our policy in Postgres 18.6. It failed on the loosened policy, on a policy with `app.markt`, with the policy removed, with row-level security switched off, and with a typo in the test itself.
 
-In Metrics Book, a project describes what people may do in files, and the tests for those rules do this [against the project's files](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/action_scenarios.py): a misspelled role, field or column is refused with the nearest real name, and a test can say which rule should refuse. If another one did, you get a red test.
+- **Who you are matters more than the policy.** Superusers, roles with `BYPASSRLS` and the table's owner [skip the policies](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) unless you force them on the owner. The first `assert` stops a test that forgot to switch.
+- **Writes fail in two ways with one code.** A missing grant says `permission denied for table orders`, and a policy says `new row violates row-level security policy for table "orders"`. Both are `42501`. A refused `update` just says `UPDATE 0`. Show first that the same person can write a row of their own.
+- **With pgTAP,** use `results_eq` with the rows you expect, and be careful with `is_empty`. Give [`throws_ok`](https://pgtap.org/documentation.html#throws_ok) the message as well as the code.
 
-For your own suite, start with one question per denial test: what's the smallest change that would turn this into an allow? Write that case next to it.
+## Test a policy in OPA
+
+Open Policy Agent has the same trap in another form. When a policy reads `input.role` and your test sent `rol`, the value is undefined. The rule is skipped, and `not allow` is true. OPA's language can build the refusals from the allowed case, so use that:
+
+```rego
+# refund_test.rego
+package refund_test
+
+import data.refund
+
+anna := {"role": "support", "country": "DK", "market": "DK", "amount": 1000}
+
+test_allowed_at_limit if refund.allow with input as anna
+
+test_refused_one_step_further if {
+  every change in [{"amount": 1001}, {"country": "SE"}, {"role": "warehouse"}] {
+    not refund.allow with input as object.union(anna, change)
+  }
+}
+```
+
+We ran it with OPA 1.23.3, for a package `refund` with the same three conditions in `allow`. It went red when we deleted the limit, and for a typo in `role` or `amount` in the test. A single test with `not refund.allow` and the misspelled `rol` stayed green through all of that.
+
+## Break your rule on purpose
+
+You can judge your old tests without reading them. Change the rule for the worse, run the tests, and see whether any turns red. We did it to the Cerbos rule, one change at a time:
+
+| What we did to the rule | The first three tests | The new test |
+|---|---|---|
+| Deleted the limit | green | red |
+| Raised it to 10,000 | green | red |
+| Lowered it to 999 | green | red |
+| Wrote `<` for `<=` | green | red |
+| Deleted the market | red | red |
+| Let in every role | green | red |
+| Misspelled the role or the action | green | red |
+
+Do this by hand for each condition of a rule that matters, on a branch you throw away. It takes a minute each. For rules in application code, tools such as [Stryker](https://stryker-mutator.io) and [mutmut](https://github.com/boxed/mutmut) make the changes for you. They run your tests once for every change, so point them at the access code alone.
+
+## Add the checks that read names
+
+A test can only catch a typo that changes an answer. We misspelled Ben's role as `warehuse`, and the tests stayed green, because the rule knows neither word. These close the rest of the gap:
+
+- **Declare names once, in your own code.** With an enum in Python, `Role("suport")` raises an error. In TypeScript, a union type of role names does it while you type.
+- **Compare tests with the declared list.** If your roles live in a file or a table, a short script can read the test files and report every role, action and field that's missing from it.
+- **Turn on schemas.** [Cerbos](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/policies/pages/schemas.adoc) and [OPA](https://www.openpolicyagent.org/docs/policy-language#schema) can check the shape of a request or a policy against one. In Cerbos it's off [until you set `enforcement`](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/schema.adoc).
+- **Turn on Cerbos's [strict evaluation](https://github.com/cerbos/cerbos/blob/v0.58.0/docs/modules/configuration/pages/engine.adoc#strict_evaluation).** Without it, a rule that should deny is skipped when its condition meets a missing field.
+
+The last two protect production, and do little for a weak test. Both answer a bad request with a denial, which is what the test was waiting for. We ran the first three tests with strict evaluation and again with schemas, and got three OK each time.
+
+Coverage helps when you read it for the rule instead of as a percentage. `opa test --coverage` listed all of `allow` as not covered by the green test with the typo.
+
+## Keep it up as the rules grow
+
+For a rule that's one role and nothing else, the allowed and the refused person are enough. Spend the effort where a mistake costs money or shows someone else's data.
+
+We make Metrics Book, an open-source BI platform in which a project can let people act on what they see, such as refunding an order. When you write a test for who may do that, a misspelled person, role or field is refused with the nearest real name. The check also [adds the cases nobody writes](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/connections.md#testing-an-action), each made from an allowed test with one thing changed. You still have to write that first allowed test.
+
+Start with the oldest refusal in your own suite. Ask what the smallest change is that would turn it into a yes, and write that case beside it.

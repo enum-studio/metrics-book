@@ -1,21 +1,41 @@
 ---
 title: "How to stop commands from hanging when an AI agent runs them"
-description: "Usually something is waiting for an answer nobody will type. Close stdin for child processes, turn off terminal prompts, and give every command an answer an agent can act on."
+description: "Usually something is waiting for an answer nobody will type. Find what it waits for, close its input in Python, Node and shell, and turn off git, ssh and pager prompts."
 headline: "How to stop commands from hanging when an AI agent runs them"
 lede: "Find out what the command is waiting for, and give your agent an answer it can act on."
 topic: AI agents
 featured: true
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/retry-timeout-duplicate-orders, blog/mcp-tool-response-too-large, blog/ai-agent-approval-what-was-approved]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-Your agent runs a command and gets no answer. Often a program somewhere below it has asked a question, and there's nobody to type a reply. Start every child process with `stdin=DEVNULL`: the question ends at once, and most programs give your agent an error it can act on.
+Your agent runs a command and gets no answer. You run the same command yourself and it works. Most often a program somewhere below it has asked a question, such as "Continue? [y/N]", and there's nobody to type a reply.
 
-It happened to us while writing this post. An agent ran `npx astro check` on this site, with the output sent through `tail`, and got nothing for two minutes. Astro 7.5.3 was asking whether it may install a package. The same command with `/dev/null` as stdin ended at once and printed the question. It also exited with 0, although it had checked nothing, so read the output as well as the exit code.
+To get moving now, add `< /dev/null` to the command. The program then finds its input empty, and most programs stop with an error your agent can act on. To fix it for good, close the input wherever your code starts another program, and turn off the prompts of the few tools that ask the terminal directly.
 
-Your agent's shell may leave stdin open, as a pipe that stays silent. A program that reads it waits until the writer closes the pipe, and every child process you start inherits it.
+It happened to us while writing this post. An agent ran `npx astro check` on this site, with the output sent through `tail`, and got nothing for two minutes. Astro 7.5.3 was asking whether it may install a package. The same command with `/dev/null` as input ended at once and printed the question. It also exited with 0, although it had checked nothing, so read the output as well as the exit code.
+
+## Find your case by the last thing you see
+
+| What you see | What is going on | What to do |
+|---|---|---|
+| Nothing, until a timeout | A question went into captured output, and the program waits for a reply | [Close its input](#close-the-input-of-every-command-you-start) |
+| `Username for ...`, `Password:` or `(yes/no/[fingerprint])?` | The program asks the terminal and skips its input | [Turn off its prompt](#turn-off-the-questions-git-and-ssh-ask) |
+| `(END)`, `--More--` or `Press RETURN to continue` | A pager waits for a key | Set `PAGER=cat`, and `GIT_PAGER=cat` for git |
+| All the output, but the command never ends | Something it started in the background holds the output open | [Send that output away](#let-go-of-the-output) |
+| "Watching for changes", or a server's address | It's meant to keep running | Use its run-once option, or run it in the background |
+| `EOFError`, or `could not read Username` | The input is already closed, and the program needs an answer | Give the answer as an option |
+
+If you see nothing, look at the process while it hangs. `ps` shows you the last child in the chain, and `lsof -a -p <its id> -d 0` shows what it reads from. On Linux, `ls -l /proc/<its id>/fd/0` does the same. `/dev/null` is fine. A pipe or a terminal is your suspect.
+
+## Understand where the wait starts
+
+Every program starts with three open channels: input, output and errors. When you work in a terminal, the input is your keyboard. When a program starts another one, the child often gets the same input as its parent, or a new pipe.
+
+A pipe has two ends. The reader gets "end of input" only when every writer has closed its end. As long as one is open, there could be more to come, so the reader waits. Nothing is broken. A pipe that nobody writes to and nobody closes simply looks like someone who is slow to answer.
 
 <Flow
   caption="Where the wait starts. Your agent only sees that its command is still running."
@@ -26,6 +46,10 @@ Your agent's shell may leave stdin open, as a pipe that stays silent. A program 
     { icon: "hourglass", name: "An open pipe", note: "and nobody answers", look: "bad" },
   ]}
 />
+
+What your agent gives a command differs by product, version and system. On 1 January 2027 a shell started by Claude Code 2.1.353 on our Mac had `/dev/null` as its input and no terminal. The source of [Codex 0.180.0](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/spawn.rs) does the same unless the model asks for a terminal. In June 2026 someone reported [an input held open](https://github.com/anthropics/claude-code/issues/67234) in Claude Code on Windows. To see yours, have your agent run `lsof -a -p $$ -d 0`.
+
+So a good agent takes care of the first step. Each program below it can still open a new pipe for its own child, and that part is yours.
 
 ## Close the input of every command you start
 
@@ -53,15 +77,28 @@ inherited still waiting after 5 seconds
 DEVNULL exit 1 EOFError: EOF when reading a line
 ```
 
-In the first case the question is hidden, because the output is being captured. With `stdin=subprocess.DEVNULL` the child reads end of file at once and stops with a message you can act on.
+Each language has its own default, and Node's is the surprising one. We ran these on Python 3.13, Node 24.20 and Go 1.27:
 
-So make it a rule: every child process gets `DEVNULL`, unless you write its input yourself. A test keeps the rule alive in the next file you write. [Our test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_children_get_no_stdin.py) runs a child that waits on an open pipe, and also reads the source of our command line tool and flags every `subprocess.run`, `Popen` or `check_output` that leaves stdin out.
+| You start it with | The child's input | Do this |
+|---|---|---|
+| Python `subprocess.run`, `Popen` | The same as yours | Pass `stdin=subprocess.DEVNULL` |
+| Node `spawn` | A new pipe that stays open | Pass `stdio: ["ignore", "pipe", "pipe"]` |
+| Node `exec`, `execFile` | A new pipe that stays open | Call `child.stdin.end()` right away. A `stdio` option is ignored |
+| Node `spawnSync`, `execSync` | Empty | Nothing |
+| Go `exec.Command` | `/dev/null`, when `Stdin` is unset | Nothing |
+| A shell script | The same as the script's | Put `exec < /dev/null` at the top |
+
+So in Node, `execFile("cat", [], done)` hangs even when your agent did everything right.
+
+**If you build an MCP server** that talks over stdin and stdout, this matters twice. Your server's input is the line the client's messages come in on, and a child that inherits it listens in on them. In our test on the Python SDK 1.30.0, a tool that started `cat` hung. On 2.4.1 it ended at once, because that SDK gives children an empty input.
+
+Then make it a rule: every child gets an empty input, unless you write that input yourself. [Our test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_children_get_no_stdin.py) for this also reads the source of our command line tool and flags every `subprocess` call that leaves stdin out.
 
 ## Turn off the questions git and ssh ask
 
-Some programs skip stdin and open the terminal itself, `/dev/tty`, to ask for a password. If your agent runs commands inside a terminal, the question goes there, so these programs need a setting of their own.
+Some programs skip their input and open the terminal itself, `/dev/tty`. That's on purpose: you can pipe a file into `ssh` and still type your password. If your agent runs commands inside a terminal, the question goes there, and an empty input changes nothing.
 
-In a test, a clone from a small local server that wants a password ran in a pseudo-terminal, with stdin already set to `DEVNULL`. git 2.55.0 and 2.56.1 behaved the same:
+We cloned from a small local server that wants a password, in a terminal, with the input already set to `DEVNULL`. git 2.55.0 and 2.56.1 behaved the same:
 
 | What was set | What happened |
 |---|---|
@@ -69,72 +106,82 @@ In a test, a clone from a small local server that wants a password ran in a pseu
 | and `GIT_TERMINAL_PROMPT=0` | Exit 128, `terminal prompts disabled` |
 | and `start_new_session=True` instead | Exit 128, `could not read Username` |
 
-[`GIT_TERMINAL_PROMPT=0`](https://github.com/git/git/blob/v2.56.1/Documentation/git.adoc) stops git's own question. A helper named in `GIT_ASKPASS`, `core.askPass` or `SSH_ASKPASS` is asked first, so a helper that's set can still pop up a window. For ssh, pass [`-o BatchMode=yes`](https://man.openbsd.org/ssh_config#BatchMode), which turns off password prompts and host key questions.
+The last row is the general answer on Linux and macOS: in a new session the child has no terminal to open. In Node that's `detached: true`. It costs you Ctrl-C, which stops reaching the child, so end the child yourself when your command stops.
 
-`start_new_session=True` is the general answer on Linux and macOS: the child has no terminal to open. The price is Ctrl-C: it stops reaching the child, so end the child yourself when your command stops.
+For single tools, use their own settings. We read the docs for these at the end of December 2026 and on 1 January 2027:
 
-Pagers and editors wait in a terminal too. In the same setup `git log` and `git commit` were still open after 5 seconds. Set `GIT_PAGER=cat`, `GH_PAGER=cat` and `GIT_EDITOR=false`, so a commit that lacks a message stops at once.
-
-Keep a timeout as well, for the program you meet next. It ends only the child itself: after our timed-out clone, two git processes were still running. With `start_new_session=True` you can end them all with `os.killpg`.
-
-## Set git, gh and npm to run on their own
-
-If you only call other people's tools, these settings help now. We read their docs and source on 28 December 2026.
-
-| Tool | When your agent runs it | Watch out for |
+| Tool | So that it never asks | Watch out for |
 |---|---|---|
-| git | `GIT_TERMINAL_PROMPT=0` | Askpass and credential helpers still run. For ssh remotes, set `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` |
-| gh 2.108.0 | Prompts only if stdin and stdout are both terminals. In a terminal, set [`GH_PROMPT_DISABLED=1`](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/root/help_topic.go) | Then every answer has to come as a flag |
-| npm 12.2.3, `npx` | Pass [`--yes` or `--no`](https://github.com/npm/cli/blob/v12.2.3/docs/lib/content/commands/npm-exec.md) | With neither, and no terminal on stdin or a CI environment, yes is assumed |
+| git | [`GIT_TERMINAL_PROMPT=0`](https://github.com/git/git/blob/v2.56.1/Documentation/git.adoc) | Helpers in `GIT_ASKPASS` or `core.askPass` come first, and may open a window |
+| git editor | `GIT_EDITOR=false` | A commit without a message then stops at once |
+| ssh, also under git | [`-o BatchMode=yes`](https://man.openbsd.org/ssh_config#BatchMode), or `GIT_SSH_COMMAND='ssh -o BatchMode=yes'` | A new host is refused, so add its key first |
+| gh 2.108.0 | [`GH_PROMPT_DISABLED=1`](https://github.com/cli/cli/blob/v2.108.0/pkg/cmd/root/help_topic.go) and `GH_PAGER=cat` | It asks only when input and output are both terminals |
+| `npx`, npm 12.2.3 | [`--no`, or `--yes`](https://github.com/npm/cli/blob/v12.2.3/docs/lib/content/commands/npm-exec.md) | With neither, and no terminal or a CI environment, yes is assumed |
+| Terraform | [`-input=false`](https://developer.hashicorp.com/terraform/cli/commands/apply) | `apply` then needs a saved plan or `-auto-approve` |
+| AWS CLI | [`AWS_PAGER=""`](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html) | |
+| psql | [`-w`, and `PSQL_PAGER=cat`](https://www.postgresql.org/docs/18/app-psql.html) | The password has to come from a file or variable |
+| apt-get | [`-y`](https://manpages.debian.org/trixie/apt/apt-get.8.en.html), with [`DEBIAN_FRONTEND=noninteractive`](https://manpages.debian.org/trixie/debconf-doc/debconf.7.en.html) | Package questions take their default answer. dpkg may still ask about a config file you changed, unless you add [`-o Dpkg::Options::=--force-confold`](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html) |
 
-The last row matters if an agent types package names. `CI=1` is often set to make tools stop asking, and for `npx` it means a missing package is installed with a warning and run. Pass `--no` when you want it to stop instead.
+## Let go of the output
 
-## Build commands your agent can use
+This one looks like a hang, and no question was asked. A command starts a server in the background, prints "started" and is done. But the server inherited the output too, and whoever reads that output waits until the last writer lets go.
 
-Your agent also has to know what to do next. The examples are from `mb`, the command line of Metrics Book.
+We ran `sleep 4 & echo started` through Python's `subprocess.run` with captured output. The shell was done at once, and the call came back after four seconds. With `sleep 4 > /dev/null 2>&1 & echo started` it came back right away. Send a background program's output to a file, or away.
 
-### Take every answer as a flag
+## Skip the quick fixes that make it worse
 
-Instead of "are you sure?", require a flag and say which. One of our commands writes nothing without `--yes`, so asking it for a dry run as well is refused:
+- **Piping `yes` into the command.** It answers every question with yes, also "Delete all?". An option such as `--yes` at least belongs to one tool, and you chose it.
+- **Setting `CI=1` and moving on.** Many tools ask less then. For `npx` it means that a missing package is installed and run, which matters if your agent types package names.
+- **Wrapping it in a fake terminal,** with `script` or `expect`. That brings back every prompt and pager you just got rid of.
+- **Closing the input with `<&-`.** The next file the program opens then takes the place of its input. Use `< /dev/null`.
+- **Only adding a timeout.** Keep one, for the program you meet next. It ends the child and not always what the child started. After our timed-out clone, two git processes were still running. With `start_new_session=True` you can end the whole group with `os.killpg`.
+
+## Test your command the way an agent runs it
+
+Save this as `waits.py` and put your own command behind it. It runs the command twice, without a terminal and inside one, each time with an input that stays silent. The command can be in any language. The script needs Linux or macOS, and we ran it on macOS.
+
+```python
+import os, signal, subprocess, sys
+
+IN_A_TERMINAL = [sys.executable, "-c", "import os, pty, sys; "
+                 "sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))"]
+silent, writer = os.pipe()  # Nobody writes to this pipe or closes it.
+waits = False
+for place, start in [("no terminal", []), ("a terminal", IN_A_TERMINAL)]:
+    child = subprocess.Popen(start + sys.argv[1:], stdin=silent, start_new_session=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        output, _ = child.communicate(timeout=10)
+        said = f"exit {child.returncode}"
+    except subprocess.TimeoutExpired as late:
+        output, waits = late.output or b"", True
+        said = "still waiting" if child.poll() is None else "ended, but its output is held open"
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # Whatever holds the output left our process group.
+    lines = output.decode(errors="replace").split("\n")
+    print(f"{place}: {said} | {next((x.strip() for x in lines[::-1] if x.strip()), '')}")
+sys.exit(waits)
+```
+
+`python3 waits.py git log` in a long repository shows why you want both runs:
 
 ```text
-$ mb skills sync --update --dry-run --json
-"rule": "--update writes nothing without --yes, so --dry-run adds nothing",
-"suggestion": "drop --dry-run"
+no terminal: exit 0 | c1
+a terminal: still waiting | Press RETURN to continue
 ```
 
-A command that takes a secret is a fair exception: ask at a terminal with echo off, and read stdin everywhere else. The caller then has to pipe the value in, or that read waits like any other.
+It exits with 1 when something waits, so it fits in a test suite. Raise the 10 seconds for a command that really takes longer. We tried it on commands that ask on their input, that ask the terminal, that page and that leave something running. It flagged each one, and passed each after its fix. It only finds waiting, so read the last line too. A command that's meant to read its input is flagged as well.
 
-### Let the exit code say who has to move
+## Give your agent an answer it can use
 
-We use three. 0 is done. 1 is a refusal or a failed check: read it, and it says what has to change. 2 means the command was used wrongly, or outside a project. Nearly every command's `--help` says so.
+If you build the command yourself, ending the wait is half the job. Your agent also has to know what to do next. These are the rules we follow in `mb`, the command line of Metrics Book:
 
-### Answer in one shape, also for a typo
-
-With `--json`, stdout holds one JSON document and logs go to stderr. Remember the argument parser, which prints its own text before your code runs. We catch that too:
-
-```json
-{
-  "command": "mb",
-  "ok": false,
-  "changed": [],
-  "checks": [],
-  "refusals": [
-    {
-      "code": "usage",
-      "field": "",
-      "value": null,
-      "rule": "No such command 'qeury'. Did you mean 'query'?",
-      "suggestion": "mb --help"
-    }
-  ],
-  "error": "No such command 'qeury'. Did you mean 'query'?"
-}
-```
-
-### Give each refusal a code and a next step
-
-Here's what your agent gets when a file passed to `mb brand apply` has a typo in a brand colour:
+- **Take every answer as an option.** Ours asks nothing, apart from the secret below. If yours asks, do it only when input and output are both terminals. Otherwise stop, and name the option that was missing.
+- **Let the exit code say who has to move.** 0 is done. 1 is a refusal or a failed check, and the message says what to change. 2 means the command was used wrongly.
+- **Answer in one shape, also for a typo.** With `--json`, stdout holds one JSON document and logs go to stderr. Remember the argument parser, which prints its own text before your code runs.
+- **Give each refusal a code and a next step.** The agent matches on `code`, edits `field` and tries what `suggestion` says:
 
 ```json
 {
@@ -146,16 +193,8 @@ Here's what your agent gets when a file passed to `mb brand apply` has a typo in
 }
 ```
 
-The agent matches on `code`, edits `field` and tries what `suggestion` says. That makes the codes a public interface. Ours are listed on [one page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/docs/src/content/docs/reference/cli/refusal-codes.md), every code stays on it for good, and a [test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_refusal_codes.py) flags a rename that lacks a note.
+The codes become a promise to everyone who scripts your tool. Ours are on [one page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/docs/src/content/docs/reference/cli/refusal-codes.md), and a [test](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/tests/agent_first/test_refusal_codes.py) flags a rename that lacks a note.
 
-### Make the dry run with the real code, on a copy
+A command that takes a secret is a fair exception. Ask for it at a terminal with the typing hidden, and read stdin everywhere else. The caller then has to pipe the value in, or that read waits like any other.
 
-A preview written as a second code path drifts from the real one. For commands that write project files, we [copy the project, run the real code on the copy and diff the two](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/output/dry_run.py). Leave `.git`, dependencies and anything secret out of the copy. This works for code that only writes files. A request or a database write would still go out for real.
-
-`mb init demo_project --name acme --dry-run --json` answers with 145 files and their diff, and leaves your folder as it was.
-
-## Know what a dry run can't copy
-
-Three things to plan for. A diff of 145 new files is over 700,000 characters, so let your agent read the list of files first. An error raised inside the copy can name the copy's temporary path, and you have to map it back. A tool that installs things as it runs may need the real folder. Our formatter runs one such tool on the real files in a mode that only lists what it would change.
-
-All of this is work: one result shape in every command, and codes that stay for good. If only people type your command, keep your prompts, and close stdin for the children that should never ask anything.
+All of this is work. If only people type your command, keep your prompts, and close the input of the children that should never ask anything.

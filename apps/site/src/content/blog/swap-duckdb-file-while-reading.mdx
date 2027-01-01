@@ -1,71 +1,46 @@
 ---
 title: "How to replace a DuckDB file while people are reading it"
-description: "Build each DuckDB version under a new name, rename a small pointer to it and delete the old file later. Readers each see one whole version."
+description: "Build each DuckDB version in a new folder, rename a small pointer to it and delete the old one later. With a test, and how to fit it to your setup."
 headline: "How to replace a DuckDB file while people are reading it"
 lede: "Publish new data while your team keeps reading, with each reader seeing one version."
 topic: DuckDB and dbt
 featured: true
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/duckdb-memory-limit-oom-killed, blog/share-duckdb-with-a-team, blog/duckdb-tables-or-parquet-views]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You want new data in your DuckDB file while people keep reading it. Build every new version under a brand new name, point readers at it by renaming a small file, and delete the old version later.
+Your dashboard reads `shop.duckdb`, and every night a job has to put new data in it. Build the new version in a folder of its own, then switch readers over by renaming a tiny file that says which version is current. Delete the old version some minutes later. Everyone who is reading keeps a whole, unchanged database, and the next one to connect gets the new data.
 
-Writing over the file in place can give a reader half old and half new data, with no error. Even renaming a new file over the old one can bring rows back from the one you replaced: on DuckDB 1.5, and on 2.0 if the database was first made by 1.x.
+Copying over the live file is the tempting shortcut. It can hand a reader half old and half new numbers without any error. Renaming a new file over the old one is better, and still has two traps that depend on how your readers connect.
 
-We do this in our own product, where a job builds new numbers while pages read the old ones. Every sample below ran on DuckDB 1.5.6 and 2.0.1 on a Mac.
+## Find out what went wrong
 
-<Flow
-  caption="How you publish a new version under readers."
-  steps={[
-    { icon: "wrench", name: "Build", note: "under a new name" },
-    { icon: "refresh-cw", name: "Rename", note: "the pointer file" },
-    { icon: "clock", name: "Wait", note: "a grace time" },
-    { icon: "check", name: "Delete", note: "the old file", look: "good" },
-  ]}
-/>
+| What you see | What happened | What to do |
+|---|---|---|
+| `Could not set lock on file ... Conflicting lock is held` | One process has the file open for writing, and others want in | Build in another file |
+| Two tables on one page disagree, with no error | The file was copied over while a reader had it open | Use a new name for each version |
+| Your app shows old numbers hours after the swap | It still holds the old file open | Let it look for the new version, see below |
+| Rows you thought were gone are back | A leftover `.wal` file was replayed into the new database | Use a new name for each version |
+| `WAL does not match database file` | The same leftover, caught by DuckDB 2.0 | The same |
+| `not a valid DuckDB database file` or `Could not read enough bytes` | A reader opened a file that was still being copied | Switch only when the build is finished |
+| `Catalog "next" does not exist!` | You renamed the database file, and a view remembers the old name | Keep the file name, change the folder |
+| `read a database file with version number 69` | The builder runs DuckDB 2.0 and the reader 1.5 | Upgrade the readers first |
+| No tables at all | The file was deleted, and DuckDB created an empty one | Open with `read_only=True` |
 
-## Build each version somewhere else
+## Know why DuckDB leaves this to you
 
-The first thing you meet is the lock. While one process has a DuckDB file open for writing, it's locked for every other process, read-only ones too:
+DuckDB runs inside your program, without a server between you and the file. The only thing two programs share is the file itself. To keep them from harming each other, DuckDB asks the operating system for a lock when it opens a database. [One process may write, or many may read](https://duckdb.org/docs/1.5/connect/concurrency). A writer and a reader in two different processes have to take turns.
 
-```python
-import subprocess, sys
-import duckdb
+Inside one process the picture is different. If your web app does its own refresh, you need no file swap at all. Put the whole refresh in one transaction, `begin`, then `create or replace table` for each table, then `commit`. We tried it on 1.5.6 and 2.0.1: a second connection in the same process read the old version of both tables until the commit, and the new one after it. The price is that the build uses your app's memory and processor.
 
-db = duckdb.connect("shop.duckdb")
-db.execute("create or replace table sales as select 1 as n")
-reader = "import duckdb; duckdb.connect('shop.duckdb', read_only=True)"
-r = subprocess.run([sys.executable, "-c", reader], capture_output=True, text=True)
-print(r.stderr.strip().splitlines()[-1])
-```
+The rest of this page is for the more common case, where a job builds and something else reads.
 
-It ends with `IO Error: Could not set lock on file ... Conflicting lock is held in ...`. DuckDB's [concurrency page](https://duckdb.org/docs/1.5/connect/concurrency) says it plainly: many processes can read, or one can write.
+## See what a copy and a rename do
 
-So you build somewhere else and copy the result over the live file. Watch what your reader gets then, without any error:
-
-```python
-import os, shutil
-import duckdb
-
-def build(path, factor):
-    if os.path.exists(path): os.remove(path)
-    with duckdb.connect(path) as db:
-        db.execute(f"create table sales as select {factor} * range as n from range(2000000)")
-        db.execute(f"create table refunds as select {factor} * range as n from range(2000000)")
-
-build("shop.duckdb", 1)
-build("new.duckdb", 2)
-reader = duckdb.connect("shop.duckdb", read_only=True)
-print("sales before:  ", reader.execute("select sum(n) from sales").fetchone()[0])
-
-shutil.copyfile("new.duckdb", "shop.duckdb")   # overwrite in place
-
-print("sales after:   ", reader.execute("select sum(n) from sales").fetchone()[0])
-print("refunds after: ", reader.execute("select sum(n) from refunds").fetchone()[0])
-```
+**A copy changes the file under its readers.** DuckDB reads a table from disk when a query first needs it, and keeps it in memory afterwards. We let a reader sum `sales`, copied a new file over the old one, with every value doubled, and let the same reader go on:
 
 ```text
 sales before:   1999999000000
@@ -73,112 +48,179 @@ sales after:    1999999000000
 refunds after:  3999998000000
 ```
 
-The tables had the same size in both files, and every value in the new file was twice the old one. The reader now sees old sales, which it had already read, next to new refunds. A report built from that looks fine and mixes two versions.
+`sales` came from memory and is old. `refunds` came from disk and is new. A report built from that mixes two versions and looks fine.
 
-## Check what a plain rename leaves behind
+**A rename swaps the name, and the old file lives on.** When you rename a new file to `shop.duckdb`, the name points at the new file at once. Programs that had the old one open keep it, because an open file belongs to them until they close it. So everyone sees a whole version. Two traps are left:
 
-A rename is better, and it's atomic: the name points at the old file or the new one, never at half of one. An open reader keeps the old file, because it holds the file itself and not the name. That works, with two catches to plan for.
+- **The same process can stay on the old data.** DuckDB keeps one open database per path inside a process, and hands it to every new connection for that path. In our test a new `duckdb.connect("shop.duckdb")` still gave the old numbers, until every older connection in that process was closed. In a web server with a pool of connections, that can take until the next restart.
+- **The old log is still lying there.** DuckDB first writes changes to a log, `shop.duckdb.wal`, and moves them into the database later. A writer that is killed leaves that log behind, and DuckDB needs it to recover. Put a new database under the same name, and DuckDB finds a log that seems to belong to it.
 
-First, the same process may keep showing the old file. DuckDB shares one database instance for each path inside a process. We renamed a new file over `shop.duckdb` while a connection was open, then asked three ways:
+We killed a writer just after it had added an order of 100, renamed a new database over the file, and opened it. On 1.5.6 the order of 100 was in the new database too. DuckDB 2.0.1 stops with `WAL does not match database file`. It can do that because newer database files [carry an id that the log repeats](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/write_ahead_log.cpp#L260-L272). If the file you replaced was first made by 1.x, there is no id in its log, and 2.0.1 replayed the old order as well.
 
-| Who asked | Answer |
+## Give every version its own folder
+
+All of this goes away when a path is used only once. It comes without old readers, without an old log, and without an old copy in memory.
+
+<Flow
+  caption="How you publish a new version under readers."
+  steps={[
+    { icon: "wrench", name: "Build", note: "in a new folder" },
+    { icon: "refresh-cw", name: "Rename", note: "the pointer file" },
+    { icon: "clock", name: "Wait", note: "a grace time" },
+    { icon: "check", name: "Delete", note: "the old folder", look: "good" },
+  ]}
+/>
+
+Change the folder and keep the file name. On 1.5.6 a view that names its database, as the views dbt writes do, stops working when `next.duckdb` becomes `shop.duckdb`. With `v-1/shop.duckdb` and `v-2/shop.duckdb`, the database is always called `shop`.
+
+Save this as `swap.py`. It runs on Linux and macOS:
+
+```python
+import fcntl, json, os, re, shutil, time, uuid
+import duckdb
+
+GRACE = 300  # seconds an old version stays; make it longer than your longest query
+
+def publish(build, folder="data"):
+    os.makedirs(folder, exist_ok=True)
+    pointer = os.path.join(folder, "current.json")
+    with open(os.path.join(folder, "publish.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)                 # one publisher at a time
+        current = None
+        if os.path.exists(pointer):
+            current = os.path.dirname(json.load(open(pointer))["file"])
+        for name in os.listdir(folder):                  # old versions and half-built ones
+            path = os.path.join(folder, name)
+            ours = re.fullmatch("v-[0-9a-f]{32}", name) and name != current
+            if ours and time.time() - os.path.getmtime(path) > GRACE:
+                shutil.rmtree(path)
+
+        version = f"v-{uuid.uuid4().hex}"                # a folder name never used before
+        os.mkdir(os.path.join(folder, version))
+        build(os.path.join(folder, version, "shop.duckdb"))
+        with open(pointer + ".new", "w") as f:
+            json.dump({"file": f"{version}/shop.duckdb"}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        if current:
+            os.utime(os.path.join(folder, current))      # its grace time starts now
+        os.replace(pointer + ".new", pointer)            # the switch
+
+def reader(folder="data"):
+    with open(os.path.join(folder, "current.json")) as f:
+        return duckdb.connect(os.path.join(folder, json.load(f)["file"]), read_only=True)
+```
+
+Three details do most of the work:
+
+- **The pointer is replaced by a rename, too.** A reader finds the old pointer or the new one, whole. If you wrote into `current.json` directly, it could catch the file half-written.
+- **The switch is the last step.** A build that raises an error, or is killed halfway, leaves a folder that nobody reads, and a later run sweeps it up. Your readers stay on the last good version. Put your checks inside `build`, and bad data stays out of sight.
+- **The old version stays for a while.** A reader first reads the pointer and then opens the file. Delete the file between those two moments, and the reader fails. The five minutes count from the switch, so they cover a reader that is a little late.
+
+On Linux and macOS, a database that is already open survives the delete, since the data stays on disk until the last reader closes it. A query that has to create temporary files in the deleted folder may not, so let `GRACE` outlast your longest query. Use one `data` folder per database, since two databases in one folder replace each other. On 1.5, two processes that spill while reading the same version [can crash each other](/blog/duckdb-two-databases-temp-directory/) until each has a temp folder of its own.
+
+Always pass `read_only=True`. Without it, DuckDB creates an empty database when the file is missing, and your reader gets `Table with name sales does not exist!` in place of an honest error.
+
+## Fit it to your setup
+
+**A web app or an API.** Ask for a connection per request, and keep the newest database open between requests, which saves each one a cold start:
+
+```python
+latest = None
+
+def connection():
+    global latest
+    con = reader()          # same version: shares the open database
+    latest = con.cursor()   # keeps it open after this request
+    return con
+```
+
+Here DuckDB's habit of sharing one database per path helps you. In our test the second request reused the open database, the first request after a switch got the new version, and a query that was still running finished on the old one. Its file was closed when that query was done.
+
+**dbt.** Let the profile read the path from the environment, `path: "{{ env_var('DUCKDB_PATH') }}"`, and hand `publish` a function that runs `dbt build` with `DUCKDB_PATH` set to the path it receives. Use `subprocess.run(..., check=True)`, so a failed test stops the switch. Incremental models need yesterday's tables, so copy the current version's file to the new path first. We haven't run this one as written here.
+
+**A BI tool or a notebook that wants one fixed path.** Add a symbolic link that always points at the newest folder. These two lines go last in `publish`, still inside the lock:
+
+```python
+        os.symlink(version, os.path.join(folder, version, "link"))
+        os.replace(os.path.join(folder, version, "link"), os.path.join(folder, "current"))
+```
+
+Your tool opens `data/current/shop.duckdb`. From 1.5, DuckDB follows the link to the real folder first, so even a new connection in the same process gets the new version. On 1.4.5 it got the old one. A connection that's already open stays where it is, so make the tool reconnect after a switch. The command `ln -sfn` does nearly the same, but it removes the old link before it makes the new one.
+
+**A long SQL session.** `ATTACH OR REPLACE 'data/v-.../shop.duckdb' AS shop (READ_ONLY)` moves it to a new version, and a query that is running finishes on the old one. It needs the new path. With the same path as before, we got the old data again.
+
+**Docker and Kubernetes.** Mount the whole `data` folder. A single file mounted into a container is [tied to the file that was there at the start](https://github.com/moby/moby/issues/15793), so your rename stays outside. If readers mount the folder read-only, set `temp_directory` to somewhere they can write, or large queries stop with `Failed to create directory`. We read this in the projects' own pages and haven't run it in a container.
+
+**S3 and other object storage.** Upload the database under a new key, then overwrite the small pointer object. S3 promises that a reader [gets the old or the new object, never a part of each](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html#ConsistencyModel). Read the pointer with `read_json` and attach the file it names. We tried this against a small web server on our own machine. We also overwrote a database there under a connected reader. Its next query failed, on 2.0.1 with `ETag on reading file ... was initially`. When the server left out the `ETag` header, both versions mixed old and new instead.
+
+**A network share.** Copy each version to a local disk on every machine and open it there. On NFS, a file that another machine deletes or replaces while you read it [gives you an ESTALE error](https://nfs.sourceforge.net/#faq_a10), and DuckDB advises [extra caution with shared folders](https://duckdb.org/docs/2.0/connect/concurrency#troubleshooting). We haven't tested one.
+
+**Windows.** `fcntl` doesn't exist there, and Windows treats the renaming and deleting of open files differently. We haven't tested it.
+
+## Weigh the advice you'll find
+
+**"`mv` is atomic, so you're done."** It is, for the name, and it saves your readers from half a file. The connection pool and the old log are still there.
+
+**"Delete the `.wal` and the error goes away."** So do the last changes, if that database is one you want to keep. Open it once with the DuckDB version that wrote it, let it recover, and close it. The log is only rubbish when the database it belongs to is.
+
+**"Run `checkpoint` before you copy."** Good for the file you copy from, since a copy without its log lacks the newest rows. The readers of the file you copy onto still get a mix.
+
+**"Make everyone open it read-only."** That lets many people read at once. Your nightly job is still locked out, because readers hold a lock as well.
+
+## Test your own swap
+
+This test fails for the shortcuts above and passes for the folders. Save it as `test_swap.py` and run `pytest`. To try your own code, import your `publish` and `reader` instead.
+
+```python
+import subprocess, sys
+import duckdb
+from swap import publish, reader
+
+def version(n):
+    def build(path):
+        with duckdb.connect(path) as db:
+            for table in ("sales", "refunds"):
+                db.execute(f"create table {table} as select {n} * range as v from range(2000000)")
+    return build
+
+def total(db, table):
+    return db.execute(f"select sum(v) from {table}").fetchone()[0]
+
+def test_every_reader_sees_one_version(tmp_path):
+    publish(version(1), tmp_path)
+    old = reader(tmp_path)
+    first = total(old, "sales")
+
+    dies = f"import os, sys; from {publish.__module__} import publish; publish(lambda path: os._exit(7), sys.argv[1])"
+    assert subprocess.run([sys.executable, "-c", dies, tmp_path]).returncode == 7
+    assert total(reader(tmp_path), "sales") == first        # a dead build changes nothing
+
+    publish(version(2), tmp_path)
+    assert total(old, "refunds") == first                   # an open reader keeps its version
+    assert total(reader(tmp_path), "refunds") == 2 * first  # a new one gets the new version
+```
+
+We ran it on DuckDB 1.4.5, 1.5.6 and 2.0.1, on a Mac on 1 January 2027:
+
+| How you swap | Result |
 |---|---|
-| The connection opened before the rename | old |
-| A new `duckdb.connect()` in the same process | old |
-| A new process | new |
+| Copy over the live file | Fails, the open reader gets new refunds |
+| Rename over the live file | Fails, the new reader gets the old version |
+| Rebuild inside the live file | Fails, the reader's connection is in the way |
+| A folder per version and a pointer | Passes |
+| A folder per version and a link | Passes on 1.5.6 and 2.0.1, fails on 1.4.5 |
 
-The new connection got the new file only after every old connection in that process was closed. A long-running server with a pool can go on serving old data for hours like this.
+The grace time and the log of a killed writer are outside this test. The new folder protects you from the second.
 
-Second, the `.wal`. DuckDB writes recent changes to a log beside the database, and folds it in at a checkpoint. If a writer dies first, `shop.duckdb.wal` stays behind. Rename a new database to `shop.duckdb`, and the old log is still lying next to it:
+## Count what it costs
 
-```python
-import os, subprocess, sys
-import duckdb
+You need disk for at least two full copies, plus one for every further publish or failed build within the grace time. Readers learn about new data when they connect, so someone who keeps a notebook open all day sees this morning's numbers. The publisher and its readers also have to run DuckDB versions that fit: a file made by 2.0.1 can't be opened by 1.5.6, unless it was created with [`storage_version 'v1.5.0'`](https://duckdb.org/docs/2.0/sql/statements/attach#explicit-storage-versions).
 
-for f in ("shop.duckdb", "shop.duckdb.wal", "next.duckdb"):
-    if os.path.exists(f): os.remove(f)
+If a minute of downtime at night is fine, skip all of this. Stop the reader, rebuild, start it again. If several people write to the same tables during the day, a swap is the wrong tool, and [another way to share the database](/blog/share-duckdb-with-a-team/) will serve you better.
 
-# A writer that dies without a checkpoint leaves a .wal behind.
-subprocess.run([sys.executable, "-c", """
-import duckdb, os
-db = duckdb.connect('shop.duckdb')
-db.execute('create table sales as select 1 as amount')
-db.execute('checkpoint')
-db.execute('insert into sales values (100)')
-os._exit(0)
-"""])
+## See how it held up for us
 
-with duckdb.connect("next.duckdb") as db:
-    db.execute("create table sales as select 2 as amount")
-os.replace("next.duckdb", "shop.duckdb")
+We do this in Metrics Book, our open-source BI platform: a job builds new numbers while pages read the old ones. Our pointer is [a small YAML file, replaced by a rename](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/__init__.py#L807), and a replaced version [stays for five minutes](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/duckdb.py#L193). On 3 November 2026 we switched versions on a Linux disk under two readers that kept asking. They ran 24,833 queries, with zero mixed answers and zero failures.
 
-try:
-    print(duckdb.connect("shop.duckdb", read_only=True).execute("from sales").fetchall())
-except Exception as e:
-    print(e)
-```
-
-On 1.5.6 it prints `[(2,), (100,)]`. The 100 is a row from the database we threw away, replayed into the new one. 2.0.1 stops with `WAL does not match database file` instead, and opens the new database only once that log is gone.
-
-The difference is the storage format: the log only records which database it belongs to [for newer formats](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/write_ahead_log.cpp#L260-L272), and 1.5.6 writes the old one by default. A database that 1.x made keeps the old format after you upgrade. We let 2.0.1 write to one and die, and it replayed the old log too.
-
-## Name every build and switch a pointer
-
-Use each name once, and the old instance, the old `.wal` and the overwrite all drop away. Readers only need to learn the newest name, which fits in a tiny file. Rename that file.
-
-```python
-import json, os, uuid
-import duckdb
-
-def publish(amount):
-    name = f"sales-{uuid.uuid4().hex}.duckdb"        # never used before
-    with duckdb.connect(name) as db:                 # closing it checkpoints
-        db.execute(f"create table sales as select {amount} as amount")
-    with open("current.json.new", "w") as f:
-        json.dump({"file": name}, f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace("current.json.new", "current.json")   # the switch
-    folder = os.open(".", os.O_RDONLY)
-    os.fsync(folder)                                 # so it survives a power cut
-    os.close(folder)
-
-def reader():
-    with open("current.json") as f:
-        return duckdb.connect(json.load(f)["file"], read_only=True)
-
-publish(1)
-first = reader()
-publish(2)
-second = reader()
-print("first: ", first.execute("from sales").fetchone())
-print("second:", second.execute("from sales").fetchone())
-
-for name in os.listdir("."):
-    if name.startswith("sales-") and name not in open("current.json").read():
-        os.remove(name)                              # the first reader is still on it
-print("after delete:", first.execute("from sales").fetchone())
-```
-
-It prints 1, then 2, then 1 again. Each reader sees one whole version. Build time can be long too: your build can take an hour while readers carry on. This assumes one publisher at a time, because two would write the same `current.json.new` and clean away each other's files.
-
-Always replace your pointer by renaming. We stopped a writer halfway in a test: a manifest rewritten in place was read half-written, while one replaced by rename came through whole. Our version of this is [a YAML manifest and a rename](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/__init__.py#L807). Under two readers that kept asking, we ran 24,833 queries on a Linux disk while files were being switched, with zero mixed answers and zero failures (on 3 November 2026). An earlier design of ours, where readers followed one name that was switched from run to run, returned three mixed answers in its test and failed in 11 of 24 switches.
-
-## Wait before you delete old files
-
-Our sample deletes the old file while `first` still has it open, and the reader carries on. On Linux and macOS the data stays on disk until the last open handle closes. So an open connection is safe.
-
-The danger is the gap before that. A reader reads the pointer, and opens the file a moment later. If you deleted it in between, two things can happen:
-
-- Opened with `read_only=True`, it fails with `Cannot open database`. That's the good case.
-- Opened the default way, DuckDB **creates an empty database** under that name. Your reader sees zero tables, without a hint why.
-
-So open read-only, and wait before you delete. We [keep a replaced version for five minutes](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/duckdb.py#L193), counted from when it stopped being current rather than from when it was built. The writer can't see who is reading, so it's a time, far longer than the gap it has to cover. A reader that opens the file later than that gets an error, never another version's numbers.
-
-This matters more if your database holds views over Parquet files. Those are opened by name at each query, so deleting them breaks a reader that is connected: `No files found that match the pattern`. Delete data files after the grace time too.
-
-## Plan for disk space and cleanup
-
-You pay disk. Each kept version is a full copy, and we keep the last few for rolling back. You also need your readers to look at the pointer again: a connection stays on its version until it reconnects. And someone has to clean up, including half-built files from a job that died.
-
-We haven't tried this on a network share or on Windows, where renaming and deleting open files behave differently and Python can't open a folder for that last `fsync`. If only one process ever touches the database, or a few minutes of downtime at night are fine, close it, rebuild and reopen. And if many writers need the same tables at once, a file swap is the wrong tool for you: see [ways to share a DuckDB database](/blog/share-duckdb-with-a-team/).
+Our first design had readers follow one fixed name that we moved from version to version. It returned three mixed answers in its test and failed in 11 of 24 switches. That's why each version now has a name of its own.

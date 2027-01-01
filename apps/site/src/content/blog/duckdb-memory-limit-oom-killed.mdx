@@ -1,29 +1,105 @@
 ---
 title: "Why DuckDB gets OOM killed even with a memory limit"
-description: "Give DuckDB's freed memory back with one environment variable. Our build's peak fell from 2,343 to 1,768 MiB. How to check your own."
+description: "Find which memory got your DuckDB process killed in Docker, Kubernetes, Airflow, Lambda or a notebook, and give it back. Ours fell from 2,343 to 1,768 MiB."
 headline: "Why DuckDB gets OOM killed even with a memory limit"
 lede: "Find the memory DuckDB holds beyond its limit, and give it back."
 topic: DuckDB and dbt
 published: 2026-12-28
+updated: 2027-01-01
 related: [blog/dlt-duckdb-memory, blog/duckdb-one-parquet-file-one-thread, blog/duckdb-tables-or-parquet-views]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
 
-Your build runs in a container, you've set DuckDB's `memory_limit`, and the kernel still kills it. On Linux, look at the memory DuckDB has freed but its process still holds. One environment variable gives it back at once.
+You've set DuckDB's `memory_limit`, and the kernel still kills your process. The limit covers what DuckDB is using right now: its tables, joins and sorts. Your container is charged for everything the process holds. That includes the rows you fetched into Python, and memory DuckDB has freed that still waits to go back to the system.
 
-The dbt build of our sample shop ran in a container with 2,560 MiB. We had told DuckDB to use at most 1,536 of them. Some runs passed. Others ended with exit code -9, and the server's kernel log said why:
+On Linux with DuckDB 1.5, that freed memory can be larger than you'd expect, and one environment variable gives it back at once:
 
-```text
-Memory cgroup out of memory: Killed process (dbt)
+```bash
+export DUCKDB_JE_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0
 ```
 
-It was the same code and the same data.
+It brought our own build from 2,343 to 1,768 MiB. First check that it's your problem too, because four other things end the same way.
 
-DuckDB was within its limit. When we asked, it reported 1,535 MiB in use. The process held 2,343. A second process in the same container needed some memory too, and together they reached 2,560.
+## Read how your run ended
+
+Start with the last line of your log. It tells you whether DuckDB stopped itself or was stopped.
+
+| What you see | What happened | Where to go |
+|---|---|---|
+| `Out of Memory Error: failed to allocate data of size ...` | DuckDB reached its own limit and ended the query. Your process lives | Use fewer threads, a higher limit, or a folder it can spill to |
+| `IO Error: Failed to create directory ".tmp"` | DuckDB wanted to move data to disk, and the working directory is read-only | Set `temp_directory`, below |
+| `Killed` in a terminal, or exit code 137 from Docker | The kernel, or somebody, ended the process | Read on |
+| `Reason: OOMKilled` in `kubectl describe pod` | Your container went over its memory limit | Read on |
+| Exit code -9 in Airflow, or from Python's `subprocess` | One process was killed, and the program that started it lived to tell you | Read on |
+| `signal: killed` in an AWS Lambda log | The same. Compare **Max Memory Used** with **Memory Size** in the log's last line | Read on |
+| "The kernel appears to have died" in Jupyter | The Python process behind your notebook is gone, often for memory | Read on |
+
+137 is 128 plus 9, and 9 is the signal that ends a process without asking. Other things send it too, such as a `docker stop` that ran out of patience. To be sure it was memory, look in the server's kernel log with `dmesg`. Ours said:
+
+```text
+Memory cgroup out of memory: Killed process 12345 (dbt)
+```
+
+If the container is still up, run `cat /sys/fs/cgroup/memory.events` in it. Anything above 0 on the `oom_kill` line means the kernel has killed something in there. (The file exists with cgroup v2, which current Linux systems use.)
+
+## Know the five places memory can sit
+
+The kernel looks at one number for your container, and five things usually add to it. `memory_limit` covers the first.
+
+| Where it sits | Inside `memory_limit`? | What helps |
+|---|---|---|
+| DuckDB's tables, joins and sorts | Yes | The limit itself |
+| Query results in your own code | No | Fetch a part at a time, or write to a file |
+| Memory DuckDB freed and its allocator kept | No | The variable above |
+| Spill files in a folder that lives in memory | No | A `temp_directory` on a real disk |
+| A second database or process beside it | Each has a limit of its own | Divide the memory between them |
+
+Files the kernel caches count too. It normally drops them first, but heavy spilling to a slow disk can outrun it.
+
+A few smaller things in DuckDB pass the limit as well. Its docs name [indexes and some operations](https://duckdb.org/docs/1.5/guides/performance/oom) that go around the part that counts. If a service reads many Parquet files and grows for days, look at [this report](https://github.com/duckdb/duckdb/issues/26551): on 1.5 `set enable_external_file_cache = false` slowed the growth, and 2.0 has a fix.
+
+## Ask DuckDB and the system at once
+
+DuckDB can tell you what it counts, and the operating system what the process holds. Ask both at the points where your script does something heavy. You need `pip install duckdb psutil`.
+
+```python
+import duckdb, psutil
+
+def report(db, label):
+    counted = db.execute("select sum(memory_usage_bytes) from duckdb_memory()").fetchone()[0]
+    held = psutil.Process().memory_info().rss
+    print(f"{label}: DuckDB counts {counted >> 20} MiB, the process holds {held >> 20} MiB")
+
+db = duckdb.connect()
+db.execute("set memory_limit = '300MiB'")
+report(db, "start")
+rows = db.execute("select range, md5(range::varchar) from range(3000000)").fetchall()
+report(db, "after fetchall")
+```
+
+On a Mac with DuckDB 1.5.6 it prints:
+
+```text
+start: DuckDB counts 0 MiB, the process holds 48 MiB
+after fetchall: DuckDB counts 0 MiB, the process holds 582 MiB
+```
+
+The limit was 300 MiB, the process holds almost twice that, and DuckDB is right to count nothing. It handed three million rows over, and now they're Python's.
+
+Now put `report` into your own script, run it on Linux, and run it again with the variable set. The two runs tell you which row of the table you're in:
+
+- **The gap shrinks with the variable.** It was freed memory. Keep the variable.
+- **The gap stays as it was.** Look at what your code holds: a list, a data frame, a notebook cell's output. Some of it is normal, since Python and its libraries took 48 MiB here before any work.
+- **Both numbers are small, and you're killed anyway.** Something else in the container is using the memory. `grep -E '^(anon|shmem) ' /sys/fs/cgroup/memory.stat` splits it, in bytes. `anon` is what the processes hold, and `shmem` includes files in folders that live in memory.
+
+## Follow what happens to freed memory
+
+This is the one that surprised us. The dbt build of our sample shop ran in a container with 2,560 MiB, and we had given DuckDB 1,536 of them. Some runs passed and others were killed, with the same code and the same data. DuckDB reported 1,535 MiB in use, one below its limit. The process held 2,343, and a second process beside it needed the rest.
 
 <Bars
-  caption="Peak memory of one dbt build, DuckDB's limit at 1,536 MiB. Measured on a test server on 10 December 2026."
+  caption="Peak memory of one dbt build, DuckDB's limit at 1,536 MiB. Measured on a test server on 10 December 2026, DuckDB 1.5."
   unit="MiB"
   bars={[
     { name: "What DuckDB counted", value: 1535 },
@@ -32,76 +108,123 @@ DuckDB was within its limit. When we asked, it reported 1,535 MiB in use. The pr
   ]}
 />
 
-## See where the extra memory sits
+A program rarely asks the kernel for memory directly, because each request is slow. It uses an allocator, a middleman that fetches memory in large pieces and hands it out. On Linux DuckDB brings its own, called [jemalloc](https://duckdb.org/docs/1.5/internals/jemalloc).
 
-DuckDB asks your system for memory and frees it thousands of times during a build. On Linux it does this through an allocator called [jemalloc](https://duckdb.org/docs/1.5/internals/jemalloc). An allocator is a middleman: when DuckDB frees something, jemalloc keeps it for a while, because the next request probably comes soon.
+When DuckDB is done with a block, it gives the block to jemalloc and stops counting it. jemalloc keeps the block for a while, since the next request usually comes soon and can then be served at once. For a database that frees and asks thousands of times in a query, that's a good trade.
 
-That's good for speed. But `memory_limit` only counts what DuckDB is using. What jemalloc keeps back is outside your limit. The kernel does count it, and kills the process for it.
+Giving it back takes two steps. In [DuckDB 1.5's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) a freed block waits about a second. Then jemalloc tells the kernel "take this if you need it", and waits another second before it really lets go. Until the kernel acts, the block is still on your container's bill.
 
-A build that frees gigabytes always has a lot of it waiting. At the end of ours, DuckDB used 26 MiB and the process still held 929.
+<Flow
+  caption="The way back for a block of memory in DuckDB 1.5. Your container pays until the last step."
+  steps={[
+    { icon: "database", name: "DuckDB frees it", note: "memory_limit stops counting" },
+    { icon: "hourglass", name: "jemalloc keeps it", note: "still on your bill", look: "bad" },
+    { icon: "hand", name: "The kernel may take it", note: "still on your bill", look: "bad" },
+    { icon: "circle-check", name: "It's given back", note: "off your bill", look: "good" },
+  ]}
+/>
 
-Giving it back takes two steps. In [DuckDB's settings](https://github.com/duckdb/duckdb/blob/v1.5.6/third_party/jemalloc/src/jemalloc.c#L4287) freed memory waits about a second. Then jemalloc tells the kernel "take this when you need it", and it still counts as ours until the kernel does. We think that's why only some runs died, because it depends on how fast the kernel gets to it. We haven't proven that part.
+A second sounds short. But a large sort or join frees gigabytes within it. And the clock only moves when DuckDB comes back to the same part of the allocator, so memory used by a thread that has gone quiet can stay much longer. At the end of our build DuckDB used 26 MiB, and the process still held 929.
 
-## Check your own gap on Linux
+That also explains why the same build passes on Monday and dies on Tuesday. Whether you're over the limit at the worst moment depends on timing, and on how busy the server is. We think so, at least. We saw the pattern and haven't proven that part.
 
-Ask DuckDB and the operating system the same question, right after a heavy query:
+DuckDB's developers had [met the same kills](https://github.com/duckdb/duckdb/pull/26246) in a benchmark on Linux, and traced them to freed blocks that jemalloc held. The same variable made their query fit.
 
-```python
-import os, subprocess
-import duckdb
+## Set the variable before DuckDB loads
 
-db = duckdb.connect()
-db.execute("create table t as select range as id, md5(range::varchar) as code from range(3000000)")
-db.execute("select code, count(*) from t group by code order by 2 desc limit 5").fetchall()
+jemalloc reads its settings once, when DuckDB's library is loaded. So the variable has to be there before your program starts, or at least before the import:
 
-counted = db.execute("select sum(memory_usage_bytes) from duckdb_memory()").fetchone()[0]
-held = int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(os.getpid())])) * 1024
-print(f"DuckDB counts {counted >> 20} MiB, the process holds {held >> 20} MiB")
+```dockerfile
+ENV DUCKDB_JE_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0
 ```
 
-On a Mac it printed 140 MiB counted and 569 held. So you'll see a gap everywhere, and some of it is normal: Python and DuckDB's own code live there too. To see whether jemalloc is your problem, run it on Linux twice, with and without the variable below, and compare the two gaps.
+- **Docker and Compose:** the line above in the image, or the same name under `environment`.
+- **Kubernetes:** under `env` of the container that runs DuckDB.
+- **Airflow:** on the worker, since tasks inherit it. If each task gets a pod of its own, put it on the pod.
+- **AWS Lambda:** in the function's environment variables.
+- **A notebook on Linux:** `os.environ["DUCKDB_JE_MALLOC_CONF"] = "..."` in the first cell, above `import duckdb`. Restart the notebook first if DuckDB was imported already.
 
-Run that comparison on Linux. DuckDB doesn't ship jemalloc on a Mac or on Alpine Linux, where the system's own allocator does the work.
+We run it in a Docker image. For the others we've read how the variable is found and haven't run them ourselves.
 
-## Set one environment variable
+Set both parts. With `muzzy_decay_ms:0` alone our build was killed at 2,275 MiB, because the first wait was still there. The name is [DuckDB's own](https://duckdb.org/docs/1.5/internals/jemalloc), so other programs that use jemalloc keep their settings.
 
-```bash
-export DUCKDB_JE_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0
-```
+It does nothing on a Mac or on Windows, where DuckDB uses the system's allocator. On Alpine Linux, measure before you trust it: DuckDB's [newer docs](https://duckdb.org/docs/2.0/internals/jemalloc) say its builds for Alpine come without jemalloc.
 
-It tells jemalloc to skip both waits and give freed memory back at once. DuckDB has [its own name](https://duckdb.org/docs/1.5/internals/jemalloc) for the variable, so your other programs that use jemalloc keep their settings. You need both. With `muzzy_decay_ms:0` alone, our build was killed at 2,275 MiB.
+### Know what it costs
 
-We compared four variants, one full dbt build each, on the same server:
+jemalloc keeps memory for speed, and you're asking it to stop. We ran one full dbt build of each kind on the same server:
 
-| Setting | Process peak | Not counted by DuckDB, at most | Build time |
+| Setting | Process peak | Uncounted by DuckDB, at most | Build time |
 |---|---|---|---|
 | Default | 2,343 MiB | 1,959 MiB | 96 s |
 | Both decays at 0 | 1,768 MiB | 186 MiB | 132 s |
 | Background threads, earlier flushes | 1,867 MiB | 1,702 MiB | 122 s |
 | dbt on one thread | 1,904 MiB | 1,436 MiB | 126 s |
 
-Read the times loosely. Other work ran on the server and the load was different each time. In a later run the fixed build took 105 seconds. Giving memory back does cost something, and we haven't measured it on a quiet machine.
+Read the times loosely. Other work ran on the server, with a different load each time, and in a later run the fixed build took 105 seconds. If your process has memory to spare, set only `muzzy_decay_ms:0` and keep nearly all the speed. Don't drop that part on 1.5 or 2.0.0: on some x86 Linux kernels the default [can lose data](https://github.com/duckdb/duckdb/pull/28267) (CVE-2026-97945).
 
 ## Leave room beside DuckDB's limit
 
-Our limit was already low enough, and the build still died. If you've yet to set one, do that too. DuckDB's default is 80% of the memory it can see. In a container of 2,560 MiB that leaves 512 for Python, dbt and [the operations of DuckDB that go past the limit](https://duckdb.org/docs/1.5/guides/troubleshooting/oom_errors).
+Even with the variable, the process needs more than DuckDB's share. Ours peaked at 1,768 MiB with a limit of 1,536. So decide what the rest needs, and give DuckDB what's left.
 
-We leave a fixed 1 GiB beside DuckDB and give it the rest:
+If you set nothing, DuckDB takes 80% of the memory it finds. You may have read that it looks at the whole server and ignores the container. That was so up to version 1.0. Since 1.1 it [reads the container's limit](https://github.com/duckdb/duckdb/blob/v1.5.6/src/main/config.cpp#L627-L632) on Linux. A pod without a memory limit has none to read, so there you still get 80% of the node.
 
-```sql
-set memory_limit = '1536MiB';
+80% of 2,560 MiB leaves 512 for Python, dbt and everything else in the table. DuckDB's docs suggest 50 to 60% when you're being killed. We leave a fixed 1 GiB instead, because Python stays the same size when you buy a larger server. This is the whole setup for a Lambda function of 2,048 MB:
+
+```python
+import os
+import duckdb
+
+total = int(os.environ["AWS_LAMBDA_FUNCTION_MEMORY_SIZE"])
+budget = max(total - 1024, total // 2)
+db = duckdb.connect()
+db.execute(f"set memory_limit = '{budget}MiB'")
+db.execute("set temp_directory = '/tmp/duckdb'")
 ```
 
-A fixed amount fits better than a share, because Python stays the same size when you buy a larger server.
+Lambda [sets that variable](https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html) for you. In a container, put the number in yourself. Keep the `max`: on a small function the first number is negative, and DuckDB reads a minus as "no limit".
 
-## Look past one thread and one green run
+The price is that DuckDB reaches its limit sooner. Then it writes to disk, which is slower, and some queries that can't do that end with an `Out of Memory Error`. That's the better failure, since it names the problem and your program can catch it.
 
-Running dbt on one thread lowered the peak from 2,343 to 1,904 MiB, and that build finished. But up to 1,436 of those were still memory DuckDB left uncounted. We didn't try fewer threads inside DuckDB.
+## Fix the other three
 
-One green run proves little, too. We ran our full pipeline three times on one day with the default allocator. One run passed with 4 MiB to spare. The other two were killed.
+**Results in your own code.** Fetch a page at a time and let each one go. With `fetchmany(10000)` in a loop, the three million rows from above peaked at 52 MiB, against 578 with `fetchall()`. If the rows end up in a file anyway, `copy (select ...) to 'out.parquet'` never brings them into Python.
 
-The variable is set in [the image our builds run in](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/Dockerfile), with the reason beside it. 
+**Spill files that live in memory.** When DuckDB hits its limit it moves data to a folder, `.tmp` in the working directory or a folder beside your database file. If that folder is a `tmpfs`, the data moves from memory to memory, and your container pays for both. Look for `--tmpfs` in Docker, for `medium: Memory` on a volume in Kubernetes, and know that Cloud Run [keeps its whole file system in memory](https://cloud.google.com/run/docs/container-contract). We've done this ourselves, with the work files of a data loader in a `/tmp` of 512 MiB. Point `temp_directory` at a real disk. On Lambda that's `/tmp`, with 512 MB unless you ask for more.
 
-## Keep the variable on DuckDB 2.0 too
+**Two DuckDBs in one container.** Every `duckdb.connect()` to another file, or to `:memory:`, has a limit of its own. Open two, and together they may take 160% of the container. Two Airflow tasks in one worker do the same. Attach the second file to the first connection instead, or divide the memory by the number that can run at once. On 1.5, give each its own temp folder as well.
 
-We measured all of this on DuckDB 1.5. Version 2.0.1 [skips the second wait by itself](https://github.com/duckdb/duckdb/blob/v2.0.1/third_party/jemalloc/src/jemalloc.c#L4288-L4290) and keeps the first. DuckDB's comment there gives another reason for it: some Linux kernels on x86 can lose data in large pages that are given back the lazy way and then written again (CVE-2026-97945). On 1.5 that alone didn't save our build, so we'd keep the variable on 2.0.1 too. We haven't repeated the test on 2.0.
+## Weigh the advice you'll find
+
+- **"Run on one thread."** It helps, because each thread needs memory of its own. Our build's peak fell to 1,904 MiB and it finished. But up to 1,436 of those were still memory DuckDB didn't count, so the cause was still there.
+- **"Turn on `allocator_background_threads`."** With it, and with earlier flushes, up to 1,702 MiB stayed uncounted. DuckDB's developers also tried it against their kills, along with settings for the system's own allocator, and neither helped.
+- **"It passed, so it's fixed."** We ran our full pipeline three times in one day with the default settings. One run passed with 4 MiB to spare. The other two were killed.
+
+## Try DuckDB 2.0 without the variable first
+
+DuckDB 2.0 changed this part. It adds up what it has freed, and when that and the memory in use [pass the limit together](https://github.com/duckdb/duckdb/blob/v2.0.1/src/storage/buffer/buffer_pool.cpp#L566-L578), it tells jemalloc to give everything back. So `memory_limit` now keeps freed memory in check by itself, and you skip the cost while there's room. Version 2.0.1 also [drops the second wait](https://github.com/duckdb/duckdb/blob/v2.0.1/third_party/jemalloc/src/jemalloc.c#L4288-L4290).
+
+We've read that in the source and haven't measured our build on 2.0. If you upgrade, go to 2.0.1 or newer, take the variable out, run the test below, and put it back if you need it. Results in Python, spill folders and second databases work as before.
+
+## Keep a test that fails before the kernel does
+
+Peak memory creeps up as your data grows. This script runs any command and fails when the command's largest process went over the number you allow. Save it as `peak.py`:
+
+```python
+import resource, subprocess, sys
+
+allowed = int(sys.argv[1])
+code = subprocess.run(sys.argv[2:]).returncode
+unit = 2**20 if sys.platform == "darwin" else 2**10
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // unit
+print(f"peak {peak} MiB of {allowed} allowed, exit code {code}")
+sys.exit(code != 0 or peak > allowed)
+```
+
+```bash
+python peak.py 2000 dbt build
+```
+
+Allow less than your container has, by as much as its other processes need. We ran it on the two ways to fetch above with 400 MiB allowed: `fetchall()` failed with a peak of 578, and `fetchmany()` passed. A command that gets killed fails too, with exit code -9. Run it a few times on Linux, since one green run says little. It doesn't see spill files in a folder in memory, or two processes together. For those, read `/sys/fs/cgroup/memory.peak` in the container after the run.
+
+In Metrics Book, the open-source BI platform we make, the variable is set in [the image that runs your builds](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/Dockerfile), and DuckDB gets the container's memory less 1 GiB. If your data needs more than that leaves, you still have to give the container more.

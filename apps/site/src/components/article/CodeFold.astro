@@ -1,0 +1,63 @@
+---
+// A long script, folded: closed, its file name and how many lines it has; open,
+// the code. For a program that readers copy and don't have to read. Code that
+// the text walks through stays open.
+interface Props {
+  /** The name the reader saves it under. */
+  file: string;
+}
+const { file } = Astro.props;
+const code = await Astro.slots.render("default");
+const inside = code.slice(code.indexOf("<code"), code.lastIndexOf("</code>"));
+const lines = inside.trimEnd().split("\n").length;
+---
+
+<details class="code-fold">
+  <summary>
+    <span><code>{file}</code> {lines} lines</span>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+  </summary>
+  <Fragment set:html={code} />
+</details>
+
+<style>
+  .code-fold {
+    margin-block: var(--space-5);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--tap);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    font-size: var(--type-meta);
+    color: var(--ink-3);
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:hover {
+    color: var(--ink);
+  }
+  summary code {
+    margin-right: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: 1em;
+    color: var(--ink);
+  }
+  svg {
+    flex: none;
+    transition: transform 0.15s ease;
+  }
+  [open] > summary svg {
+    transform: rotate(180deg);
+  }
+  .code-fold :global(pre) {
+    margin-top: var(--space-2);
+  }
+</style>

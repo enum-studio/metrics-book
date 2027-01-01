@@ -1,137 +1,144 @@
 ---
 title: "When to turn off JIT in Postgres"
-description: "PostgreSQL 19 turns JIT off by default. On 12 to 18 it's on. How to read the JIT lines in explain analyze, find the queries that pay for it, and decide."
+description: "Find out whether JIT slows your Postgres query, what it's set to on RDS, Supabase and version 19, and how to turn it off for one role or the whole server."
 headline: "When to turn off JIT in Postgres"
 lede: "Decide whether JIT helps your slow query, and turn it off where it costs."
 topic: Postgres and Node.js
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/postgres-has-anything-changed, blog/duckdb-tables-or-parquet-views, blog/duckdb-memory-limit-oom-killed]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-Your Postgres query is slow and its plan ends in a `JIT` block with a large `Total`. Try `set jit = off` and run it again. In our test on a table with 100 partitions, that took a query from 3.9 seconds to 3.2. PostgreSQL 19, out since 19 November 2026, [turns JIT off by default](https://www.postgresql.org/docs/19/release-19.html), because the way it decided when to compile proved unreliable. Versions 12 to 18 have it on.
+Your Postgres query is slow, and its plan ends in a block called `JIT` with a large `Total`. Postgres spent that time compiling your query into machine code before it ran it. Run `set jit = off` and try the query again. If it gets faster, turn JIT off for the app's database user. That takes one line and no restart.
 
-<Bars
-  caption="One query on a table with 100 partitions, postgres:18.6 on one CPU, 29 December 2026. The middle of five runs."
-  unit="s"
-  bars={[
-    { name: "JIT on", value: 3.9, loud: true },
-    { name: "JIT off", value: 3.2 },
-  ]}
-/>
+For an app with short queries you can turn it off everywhere and forget about it. PostgreSQL 19 did the same: since 19 November 2026 [JIT is off by default](https://www.postgresql.org/docs/19/release-19.html), because the way Postgres decided when to compile proved unreliable. In versions 12 to 18 it's on. Keep it for long reports that gain from it, and measure which those are.
 
-## Check that your server can compile
+## Find your case
 
-JIT turns parts of your query, such as `where` clauses, sums and the unpacking of rows, into machine code. It needs a Postgres built with LLVM.
+| What you see | What it means | What to do |
+|---|---|---|
+| `JIT:` at the end of the plan, and `Total` is a good part of `Execution Time` | Compiling may cost more than it saves | Run it with JIT off |
+| `Functions:` in the hundreds or thousands | The query reads many partitions, or has very many columns and sums | Most likely to gain from turning it off |
+| A query got slow when you left RDS or Azure for your own server | JIT was off there, and is on here | Turn it off |
+| A query got slow overnight, and nobody changed it | The estimated cost crossed the line for compiling | Run it with JIT off |
+| A heavy report got slow after the move to 19 | JIT helped it, and is now off | Turn it on for that report |
+| No `JIT:` block in `explain (analyze)` | Nothing was compiled | Look elsewhere, at indexes and row counts |
+
+Two lines tell you where your server stands:
 
 ```sql
-select version();
 show jit;
 select pg_jit_available();
 ```
 
-`jit = on` only means it's allowed. The Homebrew build of 18.6 on our Mac says `on` and `f`: it lacks a compiler, so it never compiles. A 19.0 build we tried says `off` and `f`. If you get `f`, look for your problem elsewhere.
+`on` and `t` together mean that it compiles. `on` only means that it's allowed. The compiler, LLVM, is a part of its own, and some installations lack it. Postgres 18.6 from Homebrew says `on` and `f`, and never compiles anything.
 
-## Read the JIT lines of a plan
+## Know what your host has set
 
-When a query was compiled, `explain (analyze)` ends with a block in this form:
+| Where Postgres runs | JIT before version 19 |
+|---|---|
+| The official Docker image | On, and it compiles. We used `postgres:18.6` |
+| Linux packages | Allowed, but the compiler is [often a package of its own](https://www.postgresql.org/message-id/DG1VZJEX1AQH.2EH4OKGRUDB71@jeltef.nl) |
+| Amazon RDS | Off and available, [says a user on the Postgres list](https://postgrespro.ru/list/thread-id/2788559) |
+| Azure Flexible Server | [Off](https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/server-parameters-table-query-tuning-other-planner-options), and you can change it |
+| Google Cloud SQL | [Not supported](https://docs.cloud.google.com/sql/docs/postgres/features) |
+| Supabase | [Its published configuration](https://github.com/supabase/postgres/blob/develop/ansible/files/postgresql_config/postgresql.conf.j2) leaves Postgres' own default |
+| Neon | Its [list of changed settings](https://neon.com/docs/reference/compatibility) doesn't name `jit` |
+
+We read these on 1 January 2027, and ran only the Docker image. Ask your own server with the two lines above. It knows better than any table.
+
+## See what Postgres compiles, and when
+
+Postgres normally walks through your query like a recipe. For each row it looks up the next step: take this column, compare it with 500, add it to a sum. That works for every query there is, and each look-up costs a little time.
+
+JIT stands for "just in time". It writes a small program for your query alone, with those steps fixed in place, and compiles it to machine code. The program goes through the rows faster. But it has to be written and compiled first, [each time you run the query](https://postgrespro.ru/list/thread-id/2788559), because Postgres doesn't keep it for the next run.
+
+So compiling is a fixed price, paid up front, and it has to be earned back row by row. With hundreds of millions of rows and a lot of arithmetic it can be. With a few thousand rows it hardly ever is. The Postgres manual has [an extreme example](https://www.postgresql.org/docs/19/jit-decision.html), made by setting the limit very low:
 
 ```text
 JIT:
-  Functions: ...
-  Options: Inlining ..., Optimization ..., Expressions ..., Deforming ...
-  Timing: Generation ... ms (Deform ... ms), Inlining ... ms, Optimization ... ms, Emission ... ms, Total ... ms
+  Functions: 3
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 1.259 ms (Deform 0.000 ms), Inlining 0.000 ms, Optimization 0.797 ms, Emission 5.048 ms, Total 7.104 ms
+Execution Time: 7.416 ms
 ```
 
-| Part | What it tells you |
-|---|---|
-| `Functions` | How many pieces of code were generated |
-| `Inlining`, `Optimization` | Whether the two costlier steps ran |
-| `Generation` | Writing the code. `Deform`, the row unpacking, is part of it |
-| `Emission` | Turning it into machine code |
-| `Total` | What to compare with the query's `Execution Time` |
+That query took 0.365 ms without JIT. `Total` is the sum of four steps: writing the code, two optional steps that improve it, and turning it into machine code. Compare it with `Execution Time` below it.
 
-With parallel workers, [these are added up across the leader and the workers](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/commands/explain.c#L882-L901). Each process times its own work, so several of them count the same seconds and `Total` can overstate what you waited. Your run with JIT off tells you what it really cost.
+### Why it picks the wrong queries
 
-So treat a big `Total` as a reason to test, and wait with the verdict. On 22 November 2026 one of our own plans reported 10.8 s of JIT in a query that took 15.8 s, on one CPU with parallel workers. We kept those numbers but not the plan, so we can't say how much of the wait was really JIT. The test further down shows how far apart the two can be.
+Postgres must decide before the query starts, so it can't know how long it will take. It uses the plan's estimated cost, a number that has no unit of time. Above 100,000 it compiles. Above 500,000 it also runs the two optional steps, which cost more time again.
 
-## See why a fast query gets compiled
+That number says how much work the whole query is. It says nothing about how much there is to compile, and that's the trouble with partitions. Here is what Postgres 18.6 estimates for a query on 8 million rows, spread over 100 partitions:
 
-The planner decides before the query runs, from its [estimated cost](https://www.postgresql.org/docs/19/jit-decision.html):
+<Bars
+  caption="Estimated cost of one query on a table with 100 partitions. Postgres compiles above 100,000."
+  unit=""
+  bars={[
+    { name: "Reading one partition", value: 1021 },
+    { name: "Where compiling starts", value: 100000 },
+    { name: "The whole query", value: 123863, loud: true },
+  ]}
+/>
 
-| Setting | Default | Above this cost |
-|---|---|---|
-| `jit_above_cost` | 100,000 | Compile |
-| `jit_inline_above_cost` | 500,000 | Also inline functions |
-| `jit_optimize_above_cost` | 500,000 | Also optimize the code |
+No partition is worth compiling for. But their sum crosses the line, and then Postgres writes code for every one of them, although it's nearly the same code. With parallel workers, each process does it again for itself. In our test, one short query became 1,224 compiled functions. That works out at about four for each partition in each of three processes.
 
-Cost is a guess in planner units, with no promise about seconds. A wrong row estimate, or a big table read by a query that does little with it, can cross the line. For a prepared statement with a generic plan, the choice is made with the settings you had at `prepare`.
+The same rule explains the query that got slow overnight. Your table grew a little, or Postgres refreshed its statistics, and the estimate went from, say, 99,000 to 101,000.
 
-## Run your query both ways
+## Measure your own query both ways
 
-This builds 8 million made-up rows, about 340 MB, so use a database you can throw away.
+Do this on a copy of your real data, or on the real server in a quiet hour. `explain (analyze)` runs the query, and the `rollback` takes back what it changed:
 
 ```sql
-create table sale as
-  select g % 100 as shop, g % 7 as day, (g % 997)::numeric as amount
-  from generate_series(1, 8000000) g;
-analyze sale;
-
-set jit = on;
-explain (analyze) select shop, sum(amount), sum(amount * 1.25),
-  avg(amount * day) filter (where day < 5) from sale group by shop;
-
-set jit = off;
-explain (analyze) select shop, sum(amount), sum(amount * 1.25),
-  avg(amount * day) filter (where day < 5) from sale group by shop;
-
+begin;
+set local jit = on;
+explain (analyze) select ...; -- your query, with real values
+set local jit = off;
+explain (analyze) select ...;
+rollback;
 ```
 
-Run each a few times and compare `Execution Time`. On a server with LLVM, the first plan should show the `JIT` block: check that its top line says a cost above 100,000.
+Run the whole block three to five times, and leave out the first round, which also fills the cache. Then compare `Execution Time` of the two, and leave `Total` alone. With parallel workers, `Total` [adds up the leader and all workers](https://github.com/postgres/postgres/blob/REL_19_0/src/backend/commands/explain.c#L882-L901). Three processes that compile during the same second count as three seconds. It can claim far more than you waited.
 
-Then try a table in many parts, because each part needs code of its own:
-
-```sql
-create table sale_parts (shop int, day int, amount numeric) partition by range (shop);
-select format('create table sale_part_%s partition of sale_parts for values from (%s) to (%s)', n, n, n + 1)
-  from generate_series(0, 99) n \gexec
-insert into sale_parts select shop, day, amount from sale;
-analyze sale_parts;
-
-set jit = on;
-explain (analyze) select day, count(*), sum(amount)
-  from sale_parts where amount > 500 group by day;
-
-set jit = off;
-explain (analyze) select day, count(*), sum(amount)
-  from sale_parts where amount > 500 group by day;
-
-drop table sale, sale_parts;
-```
-
-`\gexec` is a `psql` command that runs each line the query returns.
-
-Compare yours with what we got on 29 December 2026 with the official `postgres:18.6` image, on one CPU and 2 GB of memory. We ran each query five times both ways, in turn, and the table shows the middle one:
+Here is how that looked in our test on 29 December 2026, with the official `postgres:18.6` image, one CPU and 2 GB of memory. We ran each query five times both ways, in turn, and show the middle one:
 
 | Query | Functions compiled | JIT on | JIT off | `Total` in the JIT block |
 |---|---|---|---|---|
 | One table | 30 | 5.1 s | 5.2 s | 0.05 s |
 | 100 partitions | 1,224 | 3.9 s | 3.2 s | 2.2 s |
 
-On one table, JIT made no difference we could see: the runs with it took 4.8 to 5.6 seconds, and without it 4.9 to 5.5. On 100 partitions it was slower in each of the five pairs. Look at the last column too. `Total` claims 2.2 seconds, but turning JIT off saved about 0.6. That's the adding up across workers from above, here with a leader and two workers on one CPU.
+On one table we saw no difference. The runs took 4.8 to 5.6 seconds with JIT, and 4.9 to 5.5 without. On 100 partitions, JIT lost each of the five pairs. It claimed 2.2 seconds of compiling, and turning it off saved 0.6 to 0.7.
 
-We haven't measured a query that JIT makes faster. Neither of these did.
+To repeat it, use a database you can throw away. This builds about 700 MB:
 
-## Find the queries that pay for JIT
+```sql
+create table sale as
+  select g % 100 as shop, g % 7 as day, (g % 997)::numeric as amount
+  from generate_series(1, 8000000) g;
+create table sale_parts (shop int, day int, amount numeric) partition by range (shop);
+select format('create table sale_part_%s partition of sale_parts for values from (%s) to (%s)', n, n, n + 1)
+  from generate_series(0, 99) n \gexec
+insert into sale_parts select * from sale;
+analyze sale, sale_parts;
 
-One plan shows you one query. [`pg_stat_statements`](https://www.postgresql.org/docs/19/pgstatstatements.html) shows them all from Postgres 15 on, if it's in `shared_preload_libraries` (that takes a restart):
+explain (analyze) select shop, sum(amount), sum(amount * 1.25),
+  avg(amount * day) filter (where day < 5) from sale group by shop;
+explain (analyze) select day, count(*), sum(amount)
+  from sale_parts where amount > 500 group by day;
+```
+
+`\gexec` is a command of `psql` that runs each line the query returns. Put `set jit = off;` before the last two queries for the other half. We haven't found a query of our own that JIT makes faster. They exist, and the Postgres manual describes them as long and heavy on the processor.
+
+## Find every query that pays for it
+
+The extension `pg_stat_statements` counts compile time for all queries, from Postgres 15 on. On RDS and Supabase it's usually there already. On your own server, add it to `shared_preload_libraries` and restart once.
 
 ```sql
 create extension if not exists pg_stat_statements;
 
-select calls,
-  round(total_exec_time) as exec_ms,
+select calls, round(total_exec_time) as exec_ms,
   round(jit_generation_time + jit_inlining_time
     + jit_optimization_time + jit_emission_time) as jit_ms,
   left(query, 60) as query
@@ -141,24 +148,67 @@ order by jit_ms desc
 limit 10;
 ```
 
-A query whose `jit_ms` is a large part of its `exec_ms` is the one to test with JIT off. An empty result means nothing was compiled since the counters were last reset.
+Test the queries where `jit_ms` is a large part of `exec_ms`. This view has the opposite fault of the plan. It [counts only the leading process](https://github.com/postgres/postgres/blob/REL_19_0/contrib/pg_stat_statements/pg_stat_statements.c#L1074), so a query with parallel workers compiled more than it says. An empty list means that nothing was compiled since the counters were last reset.
 
-## Choose off, higher or on
+## Turn it off in the right place
 
-- **Short queries,** like an app's lookups and writes: turn it off. There's little to win, and a wrong estimate makes the server compile for nothing.
-- **A few long reports that compute a lot:** measure both ways. JIT is made for this.
-- **A mix of both:** leave it off for your server and `set jit = on` for the role or the report that gains.
-- **Unsure where the line is:** raise `jit_above_cost`. It keeps JIT for the most expensive plans only, though it still trusts the estimate.
+Start with the smallest place that solves your problem:
 
-For one database, or for the whole server without a restart:
+| What you want | How |
+|---|---|
+| One report, this once | `set local jit = off;` inside its transaction |
+| Everything your app's user does | `alter role app set jit = off;` |
+| One database | `alter database shop set jit = off;` |
+| Your own server | `alter system set jit = off;`, then `select pg_reload_conf();` |
+| A Postgres container | `command: postgres -c jit=off` in Compose |
+| RDS or Azure, everything | `jit` in your parameter group or server parameters |
+| One connection, from the app | `?options=-c%20jit%3Doff` at the end of the address. PgBouncer [refuses it by default](https://www.pgbouncer.org/config.html) |
+
+The role is often the best choice. It works on hosted servers where you aren't allowed to change the configuration, and it leaves the analysts' user alone. Two things make people think it failed:
+
+- **Open connections keep the old value after `alter role` and `alter database`.** A pool has to reconnect, so restart the app. `alter system` reaches them with the reload.
+- **Only the user who logs in counts.** A setting on a group role doesn't reach its members.
+- **The narrower setting wins.** We tried them on top of each other in 18.6. The database beats the server, the role beats the database, and a role in one database beats both. The connection's own option beats them all. If `jit` is still on after `alter system`, somebody has set it on a role.
+
+### When you change versions
+
+Settings on roles and databases are part of a dump, so they move with you. The configuration file [stays behind with `pg_upgrade`](https://www.postgresql.org/docs/19/pgupgrade.html), and you copy your changes over by hand. Before you move to 19, write down which reports compile today, with the query above. If they gain from it, turn JIT on for the one role that runs them: `alter role reporting set jit = on;`.
+
+Going from a host that had it off to your own 15 to 18, do the reverse: turn it off on the first day.
+
+## Know how far the usual advice goes
+
+**"Raise `jit_above_cost` instead."** This keeps JIT for the most expensive plans. It's reasonable for a server with both kinds of work. But it still looks only at the sum, so a table that gets a partition each month will cross the new line one day too.
+
+**"Run `analyze`, your estimates are off."** Right when the plan expects a million rows and gets ten. Look at `rows=` in the plan. In our partition test the estimates were good, and JIT lost anyway.
+
+**"Turn off `jit_tuple_deforming` and keep the rest."** This skips one of the things that get compiled. A Postgres developer [tried it on many partitions](https://postgrespro.ru/list/thread-id/2788559) with few rows in each, and JIT still took 40 seconds instead of 0.7.
+
+**"It's only slow the first time."** That's true for reading from disk. The compiling comes back with each run.
+
+**"Read fewer partitions."** This is the best fix of all when your query allows it. Ask for one month, and Postgres skips the other partitions, with their cost and their code.
+
+## Keep a check on the setting
+
+A setting like this gets lost when a new database user is made or a server is rebuilt. Save this as `jit-is-off.sql` and run it in your deploy, with the same address your app uses:
 
 ```sql
-alter database postgres set jit = off; -- use your database's name
-
-alter system set jit = off;
-select pg_reload_conf();
+do $$
+begin
+  if current_setting('jit')::bool then
+    raise exception 'JIT is on for % in %', current_user, current_database();
+  end if;
+end $$;
 ```
 
-A database or role setting applies to new connections, so a pool has to reconnect. You can do what we do: we run our app database with `jit=off` as a [server flag in Compose](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/compose.yml#L160-L170). Its queries are short, and we'll look again when one runs long enough to pay back a compile.
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f jit-is-off.sql
+```
 
-If you're moving to 19 and have heavy analytical queries, check the other side of the same change: JIT that helped you on 18 is now off until you set `jit = on`.
+We ran it after each of the changes above. It stops with `ERROR: JIT is on for app in t` while the setting is on, and passes when it's off. Run as another user, it tells you about that user, so the app's own address matters.
+
+## Learn from how we found it
+
+On 22 November 2026, one of our own queries took 15.8 seconds, and its plan said 10.8 seconds of JIT. That was on one CPU with parallel workers. We turned it off and kept the numbers, but not the plan. So we can't tell you how much of the 10.8 was time we really waited, for the reason above. Keep your plans.
+
+We make Metrics Book, an open-source BI platform. Its Postgres now holds only the app's own data, and [it starts with `jit=off`](https://github.com/enum-studio/metrics-book/blob/v0.10.0/stack/compose.yml#L165-L169). The queries are short, so there's little to win. We'll look again when one runs long enough to pay for a compiler.

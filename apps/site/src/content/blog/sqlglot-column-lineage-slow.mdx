@@ -5,18 +5,45 @@ headline: "How to make sqlglot column lineage 400 times faster"
 lede: "Trace a query with hundreds of columns fast, with one argument and one call."
 topic: DuckDB and dbt
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/dbt-state-modified-misses, blog/duckdb-tables-or-parquet-views, glossary/semantic-layer]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-If `sqlglot.lineage` takes seconds on your wide table, pass `trim_selects=False`, and ask for all columns in one call by giving `None` as the column:
+`sqlglot.lineage` answers at once for a small query, and then a table with a few hundred columns takes it seconds or minutes. Your SQL is fine. The time goes into copying the whole query, once for every column at every step, to make a label you may never read.
+
+Turn the label off with `trim_selects=False`, and ask for all columns in one call by giving `None` as the column:
 
 ```python
 result = lineage(None, sql, schema, dialect="duckdb", trim_selects=False)
 ```
 
-`None` needs sqlglot 30.7.0 or later. You can see the difference on a made-up query with 200 columns and three `select`s. Save it as `wide.py` and run `uv run --no-project --with sqlglot==30.24.0 python wide.py`:
+You get a dictionary with one result for each output column. `None` needs sqlglot 30.7.0 or later. With an older version, or when one bad column shouldn't stop the rest, use the loop further down. It's nearly as fast.
+
+## Find out where your time goes
+
+Your script may be slow for another reason, so look before you change it. Python's profiler comes with Python:
+
+```bash
+python -m cProfile -s cumtime your_script.py | head -40
+```
+
+Look for these names near the top of the list:
+
+| What the profile shows | What's happening | What to do |
+|---|---|---|
+| `select` in `query.py`, called once per column and step, and `deepcopy` | sqlglot makes a shortened copy of the query for each label | `trim_selects=False` |
+| `qualify` and `parse`, called once per column | Every call reads the same SQL again | One call with `None`, or prepare once |
+| `ensure_schema` and `_normalize`, once per column | Every call reads your schema dictionary again | Pass a `MappingSchema` |
+| `deepcopy` without `select`, and `maybe_parse` once per column | Every call copies the query you hand it | `copy=False` |
+| `qualify`, called once, and still slow | The query itself is hard to work out | This page won't help. Look at that one query |
+
+Most slow scripts have the first two at the same time.
+
+## See it on a made-up query
+
+This query has 200 columns and three `select`s. Save it as `wide.py` and run `uv run --no-project --with sqlglot==30.24.0 python wide.py`:
 
 ```python
 import time
@@ -40,11 +67,28 @@ lineage(None, sql, schema, dialect="duckdb", trim_selects=False)
 print(f"one call, no trimming: {time.perf_counter() - start:.3f} s")
 ```
 
-The first way is the one you find in many scripts. In one run on our Mac it printed 8.68 s and 0.033 s. On sqlglot 30.41.0, the newest we tried, it printed 7.60 s and 0.032 s. The table below is best of three, so its numbers differ a little.
+The first way is the one you find in many scripts. In one run on our Mac it printed 8.68 s and 0.033 s. On sqlglot 30.41.0, the newest release on 1 January 2027, it printed 7.60 s and 0.032 s.
+
+## Understand why it grows so fast
+
+Lineage is a walk. To find where `c7` comes from, sqlglot starts at the last `select`, finds the columns that make up `c7`, goes to the `select` they come from, and carries on until it reaches a table. Each stop on the way becomes a node. Our query has three `select`s, so 200 columns make 600 stops.
+
+Each node carries the SQL of its step in `node.source`, for people who draw the graph. A box that says `SELECT c7 FROM source` is easier to read than one with 200 columns in it. So sqlglot shortens the query for each node, in [`lineage.py`](https://github.com/tobymao/sqlglot/blob/v30.24.0/sqlglot/lineage.py):
+
+```python
+if trim_selects and isinstance(scope.expression, exp.Select):
+    source = scope.expression.select(select, append=False)
+```
+
+`select()` leaves the original alone and returns a changed copy. It copies first and shortens afterwards. So at each of the 600 stops, all 200 columns are copied and 199 are thrown away.
+
+That's 120,000 copied columns. With 100 columns it's 300 stops with 100 columns each, so 30,000. Twice the width is four times the work. In our profile, with the query prepared once, those 600 copies took 7.99 of 8.69 seconds.
+
+A call per column adds a second cost of the same shape. Each call gets a string, so it parses all 200 columns, looks each of them up in the schema, and uses the result for one.
 
 ## Combine the argument with one call
 
-We timed the four combinations on sqlglot 30.24.0 with Python 3.12, best of three, on a Mac on 28 December 2026:
+Each change helps, and neither is enough. We timed all four combinations on sqlglot 30.24.0 with Python 3.12, best of three, on a Mac on 28 December 2026:
 
 | Columns | Call per column | Call per column, no trimming | One call | One call, no trimming |
 |---|---|---|---|---|
@@ -52,8 +96,6 @@ We timed the four combinations on sqlglot 30.24.0 with Python 3.12, best of thre
 | 50 | 0.467 s | 0.323 s | 0.127 s | 0.006 s |
 | 100 | 2.354 s | 1.495 s | 0.593 s | 0.013 s |
 | 200 | 10.209 s | 7.536 s | 3.002 s | 0.024 s |
-
-Look down the last column: twice your columns, about twice the time. In the other three, twice the columns costs about four times as much or more. At 10 columns you'd hardly notice, which is why this shows up late.
 
 <Bars
   caption="Lineage for 200 columns on sqlglot 30.24.0, best of three, on a Mac, 28 December 2026."
@@ -66,37 +108,13 @@ Look down the last column: twice your columns, about twice the time. In the othe
   ]}
 />
 
-On 30.41.0 the 200-column row reads 7.315, 4.975, 1.490 and 0.022.
+In the last column, twice your columns takes about twice the time. In the other three it takes about four times as long or more. At 10 columns you'd hardly notice, which is why this shows up when a project grows. On 30.41.0 the 200-column row reads 7.315, 4.975, 1.490 and 0.022.
 
-## Find the 600 copies in your profile
+It isn't only our script. Dagster's dbt integration took minutes for wide models until [a change in 2026](https://github.com/dagster-io/dagster/pull/34322) prepared each query once and turned trimming off. If a lineage tool you use is slow on wide tables, search its code for `lineage(`.
 
-Run Python's `cProfile` and it points straight at them. With trimming on, 200 columns and one prepared query, 7.99 of 8.69 profiled seconds were in `copy`, under `select()` in `expressions/query.py`. It was called 600 times: once for each of the 200 columns at each of the three `select`s.
+## Trace one column at a time, prepared once
 
-The line that calls it is in [`lineage.py`](https://github.com/tobymao/sqlglot/blob/v30.24.0/sqlglot/lineage.py):
-
-```python
-if trim_selects and isinstance(scope.expression, exp.Select):
-    source = scope.expression.select(select, append=False)
-```
-
-`select()` returns a changed **copy** of the whole query, so that the node can show a version with only your column in it. The copy includes all 200 columns that are about to be thrown away. 200 columns times a query that is itself 200 columns wide is the square.
-
-A call per column from a string costs you a second time, in the same way. Each call parses the SQL, qualifies it and reads the schema again, all 200 columns of it, to answer for one.
-
-## Check whether you need trimmed text
-
-Trimming changes `node.source`, and nothing else we could find. For `with s as (select id, email from raw.users) select id, lower(email) as email from s`, the middle node of `email` has this source:
-
-```text
-trimmed      SELECT users.email AS email FROM raw.users AS users
-not trimmed  SELECT users.id AS id, users.email AS email FROM raw.users AS users
-```
-
-Node names, `node.expression` and the kind of each source were equal both ways in our comparison. So if you read lineage to learn which table and column a value comes from, you can drop the trimmed text. If you show `node.source` to people, for example in the graph from `to_html()`, you need it.
-
-## Prepare once for one column at a time
-
-One call for everything has a drawback: an exception gives you no result at all, and you can't tell which columns would have worked. We want to tell you for each column whether it could be traced, so we still ask one at a time. Then prepare once and reuse:
+One call for everything stops at the first error, and you get no result at all. If you'd rather have 199 columns and one message, loop over the columns. Do the shared work first:
 
 ```python
 from sqlglot import exp
@@ -114,69 +132,103 @@ for i in range(n):
             scope=scope, copy=False, trim_selects=False)
 ```
 
-Take `sql`, `schema` and `n` from the first script, and keep every part. Without `copy=False`, each call copies the statement you pass in. With a plain `dict` as schema, each call builds the schema again. This loop took 0.027 s for 200 columns, and 1.93 s with trimming on. It's the form in our [`column_lineage.py`](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/column_lineage.py), which traces the dbt models of Metrics Book.
+Take `sql`, `schema` and `n` from the first script, and put a `try` around the call in the loop. Here is what each part is for:
 
-The compiled build alone won't save you. With `sqlglot[c]` 30.41.0, the prepared loop above, given a `dict` as schema, took 1.6 s trimmed and 0.075 s untrimmed.
+- `qualify` writes out which table every column belongs to, and replaces each `*` with real names.
+- `build_scope` finds the `select`s inside each other. With `scope=` given, `lineage` skips both steps.
+- `MappingSchema` is your dictionary, read once.
+- `copy=False` stops each call from copying the query. It's safe here because the query is yours and prepared. Versions before 27.28 have no such argument, and don't need it.
+
+This loop took 0.027 s for 200 columns on 30.24.0, and 1.93 s with trimming left on. It works in every version we tried, from 23.3.0 to 30.41.0.
+
+## Check what you give up
+
+Without trimming, `node.source` holds the step's whole `select`. For the column `email` in this query
+
+```sql
+with s as (select id, email from raw.users)
+select id, lower(email) as email from s
+```
+
+the middle node has one of these two texts:
+
+```text
+trimmed      SELECT users.email AS email FROM raw.users AS users
+not trimmed  SELECT users.id AS id, users.email AS email FROM raw.users AS users
+```
+
+If you read lineage to learn which tables and columns a value comes from, you lose nothing. We compared both ways on 15 kinds of query, among them joins, unions, `select *`, subqueries, window functions, `unnest` and a pivot. The names of the nodes, their expressions and the tables at the end were the same.
+
+If you show `node.source` to people, as the graph from `to_html()` does, you need the short text. Trace without trimming, and shorten only the nodes that someone opens, with `node.source.select(node.expression, append=False)` where the source is a `Select`.
+
+Two habits of `None` are good to know. Two output columns with the same name, such as `u.id` and `o.id`, come back as one result, so give them aliases. And if sqlglot doesn't know a table, `select *` comes back as a single column named `*`.
+
+## Try these after the two changes
+
+- **"Install the compiled build."** `sqlglot[c]` is faster at everything, and it still copies. With version 30.41.0, a prepared loop with a plain dictionary as schema took 1.6 s with trimming and 0.075 s without. Change the call first.
+- **"Run it on more cores."** Eight processes make it at best eight times faster. The two changes together made it 400 times faster. With twice the columns you'd need four times the cores.
+- **"Wait for a new version."** An [issue from December 2026](https://github.com/tobymao/sqlglot/issues/9615) proposed copying only the column that's kept. It has been closed, and the code on sqlglot's main branch still copied the whole query on 1 January 2027.
+- **"Keep the results."** That's a good step once a single trace is fast. It needs some care, as the next part shows.
 
 ## Keep a trace while its inputs match
 
-Your next saving is to skip the trace. That's risky, because an old answer looks exactly like a new one. A trace of a query depends on more than its text. `select *` gives other columns, in another order, when your table changes.
+If you trace hundreds of models on every save, most of them haven't changed. Skip those. The risk is an old answer, which looks exactly like a new one.
 
-Here is a small version you can run on both sqlglot releases:
+A trace depends on more than the query's text. `select *` gives other columns, in another order, when your table changes. So compare everything that went in:
 
 ```python
-from sqlglot import exp, parse_one
-from sqlglot.lineage import lineage
-
 kept = {}
 
-def tables_read(sql, schema):
-    """What the query can learn about its tables, or None if that can't be listed."""
-    tree = parse_one(sql, dialect="duckdb")
-    ctes = {cte.alias_or_name for cte in tree.find_all(exp.CTE)}
-    found = []
-    for table in tree.find_all(exp.Table):
-        columns = schema.get(table.db, {}).get(table.name)
-        if columns is not None:
-            found.append((table.db, table.name, tuple(columns.items())))
-        elif table.db or table.name not in ctes:
-            return None
-    return tuple(found)
-
-def trace(model, sql, schema):
-    reads = tables_read(sql, schema)
-    before = kept.get(model)
-    if reads is not None and before and before[0] == (sql, reads):
-        return "kept", before[1]
-    result = lineage(None, sql, schema, dialect="duckdb", trim_selects=False)
-    if reads is not None:
-        kept[model] = ((sql, reads), result)
-    return "traced", result
-
-def users(*columns):
-    return {"raw": {"users": {c: "text" for c in columns}}}
-
-for label, schema in [
-    ("first run", users("id", "email")),
-    ("nothing changed", users("id", "email")),
-    ("columns reordered", users("email", "id")),
-    ("column added", users("email", "id", "phone")),
-]:
-    how, result = trace("stg_users", "select * from raw.users", schema)
-    print(f"{label:20} {how:7} {list(result)}")
+def trace(model, sql, schema, dialect="duckdb"):
+    """Trace again when anything the answer depends on has changed."""
+    key = (sql, dialect, tuple(
+        (db, table, tuple(columns.items()))
+        for db, tables in sorted(schema.items())
+        for table, columns in sorted(tables.items())))
+    if model not in kept or kept[model][0] != key:
+        kept[model] = key, lineage(None, sql, schema, dialect=dialect,
+                                   trim_selects=False)
+    return kept[model][1]
 ```
 
-It prints `traced`, `kept`, `traced`, `traced`. The `tuple(columns.items())` matters: Python calls two dicts equal when only the order differs, and `select *` doesn't.
+The `tuple(columns.items())` matters. Python calls two dictionaries equal when only the order differs, and `select *` cares about the order.
 
-These are the rules we hold the real one to:
+This version traces every model again when any table changes, which is simple and always right. To do better, give sqlglot only the tables that the query reads, and compare only those. Then you take on two rules. When you can't list what a query reads, as with a table function or a table the schema doesn't know, trace it every time. And when a name could mean two things, such as a CTE called like a table, do the same.
 
-- **Equal means equal values,** not a matching timestamp: the SQL, the column names asked for, the dialect, and each table's columns, types and order.
-- **Give sqlglot only the tables the query reads.** Then nothing outside the comparison can change the answer.
-- **If you can't list what it reads, don't keep it.** A table function, a table the schema doesn't have or a name that could mean two things gets traced every time.
-- **Keep it in memory.** The process can't change its sqlglot version or its own tracing code under you. A cache on disk has to carry both in its key.
+Keep the results in memory. A cache on disk outlives an upgrade of sqlglot, so its version belongs in the key as well.
 
-The sample is shorter than real code on two points. It hands sqlglot the whole schema, where ours hands over only the tables the query reads. And a CTE name used outside its scope fools it, so ours checks each scope too.
+## Keep a test that counts work
 
-In a test we ran before version 0.9.0, with 616 models copied from our example project, giving each trace only its tables and keeping the results took tracing all of them from 44 s of CPU to 19 s, and to 0.5 s when nothing had changed.
+A timing test fails whenever the machine is busy. Count function calls instead: the number hardly moves from run to run. This one traces 25 columns and then 100. Four times the columns should be closer to four times the work than to sixteen:
 
-If your tracing takes a second, skip the cache. Fix the call first, then measure again.
+```python
+import cProfile, pstats
+from my_lineage import trace  # trace(sql, schema): every column, no cache
+
+
+def work(n):
+    cols = ", ".join(f"c{i}" for i in range(n))
+    sql = (f"with a as (select {cols} from raw.t), "
+           f"b as (select {cols} from a) select {cols} from b")
+    schema = {"raw": {"t": {f"c{i}": "int" for i in range(n)}}}
+    profile = cProfile.Profile()
+    profile.runcall(trace, sql, schema)
+    return pstats.Stats(profile).total_calls
+
+
+work(25)  # the first run loads things, so it doesn't count
+growth = work(100) / work(25)
+assert growth < 8, f"4 times the columns took {growth:.1f} times the work"
+```
+
+We ran it on every way of calling `lineage` from this page, on 30.24.0 and 30.41.0. The two fast ones pass, at 3.8 and 6.8. A call per column, trimming left on, a query copied on each call and a plain dictionary all fail, at 8.3 to 14.8.
+
+Run it with plain `sqlglot`. The profiler can't see the calls inside the compiled `sqlglot[c]`, so the slow ways pass there.
+
+## Learn from our use of it
+
+In Metrics Book, our open-source BI platform, we trace the dbt models of a project to show where a column comes from. We use the prepared loop, because we want to say for each column whether it could be traced. You can read it in [`column_lineage.py`](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/cli/src/metrics_book/column_lineage.py).
+
+The cache came second, and it was worth having at our size. In a test before version 0.9.0, we traced 616 models copied from our example project. Giving each trace only its own tables, and keeping the results, took the whole set from 44 s of CPU to 19 s, and to 0.5 s when nothing had changed.
+
+If your tracing takes a second after the two changes, stop there.
