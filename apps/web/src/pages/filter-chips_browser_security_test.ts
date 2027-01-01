@@ -323,18 +323,47 @@ const look = (page: Page, css: string) =>
     return { chips: chips.sort(), sealed, wrong };
   }, css);
 
-/** Each stylesheet that hides, adds or loses a chip or a sealed element. */
+/**
+ * Each stylesheet that hides, adds or loses a chip or a sealed element. The
+ * pages are alike and share the stylesheets: a folded bar opens its menu under
+ * each, which one page alone takes minutes for on a busy machine.
+ */
 async function sweep(
-  page: Page,
+  pages: readonly [Page, ...Page[]],
   chips: readonly string[],
   /** The window has no room for the buttons before any stylesheet. */
+  short: boolean,
+) {
+  const sheets = Object.entries(hostile);
+  expect(sheets.length).toBeGreaterThan(200);
+  const swept = await Promise.all(
+    pages.map((page, at) =>
+      sweepOne(
+        page,
+        sheets.filter((_, index) => index % pages.length === at),
+        chips,
+        short,
+      ),
+    ),
+  );
+  expect(swept.reduce((all, { read }) => all + read, 0)).toBe(sheets.length);
+  expect(Object.assign({}, ...swept.map(({ beaten }) => beaten))).toEqual({});
+  return { sealed: Math.min(...swept.map(({ sealed }) => sealed)) };
+}
+
+async function sweepOne(
+  page: Page,
+  sheets: readonly (readonly [string, string])[],
+  chips: readonly string[],
   short: boolean,
 ) {
   const plain = await look(page, "");
   expect(plain.chips).toEqual(short ? folded(chips) : chips);
   expect(plain.wrong).toEqual([]);
   const beaten: Record<string, string[]> = {};
-  for (const [name, css] of Object.entries(hostile)) {
+  let read = 0;
+  for (const [name, css] of sheets) {
+    read += 1;
     const found = await look(page, css);
     const expected = found.chips.includes("more") ? folded(chips) : chips;
     if (
@@ -344,10 +373,17 @@ async function sweep(
     )
       beaten[name] = [...found.wrong, `chips: ${found.chips.join(" ")}`];
   }
-  expect(Object.keys(hostile).length).toBeGreaterThan(200);
-  expect(beaten).toEqual({});
-  return plain;
+  return { beaten, read, sealed: plain.sealed };
 }
+
+/** As many pages as a sweep is shared by: four where each sheet opens the menu. */
+async function openFor(short: boolean, one: () => Promise<Page>) {
+  const first = await one();
+  const rest = short ? await Promise.all([one(), one(), one()]) : [];
+  return [first, ...rest] as const;
+}
+const closeAll = (pages: readonly Page[]) =>
+  Promise.all(pages.map((page) => page.close()));
 
 it.each(
   WINDOWS.flatMap((window) => [
@@ -358,15 +394,17 @@ it.each(
 )(
   "keeps every chip and sealed element readable at %i by %i in %s, in a %s row",
   async (width, height, theme, row) => {
-    const page = await open([width, height], theme, undefined, row);
+    // Beside the sidebar at 1280 the buttons are folded into one already.
+    const short = width === 1280 && row === "plain";
+    const pages = await openFor(short, () =>
+      open([width, height], theme, undefined, row),
+    );
     try {
-      // Beside the sidebar at 1280 the buttons are folded into one already.
-      const short = width === 1280 && row === "plain";
-      const plain = await sweep(page, CHIPS, short);
+      const { sealed } = await sweep(pages, CHIPS, short);
       // The freshness, the page's notice and one in each section.
-      expect(plain.sealed).toBeGreaterThanOrEqual(4);
+      expect(sealed).toBeGreaterThanOrEqual(4);
     } finally {
-      await page.close();
+      await closeAll(pages);
     }
   },
   120_000,
@@ -378,14 +416,18 @@ it.each([
 ] as const)(
   "keeps the period's dates, or the line that says why, on the first day of a month with three filters chosen, at %i by %i",
   async (width, height) => {
-    const page = await open(
-      [width, height],
-      "light",
-      undefined,
-      "plain",
-      false,
-      "&full&today=2026-12-01",
+    const short = width === 1280;
+    const pages = await openFor(short, () =>
+      open(
+        [width, height],
+        "light",
+        undefined,
+        "plain",
+        false,
+        "&full&today=2026-12-01",
+      ),
     );
+    const [page] = pages;
     try {
       expect(await page.locator("[data-mb-chip][data-stepped]").count()).toBe(
         1,
@@ -394,8 +436,7 @@ it.each([
       expect(await page.locator("[data-nothing-yet]").isVisible()).toBe(
         width < 1280,
       );
-      const short = width === 1280;
-      await sweep(page, FULL_CHIPS, short);
+      await sweep(pages, FULL_CHIPS, short);
       if (short) {
         // Also where the bar has to give up the most it can.
         const found = await look(page, WIDE_CHIPS);
@@ -405,10 +446,10 @@ it.each([
         });
       }
     } finally {
-      await page.close();
+      await closeAll(pages);
     }
   },
-  180_000,
+  120_000,
 );
 
 it("measures the bar again under a stylesheet, and finds Clear filters in its menu", async () => {
