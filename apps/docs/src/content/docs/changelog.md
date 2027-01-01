@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **A long page name in the sidebar stays on one line.** The name is cut with "..." where it pushed the arrow that opens its sub pages down to a line of its own. Pointing at it shows the whole name.
 
 ## 0.10.0 (2026-12-31)
 
