@@ -552,8 +552,9 @@ The list groups by area and has one row for each secret: a name in words with
 the exact one under it, what uses it, its state, the day to replace it by and
 its last four characters. A filter by area stands beside the search. Three or
 more of a project's secrets that differ only by a market stand together and
-lead with the market. An optional secret that no container holds is folded
-into one closed row at the end of its group, "3 optional, not in use". Its
+lead with the market. An optional secret that every container says is missing is
+folded into one closed row at the end of its group, "3 optional, not in use". One
+that a container holds, or has not reported, stays in view. The fold's
 opened rows also show the first sentence of what they are for, and a search
 opens the fold that holds a match. The counts are Set, Missing, Replace soon,
 Not reported when above 0, and Optional, not in use. A row opens a panel with the rest: what it is for, each
@@ -575,8 +576,8 @@ container's state and dates, and how to get it.
 | No project secrets | The core's groups, and "This project has no secrets of its own yet." |
 
 A missing required secret comes first in its group and is counted in red. An
-optional one shows "Not set, optional" and is not counted as missing; set
-nowhere, it is in its group's fold. Note
+optional one shows "Not set, optional" and is not counted as missing; missing in
+every container, it is in its group's fold. Note
 that a container missing one can fail to start, and then it cannot report it:
 the stale or absent report is the sign.
 

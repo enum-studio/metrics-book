@@ -95,12 +95,22 @@ export function Loading({ what }: { what: string }) {
   );
 }
 
+/** What a screen reader hears while a limit holds a question back. */
+export const BUSY = "Busy, trying again soon.";
+
 /**
  * Why a wait is long: a limit was reached, and when the next try goes out.
  * `until` is that moment, in the clock of Date.now(). A screen reader hears it
- * once, not every second.
+ * once, not every second, from the live region this stands in. `told` is for one
+ * that stands in none: its caller says `BUSY` in a region of its own.
  */
-export function BusyLine({ until }: { until: number }) {
+export function BusyLine({
+  until,
+  told = false,
+}: {
+  until: number;
+  told?: boolean;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     setNow(Date.now());
@@ -114,7 +124,7 @@ export function BusyLine({ until }: { until: number }) {
   const left = Math.ceil((until - now) / 1000);
   return (
     <p data-busy className="busy-line">
-      <span className="sr-only">Busy, trying again soon.</span>
+      {!told && <span className="sr-only">{BUSY}</span>}
       <span aria-hidden="true">
         {left > 0
           ? `Busy, trying again in ${String(left)} ${left === 1 ? "second" : "seconds"}.`

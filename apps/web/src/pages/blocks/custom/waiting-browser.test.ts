@@ -21,6 +21,19 @@ const asks = (count: number, before = "") => `
     }
   });
 `;
+/** Asks one question and, this long after it failed, writes why in its own words. */
+const explains = (after: number) => `
+  const app = Anfra.createApp({ title: "Store" });
+  app.createQuery("q", { dataset: "shop", aql: "explore { measures { net_sales } }" });
+  app.execute().then(() => {
+    const query = Object.values(app.queries)[0];
+    setTimeout(() => requestAnimationFrame(() => {
+      const why = document.createElement("p");
+      why.textContent = "No sales for you: " + (query.error ? query.error.message : query.state);
+      document.body.append(why);
+    }), ${String(after)});
+  });
+`;
 const SCRIPTS: Record<string, string> = {
   asks: asks(12),
   // An empty card is what stood there for 40 seconds: no drawing yet.
@@ -43,6 +56,25 @@ const SCRIPTS: Record<string, string> = {
      document.body.append(title);`,
   ),
   quiet: `document.body.dataset.ready = "yes";`,
+  // Each tells of its failed question itself, on a later animation frame, as a
+  // drawing that is animated does: at once, or after a while.
+  refused: explains(0),
+  late: explains(1500),
+  // Asks again by itself and draws what came.
+  recovers: `
+    const ask = () => {
+      const app = Anfra.createApp({ title: "Store" });
+      app.createQuery("q", { dataset: "shop", aql: "explore { measures { net_sales } }" });
+      return app.execute().then(() => Object.values(app.queries)[0]);
+    };
+    ask().then(async (first) => {
+      if (first.state === "success") return;
+      await new Promise((done) => setTimeout(done, 1500));
+      await ask();
+      const drawing = document.createElement("p");
+      drawing.textContent = "Drawn";
+      document.body.append(drawing);
+    });`,
 };
 
 const fixture = `<!doctype html><body><div id="root"></div><script type="module">
@@ -107,7 +139,9 @@ beforeAll(async () => {
                     next_cursor: null,
                     result_id: "r1",
                   }
-                : { error: "rate_limited", message: "Rate limited." },
+                : given.status === 429
+                  ? { error: "rate_limited", message: "Rate limited." }
+                  : { error: "forbidden", message: "Sales are not yours." },
             ),
           );
         } else next();
@@ -131,6 +165,12 @@ async function open(script: string, answers: typeof answer): Promise<Page> {
 const outline = (page: Page) =>
   page.locator("[data-over-frame] [data-skeleton]");
 const busy = (page: Page) => page.locator("[data-busy]");
+const opacity = (page: Page) =>
+  page
+    .locator("[data-block] > iframe")
+    .evaluate((frame) => getComputedStyle(frame).opacity);
+/** What a screen reader has been told of the drawing, and where it stands. */
+const told = (page: Page) => page.locator("[data-block] > [data-says]");
 const drawing = (page: Page) =>
   page.frameLocator("[data-block] > iframe").frameLocator("iframe");
 
@@ -192,7 +232,14 @@ it("says within two seconds that a limit holds the questions, then draws", async
   const page = await open("asks", (count) =>
     count <= 12 ? { status: 429, retry: 3 } : { status: 200 },
   );
+  // The region is known to a screen reader before it has anything to say.
+  await told(page).waitFor({ state: "attached" });
+  const region = await told(page).elementHandle();
+  expect(await told(page).getAttribute("role")).toBe("status");
   await busy(page).waitFor({ timeout: 2000 });
+  expect(await region.textContent()).toBe("Busy, trying again soon.");
+  // Once, and outside the outline's own region, which says that it loads.
+  expect(await page.getByText("Busy, trying again soon.").count()).toBe(1);
   expect(await busy(page).textContent()).toMatch(
     /Busy, trying again in [123] seconds?\./u,
   );
@@ -200,6 +247,7 @@ it("says within two seconds that a limit holds the questions, then draws", async
   await drawing(page).getByText("Drawn").waitFor();
   await busy(page).waitFor({ state: "detached" });
   await outline(page).waitFor({ state: "detached" });
+  expect(await region.textContent()).toBe("");
   expect(asked).toBe(24);
   await page.close();
 });
@@ -213,12 +261,96 @@ it("gives way to the failure box and its Try again when the last try is refused 
   await failure.waitFor();
   expect(await failure.textContent()).toContain("Rate limited.");
   expect(await outline(page).count()).toBe(0);
-  expect(await page.locator("[data-block] > iframe").isVisible()).toBe(false);
+  // In place of the drawing, whose frame goes on working unseen.
+  expect(await opacity(page)).toBe("0");
   reopened = true;
   await failure.getByRole("button", { name: "Try again" }).click();
   await drawing(page).getByText("Drawn").waitFor();
   expect(await failure.count()).toBe(0);
   await page.close();
+});
+
+it("says a drawing could not read its numbers where it says nothing itself, and asks again on a press", async () => {
+  let reopened = false;
+  const page = await open("asks", () => ({ status: reopened ? 200 : 403 }));
+  const failure = page.getByRole("alert");
+  await failure.waitFor();
+  expect(await failure.textContent()).toContain(
+    "This drawing could not read its numbers.",
+  );
+  expect(await outline(page).count()).toBe(0);
+  reopened = true;
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await drawing(page).getByText("Drawn").waitFor();
+  expect(await failure.count()).toBe(0);
+  expect(await opacity(page)).toBe("1");
+  await page.close();
+});
+
+it("leaves the reason of a refusal to a drawing that gives it at once", async () => {
+  const page = await open("refused", () => ({ status: 403 }));
+  // Any box of the page's own, however short it stood there.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector("[role=alert]") !== null)
+        document.body.dataset.alerted = "yes";
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const why = drawing(page).getByText("No sales for you: Sales are not yours.");
+  await why.waitFor();
+  await outline(page).waitFor({ state: "detached" });
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => document.body.dataset.alerted)).toBe(
+    undefined,
+  );
+  expect(await opacity(page)).toBe("1");
+  await page.close();
+});
+
+it.each([
+  ["late", "No sales for you: Sales are not yours."],
+  ["recovers", "Drawn"],
+])(
+  "takes its own words away again when the drawing shows something later: %s",
+  async (script, words) => {
+    const page = await open(script, (count) => ({
+      status: script === "recovers" && count > 1 ? 200 : 403,
+    }));
+    const failure = page.getByRole("alert");
+    await failure.waitFor();
+    await drawing(page).getByText(words).waitFor({ state: "attached" });
+    await failure.waitFor({ state: "detached" });
+    expect(await drawing(page).getByText(words).isVisible()).toBe(true);
+    expect(await opacity(page)).toBe("1");
+    await page.close();
+  },
+);
+
+it("uncovers a drawing that first showed something while its block was off screen", async () => {
+  const hidden = await browser.newPage();
+  asked = 0;
+  answer = () => "never";
+  await hidden.addInitScript(() => {
+    const style = document.createElement("style");
+    style.textContent = "#root { display: none }";
+    document.addEventListener("DOMContentLoaded", () => {
+      if (location.pathname.startsWith("/pages/")) document.head.append(style);
+    });
+    Object.assign(window, {
+      uncover: () => {
+        style.remove();
+      },
+    });
+  });
+  await hidden.goto(`${vite.origin}/pages/title`);
+  await expect.poll(() => asked).toBe(2);
+  await hidden.waitForTimeout(300);
+  expect(await outline(hidden).count()).toBe(1);
+  await hidden.evaluate(() => {
+    (Reflect.get(window, "uncover") as () => void)();
+  });
+  await outline(hidden).waitFor({ state: "detached" });
+  await hidden.close();
 });
 
 it("keeps what a drawing shows when the limit refuses the rest, and offers to ask again", async () => {
@@ -231,6 +363,7 @@ it("keeps what a drawing shows when the limit refuses the rest, and offers to as
   const line = page.locator("[data-unanswered]");
   await line.waitFor();
   expect(await drawing(page).getByText("Store 12").isVisible()).toBe(true);
+  expect(await told(page).textContent()).toBe("Some numbers did not arrive.");
   reopened = true;
   await line.getByRole("button", { name: "Try again" }).click();
   await drawing(page).getByText("Drawn").waitFor();

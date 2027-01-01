@@ -104,11 +104,12 @@ const soonest = (secret: Secret) =>
     .at(0);
 
 /**
- * Optional and set in no container: it waits in its area's fold. One that a
- * container does hold is in use, though the api calls it not set.
+ * Optional, and every container says it has none: it waits in its area's fold.
+ * One that a container holds is in use, though the api calls it not set, and
+ * one that a container has not reported may be.
  */
 const unused = ({ state, containers }: Secret) =>
-  state === "not_set" && !containers.some((held) => held.state === "set");
+  state === "not_set" && containers.every((held) => held.state === "missing");
 
 /** Once where the containers hold the same value. */
 const lastFours = (hints: NonNullable<HintsOf>) =>

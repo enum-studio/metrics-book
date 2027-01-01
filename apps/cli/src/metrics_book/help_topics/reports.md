@@ -309,7 +309,9 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   SVG mark, a canvas, a picture or `mb-loading` take the outline off; an empty box
   does not. When the query limit holds the script's questions back, the page says
   so and when it tries again. When the last try is refused, it offers Try again,
-  which starts the script anew.
+  which starts the script anew. When a question fails for another reason, such as
+  a refusal, write why yourself: after half a second without a word of yours the
+  page says that the drawing could not read its numbers, until you show something.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Call it when you have drawn an
   answer, or from a click that changed what you show: the table takes it for

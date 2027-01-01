@@ -943,11 +943,16 @@ export function blockPlugin(
         }
         return false;
       };
-      const watching = new context.window.MutationObserver(() => {
+      const check = () => {
         if (!showing()) return;
         watching.disconnect();
+        context.window.removeEventListener("resize", check);
         context.emit("shown", true);
-      });
+      };
+      const watching = new context.window.MutationObserver(check);
+      // In a block that is not on screen nothing counts as visible. A frame that
+      // comes back gets its size then, with no change of its own to see.
+      context.window.addEventListener("resize", check);
       watching.observe(page, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden"]});
       // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
       const action = (name, body) => context.call("block.action", {name, body});

@@ -702,6 +702,38 @@ it("keeps an optional secret that one container holds out of the fold and its co
   );
 });
 
+it("keeps an optional secret in view while a container has not reported it", async () => {
+  const held = unused("x").containers;
+  const unknown = held.map((each) => ({
+    ...each,
+    container: "alertmanager",
+    state: "not_reported" as const,
+  }));
+  const { summary } = list();
+  await showSecrets({
+    list: list({
+      secrets: [
+        ...ROWS,
+        unused("HALF_KNOWN_KEY", { containers: [...held, ...unknown] }),
+        unused("MISSING_TWICE_KEY", {
+          containers: [
+            ...held,
+            ...held.map((each) => ({ ...each, container: "api" })),
+          ],
+        }),
+      ],
+      summary: { ...summary, not_set: 3 },
+    }),
+  });
+  expect(named()).toContain("HALF_KNOWN_KEY");
+  expect(cells("HALF_KNOWN_KEY").Status).toBe("Not set, optional in jobs");
+  // Missing in every container that uses it, so it waits in the fold.
+  expect(named()).not.toContain("MISSING_TWICE_KEY");
+  expect(folds()).toEqual([["2 optional, not in use", "false"]]);
+  const tiles = [...document.querySelectorAll("dl[aria-label=Counts] > div")];
+  expect(tiles.at(-1)?.textContent).toBe("2Optional, not in use");
+});
+
 it("opens the fold that holds a match, and lets it be closed", async () => {
   await showSecrets();
   search("BACKUP_DATABASE");

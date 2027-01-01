@@ -25,7 +25,7 @@ import { mountReport, type Datasets } from "../../../reports/host";
 import { ApiError } from "../../../api/client";
 import { brandQuery } from "../../../shell/brand";
 import { ExplainedAt } from "../../../shell/explained";
-import { BusyLine, NothingDrawn } from "../../../shell/states";
+import { BUSY, BusyLine, NothingDrawn } from "../../../shell/states";
 import { groupFilter, pageTarget, useRowsOpener } from "../../../rows/open";
 import { BlockFailure } from "../state";
 import { BlockSkeleton, shapeOf } from "../skeleton";
@@ -66,6 +66,7 @@ import {
   FIT_SETTLES_MS,
   frameHeight,
   LISTENS_WITHIN_MS,
+  SAYS_WITHIN_MS,
   scriptText,
 } from "../drawn-marks";
 import { PageDefinition } from "../../definition-context";
@@ -94,6 +95,8 @@ export function blockDefinition(
   return `<!doctype html><html><head><meta charset="utf-8">${NO_PREFETCH}<style>html,body{margin:0;background:var(--anfra-color-bg);color:var(--anfra-color-fg);font:var(--anfra-type-body,400 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif)}svg{max-width:100%}</style>${frameHead(look)}</head><body><script>(() => {const drawing = document.createElement('script'); drawing.textContent = ${source}; document.body.append(drawing);})()</script></body></html>`;
 }
 
+/** Said where a limit refused some of the questions of a drawing that stands. */
+const UNANSWERED = "Some numbers did not arrive.";
 const NO_FONTS: OwnFonts = {};
 const NO_ACTIONS: never[] = [];
 const NO_CHOSEN: Readonly<Record<string, unknown>> = {};
@@ -169,6 +172,10 @@ export function CustomFrame({
   const [shown, setShown] = useState(false);
   // When the next try of a question goes out that a limit holds back.
   const [busyUntil, setBusyUntil] = useState<number>();
+  // Its questions failed and it shows nothing yet. Said over its frame, which
+  // stays drawn underneath: a hidden frame runs no animation frames and cannot
+  // tell what of it is visible, and the script may still draw, or say why.
+  const [unread, setUnread] = useState<ApiError>();
   // A limit refused a question on its last try, under a drawing that stands.
   const [unanswered, setUnanswered] = useState(false);
   // What a custom block's script offers with `mb.csv`.
@@ -456,16 +463,29 @@ export function CustomFrame({
     setOffering(undefined);
     setShown(false);
     setBusyUntil(undefined);
+    setUnread(undefined);
     setUnanswered(false);
     let drawn = false;
     // Whether the reader sees anything of it, which may be before it is done.
     let seen = false;
+    let left = false;
+    let refusal: ApiError | undefined;
+    let saying: number | undefined;
+    let failing: number | undefined;
+    // After a moment, in which the script may say it better.
+    const sayUnread = (said: ApiError) => {
+      window.clearTimeout(saying);
+      saying = window.setTimeout(() => {
+        if (!seen) setUnread(said);
+      }, SAYS_WITHIN_MS);
+    };
     const show = () => {
       seen = true;
       setShown(true);
+      // Its own words, or its numbers, take the place of the page's.
+      setUnread(undefined);
+      if (refusal !== undefined) setUnanswered(true);
     };
-    let left = false;
-    let refusal: ApiError | undefined;
     const waiting = new Set<{ until: number }>();
     const say = () => {
       if (left) return;
@@ -552,7 +572,7 @@ export function CustomFrame({
             refusal = error;
             // What stands keeps standing, with a way to ask again beside it.
             if (seen) setUnanswered(true);
-            else setError(error);
+            else sayUnread(error);
           },
         },
         onFailure() {
@@ -586,22 +606,35 @@ export function CustomFrame({
               framePath === "/report-preview-frame" ? 0 : LISTENS_WITHIN_MS,
             );
           if (state === "passed") drawn = true;
-          if (state === "failed" && !seen && refusal === undefined)
-            // Its questions failed and it says nothing of it: not an empty box.
-            setError(
-              new ApiError(
-                0,
-                "drawing_unread",
-                "This drawing could not read its numbers.",
-              ),
-            );
-          if (state !== "pending") show();
+          window.clearTimeout(failing);
+          // It asks again after a failure, so nothing is said of that one.
+          if (state === "pending" && refusal === undefined)
+            window.clearTimeout(saying);
+          // A question the limit refused leaves no empty drawing to uncover.
+          if (state === "passed" && refusal === undefined) show();
           if (state === "passed") {
             settleFitted();
             return;
           }
           window.clearTimeout(settling.current);
           settling.current = undefined;
+          if (state === "failed" && !seen) {
+            // Its questions failed and it says nothing of it: not an empty box.
+            sayUnread(
+              refusal ??
+                new ApiError(
+                  0,
+                  "drawing_unread",
+                  "This drawing could not read its numbers.",
+                ),
+            );
+            // An export waits with it, and never prints the outline.
+            settle("pending");
+            failing = window.setTimeout(() => {
+              settle("failed");
+            }, SAYS_WITHIN_MS);
+            return;
+          }
           settle(state);
         },
       },
@@ -616,6 +649,8 @@ export function CustomFrame({
     drawing.removeAttribute("title");
     return () => {
       window.clearTimeout(silent);
+      window.clearTimeout(saying);
+      window.clearTimeout(failing);
       window.clearTimeout(settling.current);
       settling.current = undefined;
       left = true;
@@ -659,7 +694,7 @@ export function CustomFrame({
     setError(undefined);
     setGeneration((count) => count + 1);
   };
-  const covered = error === undefined && !shown;
+  const covered = error === undefined && unread === undefined && !shown;
   return (
     <>
       {error && (
@@ -696,6 +731,7 @@ export function CustomFrame({
         >
           <BlockReach />
           {error === undefined &&
+            unread === undefined &&
             (file === null ? (
               <DownloadMenu />
             ) : "href" in file ? (
@@ -714,9 +750,23 @@ export function CustomFrame({
           <BlockToolsHint />
         </div>
       )}
+      {/* There before its words: a screen reader says what comes into a region
+          it knows, and may pass over one that arrives with its words. */}
+      <p role="status" data-says className="sr-only">
+        {error === undefined &&
+          (busyUntil !== undefined ? BUSY : unanswered && UNANSWERED)}
+      </p>
       {error === undefined &&
-        (covered || busyUntil !== undefined || unanswered) && (
+        (covered ||
+          unread !== undefined ||
+          busyUntil !== undefined ||
+          unanswered) && (
           <OverFrame>
+            {unread !== undefined && (
+              <div className="frame-says">
+                <BlockFailure error={unread} retry={again} />
+              </div>
+            )}
             {covered && (
               <BlockSkeleton
                 what="the drawing"
@@ -726,11 +776,11 @@ export function CustomFrame({
               />
             )}
             {busyUntil !== undefined ? (
-              <BusyLine until={busyUntil} />
+              <BusyLine until={busyUntil} told />
             ) : (
               unanswered && (
-                <p role="status" data-unanswered className="busy-line">
-                  Some numbers did not arrive.
+                <p data-unanswered className="busy-line">
+                  <span aria-hidden="true">{UNANSWERED}</span>
                   <button type="button" className="mb-button" onClick={again}>
                     Try again
                   </button>
@@ -747,7 +797,11 @@ export function CustomFrame({
         data-custom-settled={error ? "failed" : "pending"}
         data-loading={error ? undefined : ""}
         className="block w-full border-0"
-        style={{ height: fitted ?? frameHeight(props.inputs.height) }}
+        style={{
+          height: fitted ?? frameHeight(props.inputs.height),
+          // Not hidden, so the script goes on drawing under the page's words.
+          ...(unread !== undefined && { opacity: 0, pointerEvents: "none" }),
+        }}
         onLoad={() => {
           setLoaded(true);
         }}

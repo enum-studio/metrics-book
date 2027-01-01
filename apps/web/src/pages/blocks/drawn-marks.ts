@@ -88,6 +88,13 @@ export const FIRST_DRAW_MS = 60_000;
  */
 export const LISTENS_WITHIN_MS = 3000;
 
+/**
+ * How long a script whose questions failed has to say so itself before the
+ * page says it: long enough for one that catches the failure and writes why.
+ * One that says it later still takes the page's words away.
+ */
+export const SAYS_WITHIN_MS = 500;
+
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {
   options?: readonly { value: string; label: string }[];

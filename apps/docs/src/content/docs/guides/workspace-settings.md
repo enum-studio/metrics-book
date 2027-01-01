@@ -38,12 +38,13 @@ notice says when the api or the jobs container has not reported, last reported
 more than three hours ago, or runs another version. Its rows then show their
 last state without a hint.
 
-An optional secret that is set nowhere is one you do not use. It waits in a
-closed row at the end of its group, such as "3 optional, not in use". Open the
+An optional secret that every container reports as missing is one you do not
+use. It waits in a closed row at the end of its group, such as "3 optional, not
+in use". Open the
 row to see each one with what it is for, or search: a match opens it. The count
 "Optional, not in use" says how many there are. A required secret with no value
-counts as "Missing" and stays in the list, as does one that shows "Not
-reported".
+counts as "Missing" and stays in the list, as does any secret that a container
+has not reported.
 
 Only the api and the jobs container report. A secret that another container
 uses, such as the alert sender, shows "Not reported" with that container's

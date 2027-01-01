@@ -106,7 +106,6 @@
 .bone-line {
   flex: 1;
   min-block-size: 0;
-  border-radius: 0;
   clip-path: polygon(
     0 74%,
     14% 58%,
@@ -243,6 +242,12 @@
 
 .frame-cover button {
   pointer-events: auto;
+}
+
+/* Why a drawing shows nothing, over its frame. */
+.frame-says {
+  block-size: 100%;
+  overflow: auto;
 }
 
 /* Why a block waits longer than it should, over its outline or its drawing. */
