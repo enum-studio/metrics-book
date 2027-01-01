@@ -1,6 +1,6 @@
 ---
 title: "How to split a yearly sales target into months and days"
-description: "Weight each day by the matching day last year, move Easter and Black Friday with the calendar, and hand out the last cents by largest remainder. With a script."
+description: "Split a yearly target by last year's sales, move Easter to its new month, and store it by day. In a spreadsheet, Power BI and Tableau, with a test."
 headline: "How to split a yearly sales target into months and days"
 lede: "Turn a yearly target into daily figures that add up to the year."
 topic: Metrics
@@ -11,11 +11,86 @@ related: [blog/month-to-date-behind-plan, blog/last-year-line-wrong-month, gloss
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You have a yearly sales target and need a figure for each month and day. Split the year into days: give each day of next year the sales of the matching day last year as its weight, and share the target by those weights in whole cents.
+You have one sales target for the year, and your report needs one for each month. Don't divide it by twelve. Give each month the share of the target that it had of last year's sales, so a strong November gets a strong November target. Then move the money that follows Easter, because Easter changes month.
 
-Hand the leftover cents to the days that lost the most in rounding. Your month's target is then the sum of its days, so your months and days always agree.
+If your team follows the numbers during the month, go one step further and split the year into days. A month's target is then the sum of its days, and "are we on time?" has an answer on the 10th too. Store the result as a table with one row for each day, and every report can add it up.
 
-The hard part is the word "matching". Easter moves, weekdays shift, and if you copy the same date from last year you put the money in the wrong month.
+## Recognise a split that went wrong
+
+| What you see | What it means | Where to go |
+|---|---|---|
+| Every quiet month is behind target, and November is a triumph | The target was divided evenly | [Last year's shape](#give-each-month-its-share) |
+| March is far ahead and April far behind, or the other way round | Easter moved, and your target didn't | [Easter](#move-easter-to-its-new-month) |
+| Every month shows the whole year's target | The target knows its year, but no month | [Power BI](#put-the-target-in-power-bi) |
+| January has the whole target and the other months have none | The target's row is dated 1 January | [Power BI](#put-the-target-in-power-bi) |
+| Month to date is behind from the first day | The month's target sits on the 1st | [Days](#split-the-months-into-days) |
+| Every store shows the whole company's target | The split forgot the stores | [Working it out live](#work-it-out-live-if-you-must) |
+| Last month's target has changed | It's worked out again on every refresh | [Store it](#put-the-target-in-power-bi) |
+| The days add up to 11,999,999.67 | Each day was rounded alone | [The last cents](#give-every-leftover-cent-a-day) |
+
+## See what a good split looks like
+
+Take a made-up shop. It sold 432,000 items in 2026, and its owner wants 12,000,000 in sales in 2027. It sells more at weekends, twice as much in the days before Easter and four times as much around Black Friday. It's closed on 25 December.
+
+An equal amount for each day would give 1,019,178 to every month of 31 days, July and December alike. Here are two better ways to split it:
+
+| Month | Sold in 2026 | Last year's share | Easter moved too |
+| --- | --- | --- | --- |
+| Jan | 33,900 | 941,667 | 939,215 |
+| Feb | 30,200 | 838,889 | 839,180 |
+| Mar | 38,700 | 1,075,000 | **1,200,417** |
+| Apr | 36,800 | 1,022,222 | **900,313** |
+| May | 34,000 | 944,444 | 936,436 |
+| Jun | 32,000 | 888,889 | 890,587 |
+| Jul | 33,350 | 926,389 | 941,994 |
+| Aug | 33,700 | 936,111 | 919,764 |
+| Sep | 32,050 | 890,278 | 893,366 |
+| Oct | 33,900 | 941,667 | 944,772 |
+| Nov | 49,300 | 1,369,444 | 1,364,363 |
+| Dec | 44,100 | 1,225,000 | 1,229,594 |
+
+The last column was made day by day, which is why every month moves a little. The rest of this page builds the columns from left to right.
+
+## Give each month its share
+
+March had 38,700 of last year's 432,000. That's 9%, so March gets 9% of 12,000,000, which is 1,075,000. You can check any row with a calculator: sold, divided by 432,000, times 12,000,000.
+
+In a spreadsheet, put last year's months in B2 to B13 and the target in E1, and fill this down:
+
+```text
+=B2/SUM(B$2:B$13)*E$1
+```
+
+Look at what the even split would have done instead. It gives November 986,301, where this shop should expect about 1.4 million. Your team would celebrate in November and worry through most of the year, for no reason.
+
+Before you copy a year, clean it. A week when your best product was sold out becomes a low target next year, and a one-off campaign becomes a high one. Put an ordinary week in their place. Sharing also grows every month by the same percentage. If a new store opens in May, add its sales from May on.
+
+## Move Easter to its new month
+
+Easter Sunday was 5 April in 2026 and is 28 March in 2027. Last year part of the rush before it fell in April. This year all of it falls in March. Copy last year's months, and April gets a target for a holiday that is already over.
+
+You can fix that by hand in three steps:
+
+1. **Find the extra.** The four days from 1 to 4 April sold 9,300 last year. The same weekdays in an ordinary week sell 950, 1,000, 1,200 and 1,500, which is 4,650. So 4,650 in April came from Easter.
+2. **Move it.** Take 4,650 from April's 36,800 and add it to March's 38,700. You get 32,150 and 43,350.
+3. **Share again.** March gets 1,204,167 and April 893,056.
+
+That's within 1% of the last column, which was worked out for each day. If you plan by month only, you can stop here.
+
+Go through your calendar for other things that move: Whitsun, Ramadan, Chinese New Year, a school holiday, your own summer sale. Black Friday stays in November, but the Monday after it doesn't. It was 1 December in 2025, 30 November in 2026, and is 29 November in 2027. For a web shop, that's one of the largest days of the year changing month.
+
+## Split the months into days
+
+With monthly targets, you know on the 31st whether you made it. To know it on the 10th, you need days.
+
+You could divide each month evenly. That's fine if your days look alike. If you sell more at weekends, you'll be behind every Friday and ahead every Monday. So let each day copy a matching day from last year:
+
+- **An ordinary day copies the same weekday, 52 weeks earlier.** Saturday 9 January 2027 copies Saturday 10 January 2026.
+- **A day near a moving event copies the day that was equally near it.** Good Friday copies Good Friday.
+- **A date that behaves like itself copies the same date.** That goes for the days from 24 December to 1 January.
+- **An ordinary day never copies an event or a rush.** Friday 2 April 2027 comes exactly 52 weeks after last year's Good Friday, so it must copy another week. And 30 November 2027 would copy 1 December, when this shop's Christmas rush has begun.
+
+People often miss the last one. To move a holiday you need two moves: put the peak where the holiday is now, and take last year's peak off the week that is ordinary again.
 
 <Flow
   caption="From one target to your daily figures."
@@ -27,49 +102,124 @@ The hard part is the word "matching". Easter moves, weekdays shift, and if you c
   ]}
 />
 
-## Compare three ways to split it
+In a spreadsheet that's one row for each day of the new year. The first column is the day, and the second is the day to copy, which starts as the day minus 364. Go through the second column by hand around Easter, Black Friday and all of December. The third looks up what that day sold, and the fourth is the same share as before, now of 365 rows. Days you'll be closed get a 0 in the third column.
 
-Say your target is 12,000,000 for 2027, for a made-up shop. It sells more at weekends, doubles before Easter, sells four times as much around Black Friday and is closed on 25 December.
+If you'd rather not go through it by hand, [the script below](#run-it-for-all-365-days) follows the same rules.
 
-| Month | Equal amount per day | Same date as 2026 | Moved events |
+## Put the target in Power BI
+
+What Power BI shows depends on how many rows your target has, and which date they carry:
+
+| Your target table | By month | By day | Month to date |
 |---|---|---|---|
-| January | 1,019,178 | 941,667 | 937,370 |
-| February | 920,548 | 838,889 | 837,532 |
-| March | 1,019,178 | 1,075,000 | 1,198,059 |
-| April | 986,301 | 1,022,222 | 898,544 |
-| May | 1,019,178 | 944,444 | 934,597 |
-| June | 986,301 | 888,889 | 888,838 |
-| July | 1,019,178 | 926,389 | 940,143 |
-| August | 1,019,178 | 936,111 | 917,957 |
-| September | 986,301 | 890,278 | 891,611 |
-| October | 1,019,178 | 941,667 | 942,917 |
-| November | 986,301 | 1,369,444 | 1,374,162 |
-| December | 1,019,178 | 1,225,000 | 1,238,271 |
+| One row a year, dated 1 January | January has it all, the rest are empty | All on 1 January | All in January |
+| One row a year, joined on the year | The whole year in every month | The whole year on every day | The whole year |
+| One row a month, dated the 1st | Right | All on the 1st | The whole month from day one |
+| One row a day | Right | Right | Right |
 
-Equal days give November 986,301 where this shop would expect about 1.4 million. Your team's November reports would all look like a triumph, and most other months like a problem.
+The second row surprises most people. A link on the year can only filter by year. Below that, as DAX Patterns puts it, [the total just repeats](https://www.daxpatterns.com/budget/).
 
-Copying dates gets you closer, and spring still comes out wrong. Easter Sunday was 5 April in 2026 and is 28 March in 2027. Copying dates leaves April with 1,022,222. Moving Easter gives April 898,544, and March gets 123,059 more than with copied dates.
+So load the daily table, and connect its date to your date table's date, like your sales. Then the measure is as plain as it gets:
 
-## Pick the matching day last year
+```dax
+Target = SUM ( 'Target by day'[target] )
+```
 
-The script uses three rules, in this order:
+`DATESMTD`, `TOTALYTD`, slicers and quarters all work on it, because it behaves like sales. One thing is left to handle. The month's target runs to the 31st, while your sales run to this morning. [Compare both up to yesterday](/blog/month-to-date-behind-plan/), or you'll be behind every day.
 
-- **A day near a moving event** copies the day that was equally near that event last year. Good Friday copies Good Friday.
-- **A fixed date** that behaves like itself (24, 25, 26 and 31 December, 1 January) copies the same date.
-- **Any other day** copies the same weekday 52 weeks earlier. If that day belonged to an event, or falls outside last year, it steps a week at a time until it finds an ordinary one.
+A stored target has another advantage: it stays what you agreed on. If last year's sales are corrected in March, or a return comes in late, nobody's target changes.
 
-People often miss the second half of rule three. To move a holiday, make two moves: put your peak where the holiday is now, and take last year's peak off the ordinary week.
+### Work it out live, if you must
 
-Black Friday, the day after the fourth Thursday of November, is usually exactly 52 weeks after the last one. Every five or six years it's 53, as in 2024 and 2030. Counting from the event covers both.
+Sometimes you only have the yearly row, and want months today. This measure gives every month its share of last year. `Targets` has a column for the year and one for the target, and `Sales all of last year` is `CALCULATE ( [Sales], SAMEPERIODLASTYEAR ( 'Date'[Date] ) )`, and it mustn't stop at yesterday, as a measure for month to date does.
 
-## Run the script on your sales
+```dax
+Target from last year =
+SUMX ( VALUES ( 'Date'[Year] ),
+    VAR this_year = 'Date'[Year]
+    VAR year_target =
+        CALCULATE ( SUM ( Targets[target] ),
+            REMOVEFILTERS ( 'Date' ), Targets[year] = this_year )
+    VAR part = [Sales all of last year]
+    VAR whole =
+        CALCULATE ( [Sales all of last year],
+            REMOVEFILTERS (), 'Date'[Year] = this_year )
+    RETURN year_target * DIVIDE ( part, whole ) )
+```
 
-You need plain Python, no packages. Replace `made_up_sales` with your own, one figure for every day of last year, with 0 for closed days. Then put the days you'll be closed next year in `CLOSED`: last year's sales can't tell that 26 December 2027 is a Sunday.
+Follow it for March 2027. `year_target` is 12,000,000. `part` is what March 2026 sold, 38,700. `whole` drops every filter except the year, so it's 432,000. The result is 1,075,000. For the whole year, `part` and `whole` are the same, and you get 12,000,000.
+
+The empty `REMOVEFILTERS ()` is what makes stores work. A store's sales are divided by the whole company's, so it gets its own part. Write `REMOVEFILTERS ( 'Date' )` there, and each store is divided by its own year. Then every store's year says 12,000,000.
+
+Know what you give up. The measure copies dates, so April keeps last year's Easter, and Saturdays get a Friday's target. It also changes when last year's sales change. Use it to get started, and store the days when the target is agreed.
+
+## Put the target in Tableau
+
+For the split, make a view of last year's sales by month, and a parameter called `Year target`. Then this field gives each month its share, since [`TOTAL`](https://help.tableau.com/current/pro/desktop/en-us/functions_functions_tablecalculation.htm) adds up all the months in the view:
+
+```text
+[Year target] * SUM([Sales]) / TOTAL(SUM([Sales]))
+```
+
+Open the field's menu, choose **Compute Using** and pick the month. If every month shows 12,000,000, it adds up along something else.
+
+For the report, load the table with one row for each day, relate it to your sales on the date, and use `SUM([Target])`. Put the target table's date on the axis, since it has every day of the year. If several sales share a date, use a relationship and not a join. A join repeats the day's target on every sale.
+
+## Choose between the common rules
+
+**"Divide by twelve."** It adds up, and it's right for rent and subscriptions. For a shop with seasons it makes most months look bad and one look wonderful.
+
+**"Copy the same date last year."** That's the third column. The months come out close, but Easter is wrong, and so is every weekday. 26 March 2027 is Good Friday, and it gets the target of an ordinary Thursday.
+
+**"Go back 364 days."** That's better, because Saturdays get Saturdays. Easter still doesn't move, though. Our shop gets 1,005,104 in April, where 900,313 is right. It needs the two moves above. And 31 December gets nothing, because 364 days earlier is 1 January of the same year.
+
+**"Add 10% to last year in a measure."** It's a fine line in a chart, called "last year plus 10%". It isn't a target, since it moves with last year's corrections, and nobody agreed to it.
+
+## Give every leftover cent a day
+
+Share 12,000,000 over 365 days, round each day to the nearest cent, and the days of our shop add up to 11,999,999.67. Those 33 cents hurt nobody. But someone will add up the days, find that they don't make the year, and stop believing the rest.
+
+If your tool stores more decimals than it shows, don't round at all. Let the report show whole numbers. If you need whole cents, for example because the target goes into another system, do this:
+
+1. Round every day down, and keep what you cut off in a column beside it.
+2. Count how many cents are missing from the year.
+3. Sort by what was cut off, largest first, and give one cent to each row from the top until none are left.
+
+This is called the largest remainder method. A closed day has nothing cut off, so it never gets a cent.
+
+## Change the target in the middle of the year
+
+On 1 June the owner raises the year to 12,600,000. Don't split it again from January. The months that are over would get new targets, and a report your team has already discussed would change.
+
+Subtract what the days so far were given, and share the rest over the days to come. January to May had 4,815,561 of the old target, so 7,784,439 is left for June to December. Those months had 7,184,439. Multiply each of their days by the first divided by the second, which is 1.0835. June goes from 890,587 to 964,963.
+
+## Test it with two Fridays
+
+Adding up the days is worth doing, and it isn't enough. The even split adds up too, and so does the one with Easter in the wrong month. So look at two days that a careless split gets wrong:
+
+1. **Good Friday, 26 March 2027.** Last year's Good Friday sold twice an ordinary Friday, so its target should be about twice as high as the Fridays in February.
+2. **The Friday after, 2 April 2027.** It's ordinary again, so its target should be ordinary too.
+
+| How it was split | 26 March | 2 April | Verdict |
+|---|---|---|---|
+| Same date last year | 27,778 | 55,556 | The wrong way round |
+| 364 days back | 66,821 | 66,821 | The Friday after gets a holiday too |
+| Events moved | 66,690 | 33,345 | Right |
+
+Then sort the year by target and read the twenty highest days aloud. Someone on your team knows at once whether one of them shouldn't be there. Look at the last week of December as well. Our own first script gave 30 December a target from the week before Christmas, and none of these checks showed it.
+
+## Run it for all 365 days
+
+This needs plain Python and no packages. Replace `made_up_sales` with your own figures in whole cents, one for every day of last year. Use 0 for the days you were closed, or when returns were larger than sales. The line marked "the December rush" is there because this shop has one. Delete that line if yours doesn't. It writes `target_by_day.csv`, ready to load into your BI tool.
 
 ```python
-import math
+import csv, math
 from datetime import date, timedelta
 from fractions import Fraction
+
+YEAR, TARGET = 2027, 12_000_000 * 100  # the target in cents
+CLOSED = set()  # days without a target, such as date(2027, 12, 26)
+FIXED = {(1, 1)} | {(12, day) for day in range(24, 32)}
 
 def easter(y):  # the Gregorian rule
     a, b, c = y % 19, y // 100, y % 100
@@ -84,44 +234,34 @@ def black_friday(y):  # the day after the fourth Thursday of November
 
 # Events that move, with the days before and after that belong to them.
 MOVING = [(easter, 9, 1), (black_friday, 1, 3)]
-FIXED = {(1, 1), (12, 24), (12, 25), (12, 26), (12, 31)}
-CLOSED = set()  # days without a target, such as date(2027, 12, 26)
 
-def is_special(d):
-    return (d.month, d.day) in FIXED or any(
-        -before <= (d - event(d.year)).days <= after
-        for event, before, after in MOVING)
-
-def day_to_copy(d):
-    last = d.year - 1
+def near_event(d):  # the day last year that was equally near the same event
     for event, before, after in MOVING:
         offset = (d - event(d.year)).days
         if -before <= offset <= after:
-            return event(last) + timedelta(offset)
+            return event(d.year - 1) + timedelta(offset)
+
+def day_to_copy(d):
+    if near_event(d):
+        return near_event(d)
     if (d.month, d.day) in FIXED:
-        return d.replace(year=last)
-    # An ordinary day: the same weekday, about 52 weeks back.
-    for weeks in (0, -1, 1, -2, 2, -3, 3):
+        return d.replace(year=d.year - 1)
+    for weeks in (0, -1, 1, -2, 2, -3, 3):  # the nearest ordinary week
         old = d - timedelta(364) + timedelta(weeks=weeks)
-        if old.year == last and not is_special(old):
+        if (old.year == d.year - 1 and not near_event(old)
+                and (old.month == 12) == (d.month == 12)  # the December rush
+                and (old.month, old.day) not in FIXED):
             return old
 
-def same_date(d):  # 29 February copies the 28th
-    return d.replace(year=d.year - 1, day=min(d.day, 28) if d.month == 2 else d.day)
-
-def split(total, weights):
-    """Split a whole number (cents) by weights. The parts add up to total."""
-    whole = sum(weights)
-    exact = [Fraction(total * w, whole) for w in weights]
+def split(total, weights):  # whole cents that add up to total
+    exact = [Fraction(total * w, sum(weights)) for w in weights]
     parts = [math.floor(x) for x in exact]
-    rest = total - sum(parts)  # cents still to hand out
     order = sorted(range(len(parts)), key=lambda i: parts[i] - exact[i])
-    for i in order[:rest]:
+    for i in order[:total - sum(parts)]:
         parts[i] += 1
     return parts
 
-# Made-up sales for 2026, so the script runs. Use your own.
-def made_up_sales(d):
+def made_up_sales(d):  # use your own
     sales = [900, 900, 950, 1000, 1200, 1500, 1100][d.weekday()]  # Mon..Sun
     if -9 <= (d - easter(d.year)).days <= -1:
         sales *= 2
@@ -131,55 +271,40 @@ def made_up_sales(d):
         sales = sales * 3 // 2
     return 0 if (d.month, d.day) == (12, 25) else sales
 
-def days(y):
-    return [date(y, 1, 1) + timedelta(i)
-            for i in range((date(y + 1, 1, 1) - date(y, 1, 1)).days)]
+days = [date(YEAR, 1, 1) + timedelta(i) for i in range(366)]
+days = [d for d in days if d.year == YEAR]
+weights = [0 if d in CLOSED else made_up_sales(day_to_copy(d)) for d in days]
+target = split(TARGET, weights)
 
-sales = {d: made_up_sales(d) for d in days(2026)}
-plan_days = days(2027)
-target = 12_000_000 * 100  # cents
+with open("target_by_day.csv", "w", newline="") as file:
+    rows = csv.writer(file)
+    rows.writerow(["date", "target"])
+    rows.writerows([d, f"{t / 100:.2f}"] for d, t in zip(days, target))
 
-by_days = split(target, [1] * len(plan_days))
-by_date = split(target, [sales[same_date(d)] for d in plan_days])
-weights = [0 if d in CLOSED else sales[day_to_copy(d)] for d in plan_days]
-by_event = split(target, weights)
-
-def month(parts, m):
-    return sum(p for d, p in zip(plan_days, parts) if d.month == m) / 100
-
-print("month  equal days  same date  events moved")
 for m in range(1, 13):
-    print(f"{m:5} {month(by_days, m):11,.0f} {month(by_date, m):10,.0f}"
-          f" {month(by_event, m):13,.0f}")
-print("days add up to", f"{sum(by_event) / 100:,.2f}")
-
-rounded = sum(round(Fraction(target * w, sum(weights))) for w in weights)
-print("rounding each day on its own:", f"{rounded / 100:,.2f}")
+    print(m, f"{sum(t for d, t in zip(days, target) if d.month == m) / 100:,.0f}")
+print("days add up to", f"{sum(target) / 100:,.2f}")
+alone = sum(round(Fraction(TARGET * w, sum(weights))) for w in weights)
+print("rounding each day on its own:", f"{alone / 100:,.2f}")
 ```
 
-It prints the table above without the month names, and then:
+It prints the last column of the table, and then:
 
 ```text
 days add up to 12,000,000.00
-rounding each day on its own: 12,000,000.25
+rounding each day on its own: 11,999,999.67
 ```
 
-## Give every leftover cent a day
+Put your own events in `MOVING`, each with a function that gives its date in a year. A holiday on a fixed date goes in `FIXED`. Payday comes every month and needs a rule of its own. If you have no history, start with weekday weights from the weeks you do have, and say so on the report.
 
-Round each day to the nearest cent by itself and this year comes out 0.25 over. A quarter won't hurt anyone, but somebody on your team will add up the days, find that they don't make the year and stop believing the rest.
+## See where Metrics Book fits
 
-The script uses the largest remainder method. Round every share down, count the cents still missing, and give one each to the shares that had the biggest fraction cut off. A day with no weight, such as a closed day, never gets one.
+We make Metrics Book, an open-source BI platform. There, a target belongs to a metric. The person who owns it [sets it on the metric's page](/docs/use/budgets/) by month, quarter or year, or by day if the project allows it. A month's days always add up to the month. A month that is over is locked, so last month's report stays as it was.
 
-In your spreadsheet it's the same steps: a column rounded down, a column with what was cut off, then sort by the second column, largest first, and add one cent per row from the top until the sum is right.
+It doesn't know last year's shape, and it has never heard of Easter. A month you set as one number is shared evenly over its days. For the split on this page, add `day` to `grains` in the project's `records/budget.yml`, make the daily file with the script and name its two columns `period` and `value`. Then load it with [`mb budgets set`](/docs/reference/cli/commands/#budgets). Power BI goes further here: with DAX you can share a target over products and countries by last year's sales, and [DAX Patterns](https://www.daxpatterns.com/budget/) has the whole recipe.
 
-A simpler rule is fine if your split is even. Our sample shop's budget model splits a period [equally by day and gives the last day the remainder](https://github.com/enum-studio/metrics-book/blob/v0.9.1/templates/ecommerce/transform/models/base_packages/planning_base/marts/fct_planning_base__daily_targets.sql). It doesn't weight by last year's shape.
+## Tell your team how it was made
 
-## Clean up last year before copying it
+Write three lines beside the target: which year it copies, which events were moved, and who agreed to it. When April comes in below last April, the answer is already there: "Easter was in March this year."
 
-- **Clean your year first.** A week out of stock or a one-off campaign will be copied into your plan. Replace such days with a normal week.
-- **Add your own events.** A holiday on the same date every year goes in `FIXED`. Anything that moves, such as Whit Monday, a school holiday or your own sale, goes in `MOVING` with a function that gives its date each year. Payday comes every month and needs a rule of its own.
-- **Plan growth on purpose.** Sharing by weight grows every day by the same percentage. If a new store opens in May, add weight from May.
-- **Keep the targets of days already past.** If your year's target changes in June, subtract what the days already past were given, and split the rest over the days still to come. Otherwise a closed month gets a new target, and last month's report changes.
-- **No history?** Use weekday weights from the weeks you have, or equal days, and say which on the report.
-
-Store your daily figures along with the rule. Then your team gets any week's report as a sum, and [month to date compares days that are over](/blog/month-to-date-behind-plan/).
+If you put last year's line beside the target as well, make sure [its months are paired by date](/blog/last-year-line-wrong-month/).

@@ -1,149 +1,272 @@
 ---
 title: "Why Power BI shows the same total on every row"
-description: "Leave the cell empty, spread it by a rule you name, or show the total once. How to spot a repeated total in Power BI and SQL, with queries you can run."
+description: "Your rows aren't filtering the number. How to find the missing link in Power BI's model view, which fix to use, and what to show when no link exists."
 headline: "Why Power BI shows the same total on every row"
 lede: "Spot a repeated total, and choose an honest way to show it to your team."
 topic: Metrics
 published: 2027-01-01
-related: [blog/full-join-loses-total, glossary/fan-out, blog/total-row-doesnt-add-up]
+related: [blog/total-row-doesnt-add-up, blog/full-join-loses-total, glossary/fan-out]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You break a number down and every row shows the same figure: the whole total. Your query has found no link from the number to the thing you broke it down by. An ad bill doesn't say which order it paid for, so "ad spend by order" can only answer with all of it, once per order.
+You split a number by month, by customer or by channel, and every row shows the same figure: the whole total. Your sum is usually fine. The rows just don't reach the table the number comes from, so Power BI works it out over everything, once for each row.
+
+There are two ways out. If your data does say what belongs to each row, a link is missing in your model, and you can add it. If your data doesn't say it, no setting will help, and you choose what to show instead.
+
+## Find your case
+
+| What you see | What it usually means | Go to |
+|---|---|---|
+| Every row shows the total, whatever you split by | The two tables have no line between them, or a dashed one | [Read the lines](#read-the-lines-in-your-model) |
+| Right by product, the same for every month | Your months come from another table than the number does | [Share a date table](#share-one-date-table) |
+| Right by account, the same for every customer | An arrow on the way points at the wrong table | [When Both is right](#know-when-both-is-right) |
+| Right by category, repeated for each product in it | The number is stored per category | [Leave the cell empty](#leave-the-cell-empty) |
+| The same even by a column of the number's own table | The formula ignores the row | [Check the formula](#check-the-formula-too) |
+| Nearly every row is empty, and one holds it all | The link is there, but the values don't match | [Read the lines](#read-the-lines-in-your-model) |
+| A fixed fee is the same everywhere | It really is the same | Keep it |
+
+## Meet a shop with three orders
+
+Here is a made-up shop with three orders and two ad campaigns. They sit in two tables.
+
+| Order | Date | Channel | Sales |
+|---|---|---|---|
+| 1001 | 3 November | Web | 500 |
+| 1002 | 10 December | Web | 200 |
+| 1003 | 12 December | Store | 300 |
+
+| Campaign | Date | Spend |
+|---|---|---|
+| Brand | 3 November | 60 |
+| Retargeting | 12 December | 40 |
+
+Your team wants sales, ad spend and ROAS, which is sales divided by ad spend. You make a measure that adds up the spend, and split by channel:
+
+| Channel | Sales | Ad spend | ROAS |
+|---|---|---|---|
+| Web | 700 | 100 | 7.0 |
+| Store | 300 | 100 | 3.0 |
+| **Total** | **1,000** | **100** | **10.0** |
+
+The shop spent 100 once, and this table seems to say it spent 100 on each channel. The total row is right. The 7.0 and 3.0 are no channel's return: each is that channel's sales divided by the whole bill.
+
+Split by the order's month instead, and November and December both show 100 too. The two reports look equally broken, but only one of them can be repaired. Both tables have a date, so the data knows what was spent in November. Nothing in the ads table says Web or Store.
+
+## Understand how a filter travels
+
+Every row of your table is a filter. In the row Web, Power BI first keeps the orders whose channel is Web. Then it follows the lines from Orders to other tables, and carries the filter along. Each measure adds up what is left in its own table.
+
+If no line leads to the ads table, nothing is removed there. All of it is left, and all of it is added up.
 
 <Flow
   caption="Why the whole bill lands on every row."
   steps={[
-    { icon: "shopping-cart", name: "Orders", note: "have a channel" },
-    { icon: "unplug", name: "No link", note: "nothing can split the spend", look: "bad" },
-    { icon: "receipt", name: "Ad spend", note: "has a campaign" },
+    { icon: "shopping-cart", name: "Orders", note: "keeps the Web orders" },
+    { icon: "unplug", name: "No link", note: "the filter stops here", look: "bad" },
+    { icon: "receipt", name: "Ad spend", note: "all 100 is left" },
   ]}
 />
 
-Choose what your reader should see: nothing, a share worked out by a rule you can name, or the total in one place. A setting can only follow a link that's already in your data.
+A line also has a direction. Take a table of dates that holds each day once, and a table of orders where a day can come back many times. Power BI calls this **one to many**, and marks the ends `1` and `*`. The filter goes [from the one side to the many side](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand#cross-filter-direction): pick a day, and Power BI knows which orders belong to it.
 
-## Reproduce it with three orders
+It doesn't go back by itself. Pick the Web orders, and the dates table still has every day.
 
-Take a made-up shop with three orders and two ad campaigns. You can paste this into DuckDB.
+This explains most repeated totals. Orders and ads are both tables of events, where a day can appear many times. Both stand at a `*` end, and neither can filter the other. What they can do is share a table that stands at the `1` end of both.
 
-```sql
-create table orders as from (values
-  (1001, 'Web', 500), (1002, 'Web', 200), (1003, 'Store', 300)
-) t(order_id, channel, sales);
-create table ad_spend as from (values
-  ('Brand', 60), ('Retargeting', 40)
-) t(campaign, spend);
+## Read the lines in your model
 
-select channel, sum(sales) as sales,
-       (select sum(spend) from ad_spend) as ad_spend,
-       round(sum(sales) / (select sum(spend) from ad_spend), 1) as roas
-from orders
-group by channel
-order by channel desc;
-```
+1. **Note two tables.** In your visual, find the table your row's column comes from, and the table your measure adds up. In the example they are Orders and Ads.
+2. **Open the Model view** and find both.
+3. **Walk from the row's table to the number's table,** and only in the direction the arrows point. You may pass through other tables on the way.
+4. **Where you can't go on, you've found the fault.** Hover over a line to see which two columns it joins.
 
-| channel | sales | ad_spend | roas |
-|---|---|---|---|
-| Web | 700 | 100 | 7.0 |
-| Store | 300 | 100 | 3.0 |
+| The line you find | Does the row's filter get through? | What to do |
+|---|---|---|
+| No line at all | No | Add a shared table |
+| Solid, and the arrow points at the number's table | Yes | Check the columns it joins, then the formula |
+| Solid, and the arrow points at you | No | Take your rows from the table at the `1` end |
+| Dashed | No, it's inactive | Make it active, or call it in the measure |
+| `*` at both ends | Only if an arrow points at the number's table. Joined on category, it can split by category and not by product | Leave the cell empty below that |
 
-The shop spent 100, and this table seems to say it spent 100 on each channel. ROAS, sales divided by ad spend, comes out as 7 for Web and 3 for Store. Neither is a channel's return. Each is that channel's sales over the whole bill, and the two add up to the shop's ROAS of 10.
+Microsoft names the same suspects: when a visual shows the same value for each grouping, [relationships don't exist or don't pass the filter on](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-troubleshoot#troubleshooting-guide). Its checklist adds two that are easy to miss. The joined columns may have different data types, such as text and whole number. Or they hold no matching values. Then you see empty rows instead of a repeated total, often with one row called (Blank) that holds the rest.
 
-In SQL you wrote the subquery, so you can see it. In a tool with a semantic model you drag two fields onto a table and the tool writes the query. You get the same with stock by campaign: a shelf count has a product and a date, and lacks a campaign.
+## Add the link that's missing
 
-Joining the two tables hides the problem a step further:
+### Share one date table
 
-```sql
-with total as (select sum(spend) as ad_spend from ad_spend)
-select channel, sum(ad_spend) as ad_spend
-from orders cross join total
-group by channel
-order by channel desc;
-```
-
-Now Web has 200 and Store has 100. The total was copied onto every order and then added up. That's a [fan-out](/glossary/fan-out/), and now even the rows differ.
-
-## Follow the filter in Power BI
-
-In Power BI, filters travel along the relationships between tables, in a direction. A row of your visual is a filter. If no path leads from that filter to the ad spend table, the measure is worked out over every row of it.
-
-Microsoft's [page on many-to-many relationships](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many) shows the same symptom with bank balances: every customer gets the total balance, because the filter doesn't reach the fact table. There, one setting fixes it, since a link from customers to transactions exists through the accounts. So check that first. Is there a real link in your data that your model doesn't follow? If there is, model it. If there isn't, read on.
-
-## Spot a repeated total
-
-Run three checks, from quickest to surest:
-
-1. **Look down the column.** Two rows or more, different labels, one value.
-2. **Compare with the total.** Ask for the number without a breakdown. If each row equals it, the breakdown had no effect. With two breakdowns, such as month and channel, take one away at a time: the spend differs from month to month and still repeats for every channel within one.
-3. **Read the model.** Follow the relationships from the column you grouped by to the table the number comes from. No path means no split.
-
-You can run the first check on any result:
-
-```sql
-with report as (
-  select channel, (select sum(spend) from ad_spend) as ad_spend
-  from orders group by channel
-)
-select count(*) as n_rows,
-       count(distinct ad_spend) as different_values,
-       sum(ad_spend) as added_up,
-       (select sum(spend) from ad_spend) as real_total
-from report;
-```
-
-It returns 2 rows, 1 different value, 200 added up and a real total of 100. With a month in your report too, run it for one month. It can be a false alarm: a flat fee really is the same in every region. So treat it as a question to answer. Our open-source data stack, Metrics Book, does this check on an answer from its query API and [adds a `repeated_total` warning](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/query.ts) rather than refusing.
-
-## Leave the cell empty by default
-
-This is the right default. An empty cell tells your reader "not known at this level", which is true.
-
-In Power BI, Microsoft's advice for numbers stored at a coarser level is to return blank when someone groups below that level, using [`ISFILTERED`](https://learn.microsoft.com/en-us/dax/isfiltered-function-dax). For our example that would be:
+This is the usual fix, and the one that lasts. Give Orders and Ads one dates table to share. If you don't have one, choose **New table** and let Power BI list the days:
 
 ```dax
-Ad Spend =
-IF ( NOT ISFILTERED ( 'Orders' ), SUM ( 'Ads'[Spend] ) )
+Dates = CALENDAR ( DATE ( 2026, 1, 1 ), DATE ( 2026, 12, 31 ) )
 ```
 
-We wrote this measure without running it. It assumes tables called `Orders` and `Ads`. `ISFILTERED` is true only when a column of that table is filtered directly, so a filter from a date table leaves the number showing. Add `&& NOT ISFILTERED ( 'Customer' )` for each other table that can't split your spend. Skip `ISCROSSFILTERED` here: it's also true when the filter comes through a related date table, and then spend by month goes blank too.
+Add a column for the month. Then drag `Dates[Date]` onto the date in Orders, and again onto the date in Ads. Both lines should show `1` at Dates. If a date also holds a time, such as 14:32, [make a column with only the date](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-data-types) first, since hiding the time in the format isn't enough.
 
-Write ROAS as `DIVIDE ( [Sales], [Ad Spend] )`. With `/`, a blank spend [shows as Infinity](https://learn.microsoft.com/en-us/dax/best-practices/dax-divide-function-operator), while `DIVIDE` leaves the cell blank.
+Now comes the step people forget: **take the month in your visual from Dates.** If the month still comes from Orders, the filter starts in Orders, and every row says 100 as before. The same goes for the month Power BI offers under a date column by itself. It belongs to that one column, and Microsoft says it [can't filter several tables](https://learn.microsoft.com/en-us/power-bi/guidance/auto-date-time).
 
-A slicer on an order column will blank the total as well. That's correct, so tell your team in the measure's description.
+<Flow
+  caption="How November finds its own spend."
+  steps={[
+    { icon: "calendar-days", name: "Dates", note: "the row says November" },
+    { icon: "link", name: "One to many", note: "along the arrow" },
+    { icon: "receipt", name: "Ad spend", note: "one campaign is left: 60", look: "good" },
+  ]}
+/>
 
-## Spread it by a rule you name
+| Month | Sales | Ad spend | ROAS |
+|---|---|---|---|
+| November | 500 | 60 | 8.3 |
+| December | 500 | 40 | 12.5 |
+| **Total** | **1,000** | **100** | **10.0** |
 
-Sometimes your team needs a per-channel figure. Then you pick a rule, and the rule is your opinion about where the money went.
+Do the same for anything two tables have in common: one table of products for sales and stock, one table of stores for sales and rent. Microsoft [recommends this over joining two tables of events directly](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many#relate-many-to-many-facts-guidance).
 
-```sql
-with c as (
-  select channel, sum(sales) as sales, count(*) as orders
-  from orders group by channel
-)
-select channel,
-  round(100 * sales / sum(sales) over (), 2) as spend_by_sales,
-  round(100 * orders / sum(orders) over (), 2) as spend_by_orders,
-  round(sales / (100 * sales / sum(sales) over ()), 2) as roas_by_sales,
-  round(sales / (100 * orders / sum(orders) over ()), 2) as roas_by_orders
-from c
-order by channel desc;
+### Wake a dashed line
+
+Between two tables, Power BI lets [one path be active](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand#make-this-relationship-active). Any other line is dashed, and no filter uses it. If yours is dashed and you want it everywhere, open the relationship and tick **Make this relationship active**. Turn off the other line first, since only one can be active.
+
+If the active one has to stay, as with order date and delivery date, call the dashed one in a single measure:
+
+```dax
+Ad spend by ad date =
+CALCULATE ( [Ad spend], USERELATIONSHIP ( Ads[date], Dates[Date] ) )
 ```
 
-| channel | spend_by_sales | spend_by_orders | roas_by_sales | roas_by_orders |
+`USERELATIONSHIP` needs a line that you've already drawn. It returns an error when there's none, and it can [also fail](https://learn.microsoft.com/en-us/dax/userelationship-function-dax) when row-level security is set on the table.
+
+### Draw the line inside one measure
+
+Sometimes you can't change the model. If both tables have a month column, `TREATAS` takes the months left in Orders and uses them as a filter on Ads:
+
+```dax
+Ad spend by order month =
+CALCULATE ( [Ad spend], TREATAS ( VALUES ( Orders[month] ), Ads[month] ) )
+```
+
+In the November row, one month is left in Orders, and you get 60. In the total, both are left, and you get 100. Had the shop paid for ads in October and sold nothing, October's spend would be missing from that total without a word. That's one reason to prefer the shared table.
+
+| | Use it when | What it asks of you |
+|---|---|---|
+| Shared table | You can change the model | Take the rows from the shared table |
+| `USERELATIONSHIP` | A line exists and is dashed | One measure for each use |
+| `TREATAS` | No line, and you can't add one | One measure for each number, used by month only. By channel this one says Web 100 and Store 40, which means nothing |
+
+All three follow something your data already knows. None of them can tell which channel an ad was for.
+
+## Be careful with filters in both directions
+
+Search for this problem and you'll soon read: set the **Cross filter direction** to **Both**. Try it on the shop. With Dates between Orders and Ads, set the line between Orders and Dates to Both, and split by channel again:
+
+| Channel | Sales | Ad spend | ROAS |
+|---|---|---|---|
+| Web | 700 | 60 | 11.7 |
+| Store | 300 | 40 | 7.5 |
+
+It looks repaired. The rows differ, and they even add up to 100. But the ads still know nothing about channels. The filter went from the Web orders back to their days, 3 November and 10 December, and on to whatever was spent on those days. Your table now says "ad spend on days when Web had an order", under the name "Ad spend".
+
+Give Store one more order on 3 November, and Store's ad spend jumps from 40 to 100. Not a cent more was spent.
+
+A repeated total at least looks odd. Your team would believe this one.
+
+Microsoft advises you to [keep such relationships to a minimum](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering), because they can slow your report and confuse its readers. They can also open two routes between the same tables, and then Power BI picks one by [a list of rules](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand#resolve-relationship-path-ambiguity) that few of your readers know.
+
+### Know when Both is right
+
+Bank accounts are the classic case. A customer can have several accounts, and an account can have two owners, so a third table lists who owns what. In [Microsoft's example](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many#relate-many-to-many-dimensions), both customers show a balance of 275, the bank's total, because one arrow points away from the transactions. Set that one line to Both, and they show 75 and 275.
+
+Here the third table states a fact: this customer owns this account. A shared day says nothing about who an ad was for. So ask what the table in the middle proves, before you let a filter go backwards through it.
+
+## Check the formula too
+
+If you split a number by a column of its own table and it still repeats, your model is fine. Look at the formula.
+
+| Your formula | Why it repeats | What to do |
+|---|---|---|
+| A calculated **column** with `SUM ( ... )` | It's worked out before any row of your visual exists, over the whole table | Make it a measure |
+| `ALL` or `REMOVEFILTERS` | It removes the row's filter on purpose, often to work out a share | Name it "all channels", or take it out |
+| `CALCULATE` with a fixed value for the column you split by | The fixed value replaces the row's | Wrap the condition in `KEEPFILTERS` |
+
+The first one is easy to run into, since the same words work in a measure. Microsoft's example is a sum of profit that is [the same in every row of the table](https://learn.microsoft.com/en-us/dax/dax-overview#query-context).
+
+It gets worse when you drag that column into a visual. Put the 100 on each of the three orders, and Power BI adds them up: Web shows 200, Store 100, and the total says 300. That's a [fan-out](/glossary/fan-out/), the same money counted once per row.
+
+## Choose what to show when no link exists
+
+Back to ad spend by channel. The data can't split it, so you have three honest choices.
+
+### Leave the cell empty
+
+This is the best default. An empty cell says "not known at this level", which is true. Microsoft advises it for any number that is stored more coarsely than your rows, such as a target per category [shown by colour](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many#relate-higher-grain-non-date).
+
+```dax
+Ad spend =
+IF ( NOT ISFILTERED ( Orders[channel] ), SUM ( Ads[spend] ) )
+```
+
+By channel, the cells are blank and the total row still says 100. By month from Dates you still get 60 and 40. Add `&& NOT ISFILTERED ( ... )` for each other column that can't split the spend.
+
+Write ROAS as `DIVIDE ( [Sales], [Ad spend] )`, and it's blank where the spend is. A slicer on channel now blanks the total as well. That's correct, so say it in the measure's description.
+
+### Spread it by a rule you name
+
+Sometimes your team needs a figure per channel, for a budget or a profit and loss statement. Then you pick a rule, such as the channel's share of sales:
+
+```dax
+Ad spend by sales share =
+SUM ( Ads[spend] )
+    * DIVIDE ( [Sales], CALCULATE ( [Sales], REMOVEFILTERS ( Orders[channel] ) ) )
+```
+
+Web had 700 of the 1,000 in sales, so it carries 70 of the 100. Use this measure by channel only. Split by order, every row shows 100 again. Add months, and Web's two months come to 76 while its total says 70.
+
+You could share by the number of orders just as well:
+
+| Channel | Spend by sales | Spend by orders | ROAS by sales | ROAS by orders |
 |---|---|---|---|---|
-| Web | 70.0 | 66.67 | 10.0 | 10.5 |
-| Store | 30.0 | 33.33 | 10.0 | 9.0 |
+| Web | 70.00 | 66.67 | 10.0 | 10.5 |
+| Store | 30.00 | 33.33 | 10.0 | 9.0 |
 
-(The 100 in the query is the total spend of our example. In your own query, take it from your spend table.)
+Look at the ROAS by sales. It's 10 on every row, and it always will be: if you hand out the spend by sales, sales divided by spend is the same everywhere. The rule is fine for sharing a cost, and useless for judging the ads. For that you need data that links them, such as a click id saved with the order.
 
-Look at `roas_by_sales`. It's 10 on every row, and always will be. If you hand out spend in proportion to sales, sales divided by spend is the same everywhere. You're back to one total repeated. Spreading by orders gives 10.5 and 9, which only says that Web orders are bigger on average than the shop's. Neither tells you which channel the ads worked for. A click id saved with the order shows you which ad came before a sale, for the orders that have one.
+Put the rule in the name, and keep the plain "Ad spend" for the real figure. If the shares have to add up to the cent, [spread the rounding too](/blog/split-yearly-target-into-months/).
 
-If you still spread, put the rule in the name: "Ad spend, shared by sales". Keep the plain name "Ad spend" for the real figure. And check that the shares add up to the total after rounding. [Splitting a target so it adds up](/blog/split-yearly-target-into-months/) shows you how.
+### Show it once
 
-## Show the total once
+Put ad spend and ROAS in two cards above the table: 100 and 10. Your reader gets the true figures and is spared a comparison that would mislead.
 
-Put ad spend in a tile above the table, or in the total row only, with sales and ROAS for the shop as a whole. Your reader gets the true figure and is spared a comparison that would mislead.
+## Do the same in Tableau
 
-One warning if you build reports. A repeated total joined next to other numbers can also come back empty on some rows, with no error. That's [a different fault, with its own fix](/blog/full-join-loses-total/).
+Tableau has the same limits, and says more about them.
 
-Before you publish a table that mixes numbers from two places, ask for each number without the breakdown, and look for it in your rows.
+- **Relationships.** From version 2024.2 one data source can hold several tables of events with shared tables between them. Make Orders and Ads the base tables and share Dates. By month you get 60 and 40. Split by channel, and the spend repeats, because [measure values repeat for unrelated dimensions](https://help.tableau.com/current/pro/desktop/en-us/datasource_mfr_multiple_base_tables.htm). Tableau puts an icon on such a field. Hover over it to read why.
+- **Blending.** The first data source you use is the primary one, and the second is matched to it on [linking fields](https://help.tableau.com/current/pro/desktop/en-us/multiple_connections.htm). Look for the link icon beside a field in the second source, and click a broken one to turn it on. With a link on month only, the second source can give one figure per month, whatever else you split by.
+- **A `FIXED` calculation.** `{ FIXED [Region] : SUM([Sales]) }` shows [the same value for every state in a region](https://help.tableau.com/current/pro/desktop/en-us/calculations_calculatedfields_lod_fixed.htm). It was told to. Use `INCLUDE`, or a plain `SUM`, if you want the states to differ.
+
+## Test a number before you share it
+
+This works in any tool. It takes two cards and a look at the data.
+
+1. **Put the number on a card without any split,** and compare it with the source: the invoice, or a plain sum of the ads table. Both should say 100.
+2. **Filter the card to one row of your table.** For November it should change, to 60. If it still says 100, the filter doesn't arrive.
+3. **Point at the rows behind it.** Open the table the number comes from and find the rows that make up the 60. For November it's one campaign, dated 3 November. For Web there's no column to look in, so any figure you see there is made up along the way.
+4. **Add up the rows.** They should give the total. There are two exceptions: you left the cells empty on purpose, or one amount can belong to two rows, as with a shared bank account. The repeated ad spend gives 200 for a bill of 100.
+
+Don't skip the third step. The table with filters in both directions passes the second, and with our three orders it passes the fourth.
+
+We worked the formulas on this page through by hand, and checked the figures in SQL. We haven't run them in Power BI, so try them on your own model with these four steps.
+
+## See what Metrics Book does about it
+
+We make Metrics Book, an open-source BI platform where reports are files that get checked before anyone opens them. Two things are different there:
+
+- **A page with a repeated total is refused.** The check asks whether each table's rows reach each of its metrics, and names the page and the metric when they don't.
+- **A figure that is meant to stay whole says so.** The author has to write it down, and readers get a small mark that starts "The same total in every row" and names what it can't be split by.
+
+It can't invent a link any more than Power BI can. A question sent straight to its API is answered, with a warning beside it, and that warning is less complete when you split by two or more fields. In Power BI you can also redraw a link on the screen. In ours, links are lines in a text file. [The guide to pages](/docs/guides/pages/#figures-a-filter-does-not-reach) has the details.
+
+## Agree on one rule with your team
+
+A repeated total often starts when you put two subjects in one table. So before you add a second number to a table, ask one question: **which column in that number's own data says which row it belongs to?** If somebody can name the column, link it. If nobody can, show the number once.
+
+If your rows are right and only the total looks odd, read [why totals don't add up](/blog/total-row-doesnt-add-up/). If you write SQL and some rows show the total while others are empty, [the order of your joins](/blog/full-join-loses-total/) is the place to look.

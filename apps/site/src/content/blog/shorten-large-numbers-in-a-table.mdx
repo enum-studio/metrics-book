@@ -1,16 +1,73 @@
 ---
 title: "Seven rules for shortening large numbers in a table"
-description: "Shorten a whole column or none of it, at three significant digits, and keep the full number one step away. Seven rules with a before and after, and the code."
+description: "Show 1.2M or 12K in Power BI, Excel and Tableau without misleading anyone. Seven rules, the format codes, what each one prints, and the rounding traps."
 headline: "Seven rules for shortening large numbers in a table"
 lede: "Make a number column easy to compare, with every full figure still there."
 topic: Metrics
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/total-row-doesnt-add-up, blog/powerpoint-table-runs-off-slide, glossary/net-sales]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You have a table of large numbers, and your team reads it for two things. Show 9.03M when people read a column to compare rows, and 9,026,418 when they check an amount. If you shorten, decide it once for the whole column, keep three significant digits, and keep the full number reachable.
+Show 9.03M when people read down a column to compare rows, and 9,026,418 when they check an amount. If you shorten, decide it once for the whole column, keep three digits, and leave the full number within reach.
+
+The tools make it easy to do something else. Power BI's display units and Excel's format codes can turn 9,870 into 10K, 0.01M or 0K, and 412 into nothing at all. The table below shows what you get from each choice, and the rest of the page helps you pick one and set it up.
+
+## See what each choice prints
+
+Here are four product groups from a made-up shop. The largest sells more than 20,000 times as much as the smallest.
+
+| | In full | Thousands | Millions, two decimals | Three digits each |
+|---|---|---|---|---|
+| Shoes | 9,026,418 | 9,026K | 9.03M | 9.03M |
+| Bags | 678,190 | 678K | 0.68M | 678K |
+| Belts | 9,870 | 10K | 0.01M | 9.87K |
+| Laces | 412 | 0K | 0.00M | 412 |
+| **Total** | **9,714,890** | **9,715K** | **9.71M** | **9.71M** |
+
+No column is wrong, and each suits another reader:
+
+- **In full** for invoices, payouts and anything held next to a bank line.
+- **One unit for all rows** when the rows are of a similar size, such as twelve months of sales. The digits line up, so the longest number is the largest. Small rows disappear, as belts and laces do here.
+- **Three digits each** when the sizes differ a lot. Every row keeps something to read, and your reader has to look at the letter too.
+
+If you only remember one thing: use the same unit all the way down, or three digits all the way down. Trouble starts when a column mixes full numbers and short ones.
+
+## Follow the seven rules
+
+### 1. Shorten the whole column at three digits
+
+Let each number pick its own form, and `9,870` stands above `12.3K` and looks like the bigger one. Four digits against three: the eye decides before the letter is read.
+
+So let the largest row decide for the column. We use 10,000 as the limit. If the largest row reaches it, everything is short: `12.3K` and `9.87K`. Below it, everything stays in full.
+
+Three digits are enough to keep rows apart. Next to our shoes, take last year's shoes at 8,960,000. With no decimals both are `9M`. With three digits they're `9.03M` and `8.96M`, and you see which year was better.
+
+A number under 1,000 is the exception inside a short column. `412` is as short as it gets.
+
+### 2. Shorten only counts and sums
+
+An average order of 12,480.50 shouldn't become `12.5K`, and a delivery time of 1,240 minutes shouldn't become `1.2K`. People read averages, rates, prices and durations for their last digits. Sales, orders, visitors and pieces are read for their size.
+
+### 3. Use a unit your readers know
+
+K and M are clear to people who read English reports. A German reader expects `Mio.` for a million and `Tsd.` for a thousand. A column header that says "Sales, in thousands" works in every language, and it takes the letter out of each cell.
+
+Watch the billions. Power BI writes `bn`, and Tableau's automatic scaling writes `G`, for giga. Few finance teams expect `2.3G` in sales.
+
+### 4. Let your rows decide the total's format
+
+A total is larger than its rows, so it reaches the limit first. A total of 24,000 over rows of 3,200 and 2,900 shouldn't turn them into `3.2K` and `2.9K`. Look at the rows alone. If they're short, the total is too.
+
+### 5. Sort and compare the full values
+
+Sorting, bars, colours and shares belong to the number in the data. Formatting comes last, and it changes only what you see.
+
+You lose this when the short form is stored as text. In Power BI that's what `FORMAT` does: it [returns text, which sorts by the alphabet and can't be plotted](https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-format-strings-overview). Sorted with the largest first, `9.87K` then lands above `9.03M`. Excel's `TEXT` function has the same effect.
+
+### 6. Keep the full number one step away
 
 <Flow
   caption="One column, from stored value to what your reader sees."
@@ -21,33 +78,105 @@ You have a table of large numbers, and your team reads it for two things. Show 9
   ]}
 />
 
-The browser's own formatter does most of the work, with one catch: ask `Intl.NumberFormat` for compact notation and 9,026,418 comes back as `9M`, because by default it keeps [two significant digits, or the whole number if that says more](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#roundingpriority). We use these rules in our own tables.
+Sooner or later somebody needs 9,026,418. Give them a way: a tooltip, a second table, or an export in full. Remember those without a mouse. A phone and a printed page have no tooltip.
 
-## Shorten the whole column at three digits
+### 7. Keep statements in full
 
-**Before:** each number picks its own form, so `9,870` stands above `12.3K` and looks like the bigger one.
+A profit and loss statement is checked line by line, against another document. Leave it whole, or show all of it in one unit with the unit in the header.
 
-**After:** if the largest number in the column reaches 10,000, the whole column is short: `12.3K`, `9.87K`. Under 10,000 the whole column stays in full.
+## Avoid the rounding traps
 
-Three digits keep rows apart that two would merge. 9,026,418 and 8,960,000 are both `9M` at two, and `9.03M` and `8.96M` at three.
+**The rows don't add up.** Take the last column of the first table and add what you see: 9.03M, 678K, 9.87K and 412 make 9.72M. The total says 9.71M, and it's right. The rows were each rounded, and the total was rounded once. [Totals that look wrong](/blog/total-row-doesnt-add-up/) are often no more than this.
 
-One exception sits inside a short column. A number under 1,000 is no shorter in short form, so 412 stays 412.
+**Growth disappears.** 9,026,418 after 8,960,000 is 0.7% more. In whole millions it's 9M after 9M. Put the change in a column of its own, worked out from the full values.
 
-## Shorten only counts and sums
+**Two rows look equal.** 9,026,418 and 9,029,999 both show as 9.03M, in the right order, and nothing explains why. That's fine for comparing. It's one more reason for rule 6.
 
-**Before:** an average order value of 12,480.50 becomes `12.5K`, and a conversion rate or a delivery time gets rounded by the same code.
+**A number slips over the edge.** 999,950 in thousands is `1000K`, because rounding takes it past the last thousand. Switch to millions at 999,500 instead of 1,000,000, and it says `1.00M`.
 
-**After:** amounts and counts are short. A rate, a duration, an average and a price per visit keep their digits, because people read them for those digits.
+**The number is divided twice.** Somebody divides the measure by 1,000 to get thousands, so 9,026,418 becomes 9,026. Then the chart shortens it again and says `9K`. Nine million now reads as nine thousand.
 
-Let your data say which is which. We tag each metric with its unit and how it rolls up, and a metric without tags is left in full. If you guess from the column name, you'll get one of them wrong.
+## Set it up in Power BI
 
-## Show full numbers when there's no short word
+### Choose display units for one visual
 
-**Before:** in German, at three digits, 678,190 becomes `678.000`. German has `Mio.` for millions, but its compact form has no word for thousands, so you get a rounded number that reads as exact.
+1. Select the visual and open the **Format** pane.
+2. Type **Display units** in the search box at the top.
+3. Choose **Thousands**, **Millions** or **None**, and set the decimals beside it. In a table, open **Specific column** first and [pick your column under **Series**](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-tables).
 
-**After:** 678,190 stands in full as `678.190`, in the same column as `9,03 Mio.`
+Most visuals [start on **Auto**](https://learn.microsoft.com/en-us/power-bi/create-reports/power-bi-display-units), which picks a unit for you. That explains two common surprises. A card shows 11,732 as `12K` until you choose **None**. And if your measure already has a format that shortens, Auto shortens it once more, down to `0M`.
 
-`formatToParts` tells you whether there's a word: look for a part of type `compact`. This runs in Node as it is:
+To stop it for the whole report, go to **File** > **Options and settings** > **Options** > **Regional settings**, and turn on **Default display units to 'none'**.
+
+### Write one format for the measure
+
+A format code on the measure holds in every report. Go to **Model view**, select the measure, choose **Custom** under **Format** in the **Properties** pane, and type one of these:
+
+| Format code | 9,026,418 | 678,190 | 9,870 | 412 |
+|---|---|---|---|---|
+| `#,##0` | 9,026,418 | 678,190 | 9,870 | 412 |
+| `#,##0,.\K` | 9,026K | 678K | 10K | 0K |
+| `0,,.00\M` | 9.03M | 0.68M | 0.01M | 0.00M |
+
+Each comma right before the point divides by 1,000. The comma inside `#,##0` only separates the digits. The backslash says that the next letter is just a letter, because an M can also mean "month". Set **Display units** to **None** wherever you use the measure.
+
+### Give each row three digits
+
+For the last column of the first table, let DAX choose the code. In Power BI this is called a dynamic format string: select the measure, open **Format** in the **Measure tools** ribbon, [choose **Dynamic**](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-dynamic-format-strings) and enter this:
+
+```dax
+VAR Largest =
+    MAXX ( ALLSELECTED ( Products[group] ), ABS ( CALCULATE ( SELECTEDMEASURE () ) ) )
+VAR Size = ABS ( SELECTEDMEASURE () )
+RETURN
+    SWITCH (
+        TRUE (),
+        Largest < 10000 || Size < 1000, "#,##0",
+        Size < 9995, "0,.00\K",
+        Size < 99950, "0,.0\K",
+        Size < 999500, "0,.\K",
+        Size < 9995000, "0,,.00\M",
+        Size < 99950000, "0,,.0\M",
+        "#,##0,,.\M"
+    )
+```
+
+`Largest` looks at all the groups in the table, so they're shortened together or not at all, and the total follows its rows. The odd limits, such as 9,995, keep three digits where rounding would add a fourth. The measure stays a number, so it sorts and plots as before. Replace `Products[group]` with the column on your rows. A table by another column needs a measure of its own. If your column has **Sort by column** set, [name both columns](https://www.sqlbi.com/articles/side-effects-in-dax-of-the-sort-by-column-setting/): `ALLSELECTED ( Products[group], Products[group order] )`. Otherwise each row sees only itself. It works for measures in the model, and not for ones you add in a report with a live connection.
+
+For one unit in all rows, SQLBI shows [the same idea with the total as the judge](https://www.sqlbi.com/articles/introducing-dynamic-format-strings-for-dax-measures/).
+
+We worked out these results from Microsoft's description of the codes, and didn't run them in Power BI. Try yours on a small table with 412, 9,870 and 999,950 in it.
+
+## Set it up in Excel
+
+Select the cells, press Ctrl+1 (Cmd+1 on a Mac), choose **Custom**, and type a code. A comma after the last digit [divides by 1,000](https://support.microsoft.com/en-us/excel/review-guidelines-for-customizing-a-number-format), and two commas divide by a million. In Excel the commas come after the decimals.
+
+| Format code | 9,026,418 | 678,190 | 9,870 | 412 |
+|---|---|---|---|---|
+| `#,##0,"K"` | 9,026K | 678K | 10K | 0K |
+| `0.0,"K"` | 9026.4K | 678.2K | 9.9K | 0.4K |
+| `0.00,,"M"` | 9.03M | 0.68M | 0.01M | 0.00M |
+| `[>=999500]0.00,,"M";[>=1000]0,"K";0` | 9.03M | 678K | 10K | 412 |
+
+The last one picks the unit for each cell. Three things to know before you use it:
+
+- **It has room for two conditions.** Everything else falls into the last part, so there's no space for billions.
+- **Negative numbers fall into the last part too,** and stay in full. For a column of changes, use one of the first three codes.
+- **Your language decides the signs.** If your Excel writes 9.026.418 with points, as in Danish or German, swap the two: `0,00.."M"`.
+
+The cell keeps its full value. Click it, and the formula bar shows 9026418. (We ran these codes in LibreOffice 26.8, which reads the same ones, and not in Excel itself.)
+
+## Set it up in Tableau and Looker
+
+**In Tableau,** right-click the number, choose **Format**, open **Numbers** and pick **Number (Custom)**. Set the decimals and the **Display Units**: Thousands, Millions or Billions. That gives one unit for all rows, so 412 in millions is `0.00M`.
+
+Tableau can also [scale each value by itself](https://help.tableau.com/current/pro/desktop/en-us/formatting_specific_numbers.htm). Choose **Custom** and type `0.0[scale]`. Our four rows become 9.0M, 678.2k, 9.9k and 412.0. The decimals are the same everywhere, so you get two digits on one row and four on another.
+
+**In Looker,** the model takes [Excel's codes](https://docs.cloud.google.com/looker/docs/reference/param-field-value-format). `value_format: "0.00,,\"M\""` gives millions with two decimals.
+
+## Set it up in your own web page
+
+The browser has a formatter for this, with one catch. Ask `Intl.NumberFormat` for compact notation, and 9,026,418 comes back as `9M`. By default it keeps [two digits, or the whole number if that says more](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/NumberFormat#roundingpriority). Ask for three. This function does that, and lets the largest row decide for the column:
 
 ```js
 const full = (n, locale) =>
@@ -69,40 +198,20 @@ function column(values, locale) {
 const sales = [9026418, 678190, 9870, 412];
 console.log(column(sales, "en-US").join("  "));
 console.log(column(sales, "de-DE").join("  "));
-console.log(column(sales, "ja-JP").join("  "));
 console.log(column([9870, 8120], "en-US").join("  "));
 ```
 
-It writes the full form as a whole number, so give `full` the decimals your column needs. With Node 24.20.0 and with 26.15.1 it prints:
+With Node 24.20.0 and 26.15.1 it prints:
 
 ```text
 9.03M  678K  9.87K  412
 9,03 Mio.  678.190  9.870  412
-903万  67.8万  9,870  412
 9,870  8,120
 ```
 
-Languages group differently too. Japanese counts in ten thousands, and `en-IN` writes 678,190 as `6.78L`, for lakh. Test the locales you ship to your readers, since the words come from the runtime's locale data and can change with it.
+`hasWord` is there for languages like German, where the browser has no short word for a thousand. Without it, 678,190 comes out as `678.000`: rounded, with nothing to say so, and read as exact. The German column does mix short and full numbers, so one unit in the header is easier to compare there. Pass the function your rows only, and give the total the form they got.
 
-## Let your rows decide the Total's format
-
-**Before:** a Total of 2.4M makes the whole column short, and rows of 3,200 and 2,900 turn into `3.2K` and `2.9K` for no reason.
-
-**After:** the column's rows alone decide. The Total is shortened only if they are, and a column of changes such as `+1,240` follows the column it was taken from.
-
-## Sort and compare the stored values
-
-**Before:** the table sorts its formatted strings, so `9.87K` lands above `9.03M`.
-
-**After:** sorting, bars and shares all use the number behind the cell. Formatting is the last thing that happens.
-
-Two rows can now read the same, `9.03M` and `9.03M`, in the right order with bars that differ a little. That's fine for comparing. It's why you want the next rule.
-
-## Keep the full number one step away
-
-**Before:** the only way to 9,026,418 is a `title` tooltip, and a phone has no pointer to hover with.
-
-**After:** your reader has a route to the number on each device.
+For rule 6, put the full number in the cell as well:
 
 ```html
 <td title="9,026,418">
@@ -111,17 +220,27 @@ Two rows can now read the same, `9.03M` and `9.03M`, in the right order with bar
 </td>
 ```
 
-- A **mouse** gets the `title`.
-- A **screen reader** says the full number, and skips `9.03M`.
-- A **copied selection** takes what's seen, so the hidden span is `user-select: none` and nobody pastes both.
-- A **phone or keyboard** opens the table's large view, which writes every number in full. A button in every cell would put hundreds of stops between a reader and the next chart.
-- A **presentation mode** used on a tablet shows full numbers.
-- A **print, PDF or file export** is written in full. A file can't be hovered.
+A mouse gets the title, and a screen reader says the full number. `sr-only` stands for your class that hides text from the eye, and `select-none` keeps it out of a copied selection. For phones, add one button that opens the table in full.
 
-`sr-only` is the usual class that hides text from the eye and keeps it for a screen reader. The same component [does this for us](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/web/src/pages/blocks/figure.tsx), and the rule for the column is [one short file](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/short-value.ts).
+## Test your format before you share it
 
-## Keep matching tables in full
+Six values find almost every mistake. Put them in a small table with your format on it:
 
-A statement is checked line by line, so our profit and loss block keeps whole units. So do the tables behind a trend chart, which exist to give exact numbers.
+| Value | You want to see | You have a problem if it says |
+|---|---|---|
+| 0 | 0 | nothing, or 0.00M |
+| 412 | 412 | 0K |
+| 9,870 | 9.87K | 9,870 beside 9.03M, or 0.01M |
+| 999,950 | 1.00M, or 1M from the web function above | 1000K |
+| 9,026,418 | 9.03M | 9M, 9K or 0M |
+| -678,190 | -678K | 678K without its minus, or the full number |
 
-The same goes for invoices, payouts or anything someone holds next to a bank line. If that's most of what your table is for, leave it in full, or give the table a setting. We don't have that setting yet.
+The middle column is for three digits each. If you chose one unit for all rows, 412 as `0K` is what you asked for, so check that nobody needs the small rows. Then sort with the largest first. If 9.87K lands above 9.03M, the format has turned your numbers into text. Last, try 3,200 and 2,900 with a total of 24,000. All three should stay in full, by rules 1 and 4.
+
+## See what Metrics Book does without being asked
+
+We make Metrics Book, an open-source BI platform, and these seven rules are built into its tables. A column of amounts or counts is shortened when its largest row reaches 10,000, and averages, rates and durations stay whole. Each metric says which kind it is, so nobody formats a column by hand.
+
+The full number shows when you point at it, and **View large** shows the whole table in full, on a phone too. CSV, PDF and PowerPoint files always have the full one.
+
+Power BI and Excel give you more say. You choose the unit and the decimals for each column there, and ours has no setting to keep one table in full. If your team mostly matches amounts against another list, that matters. [The guide to pages](/docs/guides/pages/) has the details.

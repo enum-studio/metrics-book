@@ -1,18 +1,34 @@
 ---
 title: "Why a FULL JOIN can turn your total into NULL"
-description: "Build your full list of rows first and join the total last, so every row keeps it. A small SQL example, and how we look for this in generated queries."
+description: "A FULL JOIN fills what it can't match with NULL. When to use COALESCE, when to move the join instead, and a query that tells you if your totals survived."
 headline: "Why a FULL JOIN can turn your total into NULL"
 lede: "Join your totals last, so every row in your report keeps them."
 topic: Metrics
 published: 2026-12-28
-related: [glossary/fan-out, blog/drill-down-rows-dont-add-up, glossary/semantic-layer]
+updated: 2027-01-01
+related: [blog/same-total-on-every-row, blog/two-right-numbers-one-wrong-query, glossary/fan-out]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You put one total on every row, full join one more table, and a row comes back with `NULL` where your total should be. Build the full list of rows first, and join the total last.
+You put two lists together with a `FULL JOIN`, and a total comes back empty or far too low. The join keeps the rows that exist on one side only, and fills the other side's columns with `NULL`. Anything you calculate with a `NULL` becomes `NULL` too.
 
-Try it with three orders, two refunds and what a shop spent on ads. One refund belongs to an order from last month, so that order is only in the refunds.
+There are two kinds of empty, and they need different fixes. If the value is empty because there was nothing, such as an order without a refund, put `coalesce(refunded, 0)` around it. If it's empty because the join came too early, as with a total that belongs on every row, `coalesce` would write a false zero. Build the full list of rows first, and join the total last.
+
+## Match what you see to a cause
+
+| What you see | What happened | What to do |
+|---|---|---|
+| `sales - refunded` is empty on most rows | One of the two is `NULL` | [Fill it before you calculate](#fill-the-gaps-before-you-calculate) |
+| The sum of a difference is far too low | `sum` left out the rows where the difference is `NULL` | [Fill it before you calculate](#fill-the-gaps-before-you-calculate) |
+| The order's number is empty on some rows | You took it from one side only | [Use one key](#use-one-key-for-all-lists) |
+| The same order has two rows | The third list was joined to the first one's key | [Use one key](#use-one-key-for-all-lists) |
+| A total is right on most rows and empty on a few | It was joined before the last rows arrived | [Join the total last](#join-the-total-last) |
+| Rows disappear | A `WHERE` after the join, or a `LEFT JOIN` | [Filter each list first](#filter-each-list-before-you-join) |
+
+## Start with three orders and two refunds
+
+One refund belongs to an order from last month, so that order is only in the refunds. All of this is made up, and you can paste it into DuckDB.
 
 ```sql
 create table orders  as from (values (1, 100), (2, 50), (3, 80)) t(order_id, sales);
@@ -20,7 +36,88 @@ create table refunds as from (values (2, 20), (4, 30)) t(order_id, refunded);
 create table ads     as from (values (40), (60)) t(spend);
 ```
 
-You want one table with sales, ad spend and refunds for each order. Ads belong to the whole shop, so every row should show your total, 100.
+By hand: sales are 230, refunds are 50, so 180 is left. The shop spent 100 on ads.
+
+## See where the empty cells come from
+
+```sql
+select o.order_id, r.order_id as refund_order, sales, refunded,
+       sales - refunded as net
+from orders o full join refunds r on r.order_id = o.order_id
+order by coalesce(o.order_id, r.order_id);
+```
+
+| order_id | refund_order | sales | refunded | net |
+|---|---|---|---|---|
+| 1 | NULL | 100 | NULL | NULL |
+| 2 | 2 | 50 | 20 | 30 |
+| 3 | NULL | 80 | NULL | NULL |
+| NULL | 4 | NULL | 30 | NULL |
+
+The join first pairs the rows that match, and that's only order 2. Then it adds the orders without a refund, with `NULL` in the refund's columns. Last it adds the refund without an order, with `NULL` in the order's columns. [Postgres describes the same three steps](https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-JOIN).
+
+`NULL` means "no value here". It isn't zero, so 100 minus `NULL` can't be worked out, and the answer is `NULL` again.
+
+## Fill the gaps before you calculate
+
+Now add up the net column. You'd expect 180, and you get 30:
+
+```sql
+select sum(sales - refunded)                           as skips_rows,
+       sum(sales) - sum(refunded)                      as from_two_sums,
+       sum(coalesce(sales, 0) - coalesce(refunded, 0)) as filled_first
+from orders full join refunds using (order_id);
+```
+
+| skips_rows | from_two_sums | filled_first |
+|---|---|---|
+| 30 | 180 | 180 |
+
+`sum` leaves out every `NULL`, and three of the four rows had one. Only order 2 was counted. Nothing warns you, because leaving out empty values is what `sum` is meant to do.
+
+So fill each value where it's read, before the minus. `coalesce(sum(sales - refunded), 0)` doesn't help: the rows are gone by then, and it still says 30.
+
+Ask what each empty cell means before you fill it:
+
+| Empty value | What it means | Fill it with |
+|---|---|---|
+| An amount or a count, such as `refunded` | There was none | 0 |
+| An average or a rate | There was nothing to average | Leave it empty |
+| Stock, a price, a target | Nobody knows, or the row is missing | Leave it empty, and find out |
+| A total that belongs on every row | The join missed it | Nothing. Move the join, as below |
+
+## Use one key for all lists
+
+Go back to the first result, the one with `refund_order`, and look at its first column. Order 4 has no `order_id`, because we took it from the orders table. Anyone who groups by that column gets a row without a name.
+
+With `using (order_id)` you get [one column for the pair](https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-JOIN), with the value from whichever side has it. With `on`, write `coalesce(o.order_id, r.order_id)` yourself.
+
+It matters more with a third list. Say there are fees for orders 1 and 4:
+
+```sql
+create table fees as from (values (1, 5), (4, 3)) t(order_id, fee);
+
+select coalesce(o.order_id, r.order_id, f.order_id) as order_id,
+       sales, refunded, fee
+from orders o
+full join refunds r on r.order_id = o.order_id
+full join fees f    on f.order_id = o.order_id
+order by 1, refunded;
+```
+
+| order_id | sales | refunded | fee |
+|---|---|---|---|
+| 1 | 100 | NULL | 5 |
+| 2 | 50 | 20 | NULL |
+| 3 | 80 | NULL | NULL |
+| 4 | NULL | 30 | NULL |
+| 4 | NULL | NULL | 3 |
+
+Order 4 is there twice. The fees were matched to `o.order_id`, which is empty for order 4, and `NULL` equals nothing. So the fee found no partner and got a row of its own. Join with `using (order_id)` each time, and it's four rows again. SQL Server has no `using`: write `on f.order_id = coalesce(o.order_id, r.order_id)` there.
+
+## Join the total last
+
+Now the case this page is named after. You want ad spend beside each order. Ads belong to the whole shop, so every row should show your total, 100.
 
 ```sql
 with
@@ -32,8 +129,6 @@ from s cross join total full join r using (order_id)
 order by order_id;
 ```
 
-DuckDB answers:
-
 | order_id | sales | ad_spend | refunded |
 |---|---|---|---|
 | 1 | 100 | 100 | NULL |
@@ -41,28 +136,24 @@ DuckDB answers:
 | 3 | 80 | 100 | NULL |
 | 4 | NULL | **NULL** | 30 |
 
-Order 4 has an empty ad spend. The query runs quietly, and the first three rows look right. Any figure you work out from `ad_spend` is now off for that row.
-
-## See why the total goes empty
-
 Read the joins from left to right.
 
 1. `s cross join total` puts the 100 on every order that has sales. Those are orders 1, 2 and 3.
 2. `full join r` adds what only the refunds know: order 4. That row comes from the right side, so everything from the left side is empty. The total stands on the left.
 
-Your total was joined to the orders that were in the list at that moment, and one more arrived later.
-
-If you swap `full join` for `left join`, order 4 disappears, and its 30 in refunds with it. Your refunds then add up to 20 and not 50, with every cell filled, so it's easy to overlook.
-
-## Join the total last
+Your total was given to the orders that were in the list at that moment, and one more arrived later. So change the order:
 
 ```sql
+with
+  s     as (select order_id, sum(sales) as sales from orders group by 1),
+  total as (select sum(spend) as ad_spend from ads),
+  r     as (select order_id, sum(refunded) as refunded from refunds group by 1)
 select order_id, sales, ad_spend, refunded
 from (s full join r using (order_id)) cross join total
 order by order_id;
 ```
 
-Now your list of orders is complete before the total arrives, and all four rows show 100.
+Your list of orders is complete before the total arrives, and all four rows show 100.
 
 <Flow
   caption="The order that keeps your total."
@@ -73,15 +164,13 @@ Now your list of orders is complete before the total arrives, and all four rows 
   ]}
 />
 
-The rule is short: **first build the full list of rows, then add what every row should have.**
+The rule is short: **first build the full list of rows, then add what every row should have.** And don't add up that column afterwards. It holds the same 100 four times.
 
-If you have such a table already, count the rows where your total is empty. That's your quickest test.
+One edge to know about: a `cross join` with an empty list gives no rows. In a month without orders or refunds, your ad spend is gone as well. If it has to show, start from the total: `from total left join (s full join r using (order_id)) on true`.
 
-There's one edge to know about. A `cross join` with an empty left side gives zero rows. In a month without orders or refunds, your ad spend is gone as well.
+### Watch for it when you join on a date
 
-## Watch for it in date joins
-
-Your real reports have a date. Say you ask by month and order. Ad spend does have a month, so you'd skip `cross join` and join the spend on the month:
+Your real reports have a month. Ad spend has one too, so you'd skip the `cross join` and join the spend on the month:
 
 ```sql
 from s
@@ -91,7 +180,7 @@ full join r on r.month = s.month and r.order_id = s.order_id
 
 It's the same mistake, without a `cross join` to search for. An order that only `r` knows still misses out on the spend.
 
-Moving the spend to the end is only half the fix here. `s.month` is empty for order 4, so a join on it comes up empty. Join on the month of the finished list:
+Moving the spend to the end is only half the fix here. `s.month` is empty for order 4, so a join on it comes up empty too. Join on the month of the finished list:
 
 ```sql
 from s
@@ -99,30 +188,86 @@ full join r using (month, order_id)
 left join spend_by_month using (month)
 ```
 
-With `using`, you get the month from whichever side has it. If you write `on`, you need `coalesce(s.month, r.month)`.
+A month with ads but no orders or refunds is still missing here. If it has to show, make the last join a `full join` too.
 
-So look in your SQL for a `full join` that comes after a table with fewer columns in its key than the others.
+So look in your SQL for a `full join` that comes after a table with fewer key columns than the others.
 
-## Check the SQL a tool writes
+## Filter each list before you join
 
-A tool may write this SQL for you. Ours did: we use [anfra](https://github.com/holistics/anfra), an open-source semantic layer. You ask for four metrics by order, and it writes the query. When two of the metrics have filters of their own, version 0.28 makes one list for each and joins them in the order above.
+A `WHERE` runs after the join, when the empty cells are already there. Add `where sales > 0` to the first query, and order 4 disappears with its 30 in refunds, because `NULL > 0` isn't true. Your `FULL JOIN` now returns what a `LEFT JOIN` would.
 
-We wanted to know how often that matters. So we took 1,137 questions about our sample shop, asked each one whole, asked for every metric alone, and compared every value.
+A filter on a date does the same: `where s.month = '2026-12'` drops every row that only the other list has. Put the condition inside `s` and inside `r`, and join what's left.
 
-- 344 of the questions had a shape that could lose a total.
-- In 67 of those, a value really was lost or changed.
-- In the other 277 the answer was right, because the data lacked such a row that day.
+## Look twice at the quick fixes
 
-Those 277 are why your team needs more than a test. It passes on today's data, and next week's refund for an old order can change that.
+- **"Wrap the total in `coalesce(ad_spend, 0)`."** Order 4 now says the shop spent 0 on ads. The cell looks filled, so nobody will look for the fault again.
+- **"Use a `LEFT JOIN`."** Order 4 is gone. Refunds add up to 20 and not 50, with every total filled.
+- **"Take `max(ad_spend) over ()`."** This does work: it copies the 100 to every row. It's handy when you can't change the joins. With a total per month, write `over (partition by month)`, on the month of the finished list. A month where every row missed the total stays empty.
 
-## Catch it before the query runs
+For many lists, stacking is easier to get right than joining. It works in databases without a `FULL JOIN` too, and there are no gaps to fill:
 
-We read the SQL before we run it. A parser finds each total, sees which lists are joined after it, and checks whether one of them can bring new rows.
+```sql
+select order_id, sum(sales) as sales, sum(refunded) as refunded
+from (
+  select order_id, sales, 0 as refunded from orders
+  union all
+  select order_id, 0, refunded from refunds
+) stacked
+group by order_id
+order by order_id;
+```
 
-If so, a report asks for the total in a query of its own and fills it in afterwards. A question you send straight to our API is refused, with the two queries to send instead. The rule is [one file, with its reasons at the top](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/services/lost-totals.ts).
+## Check the SQL your tool writes
 
-It costs a little. The first time a question is asked, the median answer took about 20 ms longer, on a shared test server with DuckDB.
+You may have never typed `FULL JOIN` and still depend on one. A tool that lets people pick any two metrics has to put lists together somehow.
 
-It has limits. SQL that our parser can't read still runs, marked as unchecked. It can split a question that would have been right, because tomorrow's rows are unknown to it.
+| Tool | What it does with a row only one list has |
+|---|---|
+| dbt's semantic layer | [Keeps it, with full outer joins](https://docs.getdbt.com/docs/build/join-logic) between fact tables. Empty stays empty until you set [`fill_nulls_with`](https://docs.getdbt.com/docs/build/fill-nulls-advanced) |
+| Cube | [Keeps it](https://docs.cube.dev/docs/data-modeling/multi-fact-views), with `NULL` for the other table's measures. Its own example of a balance uses `COALESCE` |
+| Looker's merged results | [Drops it](https://docs.cloud.google.com/looker/docs/merged-results) when only the added query has it. Choose the fuller query as the primary one |
+| Tableau's blending | [Drops it](https://help.tableau.com/current/pro/desktop/en-us/multiple_connections.htm) when only the secondary source has it |
 
-A metric that is itself built from two lists and a total, such as a variance from plan, can lose the total inside its own query. That one is still open, and our [changelog](/docs/changelog/) lists it as a known fault. Until then, ask for its parts one by one.
+We read this in their documentation and didn't run it. For a total that belongs on every row, Cube says it refuses the question: a query fails when you split by a field that one of its tables can't reach. We found nothing about it on the other pages, so try it yourself with the check below.
+
+## Check that nothing got lost
+
+Put your query in a table or a view called `report`, and ask it a few things at once:
+
+```sql
+select count(*) as n_rows, count(distinct order_id) as orders,
+       sum(sales) as sales, sum(refunded) as refunded,
+       count(ad_spend) as rows_with_total,
+       min(ad_spend) as lowest, max(ad_spend) as highest
+from report;
+```
+
+Rows and orders should be the same number. Sales and refunds should match what each table says alone, 230 and 50. Every row should have a total, and the lowest and highest should both be 100, what the ads table says alone. If your report has a difference such as net, add `sum(net)` too. It should say 180, and 30 means that the gaps weren't filled. With months in your report, check them one by one. This is how the versions on this page do:
+
+| Version | n_rows | orders | sales | refunded | rows_with_total | lowest | highest |
+|---|---|---|---|---|---|---|---|
+| Total joined last | 4 | 4 | 230 | 50 | 4 | 100 | 100 |
+| Total joined too early | 4 | 4 | 230 | 50 | **3** | 100 | 100 |
+| Filled with `coalesce` | 4 | 4 | 230 | 50 | 4 | **0** | 100 |
+| With a `LEFT JOIN` | 3 | 3 | 230 | **20** | 3 | 100 | 100 |
+
+The check only sees today's data. If no refund today belongs to an older order, the wrong query passes. So add such an order to your team's test data, as we did with order 4, and keep it there.
+
+## See how often it happens
+
+We make Metrics Book, an open-source BI platform, and met this in our own numbers. It uses [anfra](https://github.com/holistics/anfra), an open-source semantic layer: you ask for metrics and it writes the SQL. When two of the metrics have filters of their own, it makes a list for each. A total goes onto the first list, and the others come after it. We saw this on version 0.28, and it's the same on 0.30, which we use today. We haven't tried 0.31 or 0.32.
+
+We asked 1,137 questions about our sample shop, each one whole and then metric by metric, and compared every value. 344 of them had a shape that could lose a total. In 67, a value really was lost or changed. The other 277 were right on that day's data.
+
+So we [read the SQL before it runs](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/api/src/services/lost-totals.ts). If a list with new rows comes after a total, a page asks for the total in a query of its own and fills it in afterwards. A direct question is refused, with the queries to send instead. It costs about 20 ms the first time a question is asked, measured on a shared test server, and it sometimes splits a question that would have been right.
+
+Two cases are still open, and our [changelog](/docs/changelog/) lists them as known faults:
+
+- **A metric built from two lists and a total,** such as a variance from plan, can lose the total inside its own query. Ask for its parts one by one.
+- **Several totals and nothing else, split by two or more fields,** such as day and order. One of them can be empty on a few rows. Name that one last.
+
+## Remember the order
+
+Your team can agree on one order and check for it in every review. Bring each table to one row per key. Join those lists on one shared key. Fill the amounts that are empty because there was nothing. Then add the total.
+
+If your numbers are wrong with no `NULL` in sight, [two measures may be sharing one list](/blog/two-right-numbers-one-wrong-query/), or a join may be [counting rows twice](/glossary/fan-out/).

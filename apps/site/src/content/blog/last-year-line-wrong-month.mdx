@@ -1,18 +1,69 @@
 ---
 title: "How to compare this year with last year in SQL"
-description: "Compare this year with last year by joining on the date, onto a list of all months. Month, week 53, 29 February and weekdays, with SQL to check."
+description: "Put each month beside the same month a year earlier, in SQL, Power BI and Tableau. What to do with missing months, totals, week 53 and 29 February."
 headline: "How to compare this year with last year in SQL"
 lede: "Draw a last-year line that puts each month beside the same month a year earlier."
 topic: Metrics
 published: 2026-12-29
-related: [blog/month-to-date-behind-plan, glossary/month-to-date, blog/dashboard-filter-does-nothing]
+updated: 2027-01-01
+related: [blog/month-to-date-behind-plan, blog/total-row-doesnt-add-up, blog/dashboard-filter-does-nothing]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You want a "last year" line that puts each month beside the same month a year earlier. So join the two years by date, onto a list of all the months.
+You want a "last year" line that puts each month beside the same month a year earlier. So match the two years by their dates: take this row's month, go back one year, and look up what was sold then. Do it from a full list of months, so a month without sales keeps its place.
 
-Your chart has two lists of numbers, and something decides which number goes under which. If it goes by position, the first row with the first row, the chart is right only as long as both lists are complete and start at the same time.
+That's a short join in SQL. In Power BI it's `SAMEPERIODLASTYEAR` on a date table, or no formula at all if you only need the two lines. Most charts that go wrong match by something else, such as the row's place in the list, and nothing on the screen tells you.
+
+## Start from what your chart shows
+
+| What you see | What it usually means | Where to go |
+|---|---|---|
+| Every month looks far too good or far too bad | The first row is set against the first row | [Pairing by position](#see-what-pairing-by-position-does) |
+| The line is right up to one month, then it's shifted | A month without sales is missing | [Pairing by position](#see-what-pairing-by-position-does) |
+| Last year is empty in every row | The filter on this year still holds, or last year isn't in the date table | [Empty in Power BI](#find-out-why-last-year-is-empty) |
+| Each month is right, and the total is too high | The total holds all of last year | [The total](#get-the-total-right) |
+| Last year is several times too high | Orders were joined to orders before they were added up | [In SQL](#join-the-two-years-in-sql) |
+| Only the current month looks bad | It isn't over yet | [Month to date](/blog/month-to-date-behind-plan/) |
+| The weekly line slips around New Year | One year has a week 53 | [Weeks](#compare-weeks-and-plan-for-week-53) |
+| Single days jump up and down | A Sunday stands beside a Monday | [Days](#choose-a-partner-for-each-day) |
+
+## Line up two years by hand
+
+The shop is made up. It opened in March 2025, closed for a rebuild from July to December, and sold nothing in February 2026. Today is 1 May 2026, so April is the last month that is over.
+
+| Month | 2025 | 2026 |
+|---|---|---|
+| January | not open | 110 |
+| February | not open | none |
+| March | 30 | 130 |
+| April | 40 | 140 |
+| May | 50 | to come |
+| June | 60 | to come |
+| July to December | closed | to come |
+
+By eye it's easy, and this is what your chart should say. March grew from 30 to 130 and April from 40 to 140. January has nothing to compare with, because the shop wasn't open, and an empty place says so.
+
+## See what pairing by position does
+
+Now let a tool pair the first row of 2026 with the first row of 2025, the second with the second, and so on:
+
+| this_year | amount | compared_with | last_year |
+|---|---|---|---|
+| Jan | 110 | Mar | 30 |
+| Mar | 130 | Apr | 40 |
+| Apr | 140 | May | 50 |
+
+Every row is wrong, and your chart looks fine. The labels under it say January, March and April, and they come from this year, so nobody sees that the other line belongs to other months.
+
+You would rarely ask for this. It happens by itself in four places:
+
+- **A chart that gets two lists.** A charting library draws the first value of one above the first value of the other.
+- **Two columns pasted side by side** in a spreadsheet, each sorted by month.
+- **`LAG ( amount, 12 )` in SQL.** It's the most tempting one. It goes back 12 rows and not 12 months. With one missing month the count is off by one: we took February 2026 out of a full series, and March 2026 was set against February 2025. The months after it were one too early as well.
+- **`LOOKUP ( SUM ( [Sales] ), -12 )` in Tableau.** It takes [the value at a distance from the current row](https://help.tableau.com/current/pro/desktop/en-us/functions_functions_tablecalculation.htm), so a missing month shifts it as well.
+
+All four are right as long as both years have every month. Then someone on your team filters on a small product in a young market, and it's wrong for that one person.
 
 <Flow
   caption="How each month finds the same month a year earlier."
@@ -24,7 +75,9 @@ Your chart has two lists of numbers, and something decides which number goes und
   ]}
 />
 
-Say your shop's history begins in March 2025, and February 2026 had no sales at all. The data is made up. Run the SQL in this post in order, in DuckDB. It works the same on 1.5.6 and 2.0.1.
+## Join the two years in SQL
+
+Run these in order in DuckDB. They give the same on 1.5.6 and 2.0.1. First the shop:
 
 ```sql
 create table sales as
@@ -34,52 +87,107 @@ select month::date as month, amount from (values
 ) t(month, amount);
 ```
 
-## See what pairing by position does
+Then the comparison. It starts from a list of months, and joins the same table to it twice:
 
 ```sql
-with cur as (select *, row_number() over (order by month) n from sales where year(month) = 2026),
-     prev as (select *, row_number() over (order by month) n from sales where year(month) = 2025)
-select strftime(cur.month, '%b') as this_year, cur.amount,
-       strftime(prev.month, '%b') as compared_with, prev.amount as last_year
-from cur join prev using (n) order by cur.month;
-```
-
-| this_year | amount | compared_with | last_year |
-|---|---|---|---|
-| Jan | 110 | Mar | 30 |
-| Mar | 130 | Apr | 40 |
-| Apr | 140 | May | 50 |
-
-Every row is wrong, and your chart looks fine. It shows growth of several times over. The same happens when a charting library gets two arrays and draws them on one axis: index 0 sits above index 0.
-
-## Join on dates a year apart
-
-```sql
-select strftime(c.month, '%b') as this_year, c.amount, p.amount as last_year
-from sales c
-left join sales p on p.month = c.month - interval 1 year
-where year(c.month) = 2026
-order by c.month;
-```
-
-| this_year | amount | last_year |
-|---|---|---|
-| Jan | 110 | NULL |
-| Mar | 130 | 30 |
-| Apr | 140 | 40 |
-
-January is empty for last year, which is true. February is still missing from your chart, though: a query only returns months that have rows, so the line jumps from January to March. Build the list of months first and join both years to it:
-
-```sql
-with months as (select unnest(range(date '2026-01-01', date '2026-05-01', interval 1 month))::date as month)
-select strftime(m.month, '%b') as this_year, c.amount, p.amount as last_year
+with months as (
+  select unnest(range(date '2026-01-01', date '2026-05-01', interval 1 month))::date as month
+)
+select strftime(m.month, '%b') as this_year, c.amount, p.amount as last_year,
+  round(100.0 * c.amount / p.amount - 100) as growth
 from months m
 left join sales c on c.month = m.month
 left join sales p on p.month = m.month - interval 1 year
 order by m.month;
 ```
 
-Now February has an empty point, and every month after it stays put. Keep it empty rather than zero unless you know nothing was sold. A missing row can also mean a load that failed.
+| this_year | amount | last_year | growth |
+|---|---|---|---|
+| Jan | 110 | NULL | NULL |
+| Feb | NULL | NULL | NULL |
+| Mar | 130 | 30 | 333 |
+| Apr | 140 | 40 | 250 |
+
+Two things in there do the work.
+
+**The list of months comes first.** A query only returns months that have rows. Without the list, February isn't an empty point. It's gone, and your line runs straight from January to March. Leave the gap empty instead of writing zero, unless you know that nothing was sold. A missing row can also mean a load that failed.
+
+**Both joins go by the date.** `m.month - interval 1 year` turns March 2026 into March 2025, whatever the rows around it do.
+
+If your table has one row for each order, add up each month in a step before this one. Joined directly, three orders this March and two last March make six rows, and both years come out too high. That's called [fan-out](/glossary/fan-out/).
+
+In other databases the joins stay the same. You make the list of months another way, with `generate_series` in Postgres for example, or take it from a calendar table. Going back a year is written like this. We ran DuckDB, and read the others in their documentation:
+
+| Database | A year before `month` |
+|---|---|
+| Postgres | `month - interval '1 year'` |
+| BigQuery | [`date_sub(month, interval 1 year)`](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/date_functions) |
+| Snowflake | [`dateadd(year, -1, month)`](https://docs.snowflake.com/en/sql-reference/functions/dateadd) |
+| SQL Server | [`dateadd(year, -1, month)`](https://learn.microsoft.com/en-us/sql/t-sql/functions/dateadd-transact-sql?view=sql-server-ver17) |
+
+Go back a year and not 365 days. After a leap day, 365 days before 1 March 2028 is 2 March 2027, and a join on the first of the month finds nothing.
+
+## Do the same in Power BI
+
+**If you only need the lines, you need no formula.** Put the month's name on the X-axis, the year in **Legend** and sales on the Y-axis. Power BI then puts March on March because both are called March. [Sort the month name by the month's number](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-sort-by-column), or April comes first. To keep a place for February, open the menu of the month field and choose [Show items with no data](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-show-items-no-data).
+
+**If you need the growth, use a date table and one measure:**
+
+```dax
+Sales last year =
+CALCULATE ( [Sales], SAMEPERIODLASTYEAR ( 'Date'[Date] ) )
+```
+
+In the row for March 2026 it sees the dates from 1 to 31 March 2026. It moves them to March 2025 and adds up the sales there, which is 30. It never counts rows, so a missing month can't shift it. `DATEADD ( 'Date'[Date], -1, YEAR )` is [the same function](https://learn.microsoft.com/en-us/dax/sameperiodlastyear-function-dax) under another name.
+
+### Find out why last year is empty
+
+The measure is right, and still the column is blank. Go through these four:
+
+1. **The date comes from the sales table.** `SAMEPERIODLASTYEAR ( Sales[date] )` moves the wrong dates. The filter on March 2026 sits in the date table and stays there, and no sale is in both years. Use `'Date'[Date]`.
+2. **The date table starts too late.** The function only returns [dates that exist in the column](https://learn.microsoft.com/en-us/dax/dateadd-function-dax). If your table begins on 1 January 2026, there is no 2025 to go to.
+3. **The tables are joined on a number,** such as 20260301, and the date table isn't marked. A marked table tells Power BI to drop the filter on March 2026 when the dates move. Without the mark both filters hold, and [nothing passes both](https://www.sqlbi.com/articles/mark-as-date-table/). Choose **Table tools > Mark as date table**.
+4. **The year in your slicer is a column in the sales table.** It isn't part of the date table, so nothing drops it. Take the year from the date table.
+
+An error about dates that aren't contiguous means there are holes: a filter on weekdays, or a date table that skips days.
+
+### Get the total right
+
+In a table with all of 2026, the months are right and the total says 380 this year against 180 last year. That's 111% growth, and it compares four months with a whole year.
+
+The total row has no month. So `SAMEPERIODLASTYEAR` sees the whole of 2026 and returns the whole of 2025, with May and June in it. If an `IF` in the measure blanks out the months to come, it gets harder to spot: you see 30 and 40 above a total of 180.
+
+| What the total compares | 2026 | Last year | Growth |
+|---|---|---|---|
+| This year so far with all of 2025 | 380 | 180 | +111% |
+| January to April in both years | 380 | 70 | +443% |
+| Only the months that both years have | 270 | 70 | +286% |
+
+The second is what most people think they're reading. Add a column to your date table, `Day is over = 'Date'[Date] < TODAY ()`, and let it cut this year's dates before they move:
+
+```dax
+Sales last year =
+CALCULATE ( [Sales],
+    CALCULATETABLE ( SAMEPERIODLASTYEAR ( 'Date'[Date] ), 'Date'[Day is over] = TRUE ) )
+```
+
+The total now says 70. During a month, cut this year's sales at yesterday too, or today counts on one side only. [Month to date](/blog/month-to-date-behind-plan/) goes through that column step by step, with a month that is half over.
+
+The third row is the fair one here, since the shop wasn't open last January. Retailers do the same with stores that opened during the year. Let the total visit the months one by one, and count this year only where last year has sales:
+
+```dax
+Sales in months with a last year =
+SUMX ( VALUES ( 'Date'[Year month] ),
+    IF ( NOT ISBLANK ( [Sales last year] ), [Sales] ) )
+```
+
+March and April give 270. Whichever you pick, put it in the column's name, so your team knows which one it's reading.
+
+## Do the same in Tableau
+
+Put `MONTH([Date])` on Columns, as a month's name and not as a point on a timeline, `YEAR([Date])` on Color and sales on Rows. Each year becomes a line, and the months match by name.
+
+If a month has no rows, right-click the month's header and choose [Show Missing Values](https://help.tableau.com/current/pro/desktop/en-us/missing_values.htm). For a year-over-year percentage in this view, open the calculation's menu, choose **Compute Using** and pick the year. Then it goes from year to year inside each month, and not along the months.
 
 ## Compare weeks, and plan for week 53
 
@@ -98,29 +206,74 @@ from w;
 | 2026-12-28 | 2026-W53 | 2025-12-29 | 2026-W01 |
 | 2027-01-04 | 2027-W01 | 2026-01-05 | 2026-W02 |
 
-Look at the last two rows. Week 53 is compared with a week called 2026-W01, and week 1 of 2027 with week 2 of 2026. The weekdays and the length are right, but the labels differ. If your company reports by week number, join on the number and decide in advance what week 53 meets. Either choice works if your chart says which one it made.
+Look at the last two rows. The weekdays and the length are right, but the names differ: week 1 of 2027 stands beside week 2 of 2026. Someone will ask, so decide it before they do. You have two good choices:
 
-## Decide what 29 February compares with
+- **Go back 364 days,** and name the week by its Monday instead of its number.
+- **Keep the numbers,** and say what week 53 meets. The US retail calendar [moves the long year by one week](https://nrf.com/resources/4-5-4-calendar) when it's compared with the year after, so the holidays line up. It names leaving the 53rd week out as the other way.
 
-When you subtract a year from a leap day, there's no right answer, and DuckDB picks 28 February:
+In Power BI, the classic date functions [don't know weeks](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-time-intelligence). Move the dates yourself:
+
+```dax
+Sales 52 weeks back =
+CALCULATE ( [Sales], DATESBETWEEN ( 'Date'[Date],
+    MIN ( 'Date'[Date] ) - 364, MAX ( 'Date'[Date] ) - 364 ) )
+```
+
+## Choose a partner for each day
+
+2 March 2026 is a Monday, and 2 March 2025 was a Sunday. If your shop is busy at weekends, comparing by date puts a quiet day beside a busy one. Going back 364 days keeps the weekday, but then the date moves, and Christmas Eve no longer meets Christmas Eve.
+
+| Step of the chart | Compare with | Watch for |
+|---|---|---|
+| Month, quarter, year | The same one a year earlier | A month with one more weekend |
+| Week | 364 days earlier, or the same week number | Week 53, and the names after it |
+| Day | The same date, or 364 days earlier | 29 February, weekdays, holidays |
+
+For most teams the answer is to not read single days against last year at all, and to use weeks.
+
+29 February has no right partner. DuckDB picks the 28th, as BigQuery and SQL Server do:
 
 ```sql
 select date '2028-02-29' - interval 1 year as leap_day,
        date '2028-02-28' - interval 1 year as day_before;
 ```
 
-Both columns say 2027-02-28. Join on that and one day of 2027 is used twice, so last year's total is too high by a day. We give 29 February an empty comparison instead.
+Both say 2027-02-28. So in a list of days, one day of 2027 is used twice, and the days of last February add up to a day too much. Power BI's classic functions [do the same](https://learn.microsoft.com/en-us/dax/sameperiodlastyear-function-dax) in a list of days, while the row for the whole month is right. Its newer calendars pick 1 March instead. We leave 29 February without a partner, because an empty cell raises a better question than a borrowed number.
 
-Your days also carry a weekday. 2 March 2026 is a Monday, 2 March 2025 a Sunday. For a shop with busy weekends, comparing by date puts a quiet day against a busy one. Comparing 364 days back keeps the weekday but moves the date, so a fixed holiday no longer lines up with itself.
+## Look at your own query
 
-| Step of the chart | Compare with | Watch for |
+| Your query or measure has | What it does | What to do |
 |---|---|---|
-| Month, quarter, year | the same one a year earlier | a month with one more weekend |
-| Week | 364 days earlier, or the same week number | week 53, and labels after it |
-| Day | the same date, or 364 days earlier | 29 February, weekdays, holidays |
+| `LAG ( amount, 12 )` or `LOOKUP ( ..., -12 )` | Counts rows, not months | Join on the date |
+| `ROW_NUMBER` on both years | Pairs by position | Join on the date |
+| A join on the month's number alone | Matches every earlier year, not only the last | Join on the date |
+| A year less in the join, and the week number kept | Leaves week 53 alone | Choose what it meets |
+| `- 365` | Is a day off after 29 February | Take off a year |
+| `coalesce ( last_year, 0 )` | Turns "we don't know" into "nothing sold" | Leave it empty |
+| `SAMEPERIODLASTYEAR ( Sales[date] )` | Comes back blank | Use the date table |
 
-## Test your own chart by hand
+## Test it with one sum
 
-Take a filter that leaves a gap, such as a small product in a young market, and look at the last-year line. Then check one point by hand: query last year's value for that one month and compare it with what the chart draws at that place. If they differ, your chart is matching by position, or by something else you didn't mean.
+Looking at the chart proves little, since the wrong one looks fine. Do this:
 
-In [Metrics Book](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/page-filters.ts), each point finds its partner by its own date, in a function called `pairSteps`. Months, quarters and years go by the calendar, weeks by 52 weeks, a gap in the middle of the line is an empty point, and 29 February gets an empty partner. Days compared with last year go by calendar date, so weekdays differ, and you have to read the chart by week if that matters. [The tests](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/pair-steps.test.ts) spell out each of these cases, which is a good list to borrow whatever you build with.
+1. **Add up the last-year column** for the months you show. In our example that's 30 and 40, so 70. The total row should say 70 too. If it says 180, it holds all of last year. January's last year must be empty and not 0, because the shop wasn't open.
+2. **Ask for the same months directly:** plain sales from January to April 2025, with no comparison in the query. That says 70 too.
+3. **Make a gap and do it again.** Choose a small product in a young market, so that a month has no sales this year but had some last year.
+
+Pairing by position gives 30, 40 and 50, so 120, and you've caught it. The third step catches the missing list of months. Suppose the shop had sold for 20 in February 2025. Without the list, February 2026 isn't there to meet it, and your column says 70 where last year says 90.
+
+## See how Metrics Book pairs the years
+
+We make Metrics Book, an open-source BI platform. Its charts match every point by its own date, so nobody has to get this right for each chart:
+
+- **A gap stays a gap.** A month without rows in the middle of a line is an empty point, and the months after it stay in place.
+- **Months, quarters and years go by the calendar, and weeks go back 52 weeks.** 29 February gets an empty partner.
+- **A short history shows as one.** If last year began in March, January and February have no last year, and the rest don't move up. The [tests](https://github.com/enum-studio/metrics-book/blob/v0.8.0/packages/charts/src/pair-steps.test.ts) spell out each of these cases, and are a good list to borrow.
+
+Days compared with last year go by the date, so weekdays differ and you have to read the chart by week if that matters. You can't choose to match by week number either. In Power BI you can, because its new calendars, still in preview, let you say yourself what a year and a week are.
+
+## Agree on it once
+
+Write down three choices with your team, and use them in every report: what a week is compared with, what the total covers, and what happens to a month without a partner. One line in the chart's subtitle is enough for the readers: "Same month last year, months to April."
+
+If you're about to set next year's target from last year's sales, the same questions come back with Easter added. That's [splitting a yearly target into months](/blog/split-yearly-target-into-months/).

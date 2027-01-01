@@ -120,7 +120,9 @@ stories and the pages under Tools have their parts in
 5. Take our prices from the cost page's code: `<WarehouseBill />` draws the
    BigQuery table, and `src/lib/compare-figures.test.ts` holds the ones in the text.
 6. Say "reports" or "data apps" of our own screens, "dashboard" only of others'.
-7. Write Markdown tables: each becomes one card per row on a phone.
+7. Write Markdown tables. On a phone a wide one becomes a card per row. One with
+   short cells stays a table, so a reader can still follow a column of figures:
+   keep a small example to five short columns.
 8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
    also needs a row in the header's Compare menu and in `src/links.ts`. A
    glossary term needs neither: `/glossary/` lists it by its `shelf`.
