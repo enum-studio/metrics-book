@@ -172,6 +172,7 @@ import {
 } from "../../viewer";
 import { drawnRefsOf } from "@metrics-book/charts/drawn-refs";
 import { figuresOfDrawn } from "../custom/metric-figures";
+import { BlockSkeleton } from "../skeleton";
 
 /** A metric value the number formats can draw: a number, or decimal text. */
 const numeric = (value: unknown): value is number | `${number}` =>
@@ -926,14 +927,20 @@ function SplitTable({
     );
   if (error) return without(<BlockFailure error={error} />);
   if (!answer.data || !brand.data)
-    return without(<Loading what="the table" />, held);
+    return without(
+      <BlockSkeleton what="the table" shape="table" inputs={inputs} />,
+      held,
+    );
   const narrower = undated
     ? "Narrow a filter"
     : "Narrow the period or a filter";
   const loadingRecords = records.some((record) => record.isLoading);
   // A script that does not listen has its own words for no rows, reads its
   // records with its rows and may not see a number missing.
-  if (plain && loadingRecords) return without(<Loading what="row records" />);
+  if (plain && loadingRecords)
+    return without(
+      <BlockSkeleton what="row records" shape="table" inputs={inputs} />,
+    );
   const refusal =
     script !== undefined &&
     !listens &&
@@ -944,7 +951,7 @@ function SplitTable({
         <BlockFailure error={scriptWithheld()} />
       </div>
     ) : (
-      <Loading what="the drawing" />
+      <BlockSkeleton what="the drawing" shape="table" inputs={inputs} />
     ));
   // One that names mb.onData runs on unseen, as it may still say it listens.
   if (!named && refusal !== false) return without(refusal);

@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { useMemo } from "react";
-import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { useShownTheme } from "../../../shell/theme";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
@@ -14,6 +13,7 @@ import { usePageFilters } from "../../use-filters";
 import { usePageViewer } from "../../viewer";
 import { BLOCKS } from "..";
 import { BlockFailure } from "../state";
+import { PageSkeleton } from "../skeleton";
 
 /**
  * The page a point opens, drawn in the map's panel: the same blocks, the same
@@ -58,7 +58,7 @@ export default function PointPage({ path }: { path: string }) {
       {page.error !== null ? (
         <BlockFailure error={page.error} />
       ) : page.data === undefined || filters === undefined ? (
-        <Loading what="the page" />
+        <PageSkeleton page={page.data} />
       ) : open !== undefined ? (
         <p className="text-ink-secondary">
           This page {open.needed === undefined ? "shows one" : "needs a"}{" "}

@@ -50,7 +50,7 @@ import { vars } from "../../shell/css-vars";
 import { calendarDate } from "../../shell/dates";
 import { brandQuery, type Brand } from "../../shell/brand";
 import { Explained } from "../../shell/explained";
-import { isLocked, Loading } from "../../shell/states";
+import { isLocked } from "../../shell/states";
 import { Hint } from "../../shell/hint";
 import { readable } from "../../shell/text";
 import {
@@ -120,6 +120,7 @@ import { completeColumns } from "./csv";
 import { SeeRowsButton } from "../../rows/number";
 import { pageTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
+import { BlockSkeleton } from "./skeleton";
 
 export const tileData = (
   metric: MetricRef,
@@ -534,7 +535,7 @@ function TileView({
   if (data === undefined)
     return (
       <div data-kpi-tile className="mb-kpi" {...inspectionEvents}>
-        <Loading what="the metric" />
+        <BlockSkeleton what="the metric" shape="tile" />
       </div>
     );
   const { label, governed, format, direction } = data;
@@ -1061,7 +1062,10 @@ function GroupedTiles({
     ),
     enabled: viewer != null,
   });
-  if (viewer == null) return <Loading what="the tiles" />;
+  if (viewer == null)
+    return (
+      <BlockSkeleton what="the tiles" shape="tiles" inputs={props.inputs} />
+    );
   return metrics.map((metric, index) => (
     <TileView
       key={`${String(index)} ${metric.dataset}.${metric.metric}`}
@@ -1143,7 +1147,10 @@ export default function KpiTiles(props: BlockProps) {
   if (brandError !== null) return without(<BlockFailure error={brandError} />);
   if (viewer === null && viewerFailure !== null)
     return without(<BlockFailure error={viewerFailure} />);
-  if (brand === undefined) return without(<Loading what="the tiles" />);
+  if (brand === undefined)
+    return without(
+      <BlockSkeleton what="the tiles" shape="tiles" inputs={props.inputs} />,
+    );
   const layout = brand.components.kpi_tiles.layout;
   const row = (
     <div

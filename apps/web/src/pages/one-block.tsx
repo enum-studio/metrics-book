@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { ErrorState, Loading } from "../shell/states";
+import { ErrorState } from "../shell/states";
 import { useShownTheme } from "../shell/theme";
 import { KeepsItsOwn } from "./block-address";
 import { BLOCKS } from "./blocks";
@@ -16,6 +16,7 @@ import {
 import { PageReadContext, pageReadQuery } from "./page-read";
 import { usePageFilters } from "./use-filters";
 import { usePageViewer } from "./viewer";
+import { BlockSkeleton } from "./blocks/skeleton";
 
 /**
  * One block of a page, away from it: the page's definition, then the page read
@@ -86,7 +87,7 @@ export function OneBlock({
   const theme = useShownTheme();
   if (page.isError) return <ErrorState error={page.error} />;
   if (page.data === undefined || values === undefined)
-    return <Loading what={name} />;
+    return <BlockSkeleton what={name} shape="block" />;
   return (
     // By block, so what was set on one never shows on the next in its place.
     <KeepsItsOwn key={`${page.data.path} ${place}`}>

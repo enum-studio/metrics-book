@@ -2,7 +2,7 @@ import { formatValue } from "@metrics-book/charts";
 import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { brandQuery } from "../../shell/brand";
-import { Loading, NothingDrawn } from "../../shell/states";
+import { NothingDrawn } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -16,6 +16,7 @@ import { useCsvLines } from "./block-csv";
 import { noticeQuery } from "./data";
 import { BlockFailure } from "./state";
 import { metricRef, type BlockProps } from "./types";
+import { BlockSkeleton } from "./skeleton";
 
 export const noticeData = (
   metric: MetricRef,
@@ -60,7 +61,7 @@ function Sentence({
     return <BlockFailure error={viewerFailure} />;
   const { data } = notice;
   if (data === undefined || brand === undefined)
-    return <Loading what="the notice" />;
+    return <BlockSkeleton what="the notice" shape="prose" rows={1} />;
   if (data.value === null || data.value === 0) return <NothingDrawn />;
   return (
     <p data-notice className="mb-notice">

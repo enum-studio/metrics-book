@@ -527,6 +527,8 @@ export function blockPlugin(
   drawn: DrawnChoices & {
     /** Takes the height the drawing asks for; absent, the frame keeps its own. */
     fit?: (height: number) => void;
+    /** Told once, when the script first shows something a reader can see. */
+    shows?: () => void;
     /** Told each time the script says it listens. */
     listens?: () => void;
     /** Carries later answers and choices to a drawing that listens. */
@@ -573,6 +575,7 @@ export function blockPlugin(
     choices = {},
     choose,
     fit,
+    shows,
     listens,
     stream,
     pending = false,
@@ -624,6 +627,7 @@ export function blockPlugin(
         failure: (value: unknown) => (value === true ? true : undefined),
         listening: (value: unknown) => (value === true ? true : undefined),
         undrawn: (value: unknown) => (value === true ? true : undefined),
+        shown: (value: unknown) => (value === true ? true : undefined),
         interactive: (value: unknown) => (value === true ? true : undefined),
       },
       mount(context) {
@@ -663,6 +667,11 @@ export function blockPlugin(
           listens?.();
           offer();
         });
+        // It only takes the page's own outline off the frame, so a script that
+        // says it itself gains nothing.
+        const stopShown = context.on("block.shown", () => {
+          shows?.();
+        });
         const stopUndrawn = context.on("block.undrawn", () => {
           if (stream !== undefined) stream.undrawn = true;
         });
@@ -683,6 +692,7 @@ export function blockPlugin(
         return () => {
           stop();
           stopUndrawn();
+          stopShown();
           stopInteractive();
           if (nameBus !== undefined) nameBus.closed = undefined;
           detach?.();
@@ -918,6 +928,27 @@ export function blockPlugin(
       // A resize observer that runs out of time in a frame is no fault of the script.
       context.window.addEventListener("error", event => { if (!String(event.message).startsWith("ResizeObserver loop")) context.emit("failure", true); });
       context.window.addEventListener("unhandledrejection", () => context.emit("failure", true));
+      // The page keeps its outline over this frame until the script shows
+      // something: words, a picture, a mark or a loading shape of its own. A box
+      // with nothing in it is not yet a drawing.
+      const page = context.window.document;
+      const visible = element => element !== null && (typeof element.checkVisibility !== "function" || element.checkVisibility());
+      const showing = () => {
+        if (page.body === null) return false;
+        if ([...page.body.querySelectorAll("svg *, canvas, img, video, input, select, textarea, .mb-loading")].some(visible)) return true;
+        const words = page.createTreeWalker(page.body, context.window.NodeFilter.SHOW_TEXT);
+        while (words.nextNode() !== null) {
+          const { data, parentElement } = words.currentNode;
+          if (data.trim() !== "" && parentElement !== null && parentElement.closest("script, style, template, noscript") === null && visible(parentElement)) return true;
+        }
+        return false;
+      };
+      const watching = new context.window.MutationObserver(() => {
+        if (!showing()) return;
+        watching.disconnect();
+        context.emit("shown", true);
+      });
+      watching.observe(page, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden"]});
       // mb is Metrics Book's own name in the frame; Anfra stays the SDK's.
       const action = (name, body) => context.call("block.action", {name, body});
       // As a choice: the host has heard the press before it is asked to open.

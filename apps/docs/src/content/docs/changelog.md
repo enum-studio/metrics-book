@@ -7,6 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **A block that waits shows the outline of what is coming.** Tiles, tables, charts, maps and a project's own drawings each show a shimmering shape in the block's own size, so the page does not move when the numbers arrive. Before, a drawing stood as an empty white box until its script was done.
+- **A drawing says when it has to wait.** When the query limit holds its questions back, the block says "Busy, trying again in 8 seconds." If the last try is refused too, it offers Try again. A drawing you have left, such as the last place you clicked on a map, asks nothing more.
 - **Clicking quickly through pages with drawings of their own no longer runs into the query limit.** A page whose script asks 12 to 20 questions used up a person's 60 queries a minute after a few clicks, and the next page stood empty until the minute was over. What a signed-in person's own browser asks for pages and reports now counts apart, up to 400 questions a minute. API keys, service accounts, MCP, `mb` and the public demo keep their limits, and so do a person's search and alerts.
 
 ## 0.10.0 (2026-12-31)

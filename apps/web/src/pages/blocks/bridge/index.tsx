@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import { shownName } from "../../../shell/text";
 import { bridgeQuery } from "../guide/queries";
 import {
@@ -19,6 +18,7 @@ import {
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
+import { BlockSkeleton } from "../skeleton";
 
 type Bridge = NonNullable<ReturnType<typeof useBridge>["data"]>;
 type Line = Extract<Bridge["lines"][number], { visible: true }>;
@@ -251,7 +251,7 @@ function Loaded({
   if (isHidden(bridge.error)) return <NotVisible />;
   if (bridge.error !== null) return <BlockFailure error={bridge.error} />;
   if (bridge.data === undefined || brand.data === undefined)
-    return <Loading what="the bridge" />;
+    return <BlockSkeleton what="the bridge" shape="bridge" />;
   if (bridge.data.lines.length === 0)
     return <BlockEmpty>This metric has no sum to bridge.</BlockEmpty>;
   return <Waterfall data={bridge.data} brand={brand.data} also={also} />;

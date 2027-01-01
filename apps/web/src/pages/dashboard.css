@@ -667,28 +667,42 @@
 
 /* A dashboard block's loading state is a shimmering shape of the block. A
    drawer opened from the block keeps its loading line as readable text. */
-.dashboard-metrics [data-block] [data-loading]:not(dialog *),
-.dashboard-section [data-block] [data-loading]:not(dialog *) {
+.dashboard-metrics
+  [data-block]
+  [data-loading]:not(dialog *):not(:where([data-skeleton])),
+.dashboard-section
+  [data-block]
+  [data-loading]:not(dialog *):not(:where([data-skeleton])) {
   min-block-size: var(--space-8);
   padding: 0;
   color: transparent;
 }
 
-.dashboard-metrics [data-block] [data-loading]:not(dialog *) > svg,
-.dashboard-section [data-block] [data-loading]:not(dialog *) > svg {
+.dashboard-metrics
+  [data-block]
+  [data-loading]:not(dialog *):not(:where([data-skeleton]))
+  > svg,
+.dashboard-section
+  [data-block]
+  [data-loading]:not(dialog *):not(:where([data-skeleton]))
+  > svg {
   display: none;
 }
 
-.dashboard-metrics [data-kpi-tile] > [data-loading] {
+.dashboard-metrics
+  [data-kpi-tile]
+  > [data-loading]:not(:where([data-skeleton])) {
   inline-size: 62%;
   margin-block: var(--space-2);
 }
 
 /* A chart's own height, so nothing below it moves when a step is chosen. */
-.dashboard-section [data-block="trend"] [data-loading]:not(dialog *),
+.dashboard-section
+  [data-block="trend"]
+  [data-loading]:not(dialog *):not(:where([data-skeleton])),
 .dashboard-section
   [data-block="kpi_tiles"][data-drawing]
-  [data-loading]:not(dialog *) {
+  [data-loading]:not(dialog *):not(:where([data-skeleton])) {
   min-block-size: calc(var(--space-8) * 9);
   border-radius: var(--radius-card);
 }

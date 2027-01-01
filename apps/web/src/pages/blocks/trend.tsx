@@ -33,7 +33,6 @@ import { DataRow, DataTable } from "../../shell/data-table";
 import { calendarDate } from "../../shell/dates";
 import { Explained, type Meaning } from "../../shell/explained";
 import { Select } from "../../shell/page";
-import { Loading } from "../../shell/states";
 import { readable } from "../../shell/text";
 import type { MetricRef } from "../data";
 import { partSource, useBlockRead, type PartSource } from "../page-read";
@@ -94,6 +93,7 @@ import {
 import { RowsNumber } from "../../rows/number";
 import { pageTarget, useRowsOpener, type RowsTarget } from "../../rows/open";
 import { metricRefs, type BlockProps, type Parameter } from "./types";
+import { BlockSkeleton } from "./skeleton";
 
 /** The page's filters with the trend's own range and comparison (`trendRanges`), as the page read plans them. */
 const trendFilters = (
@@ -561,11 +561,12 @@ function TrendLine({
   const figure = (whole: boolean) => {
     if (scope === null && viewerFailure !== null)
       return <BlockFailure error={viewerFailure} />;
-    if (descriptor === null) return <Loading what="the trend" />;
+    if (descriptor === null)
+      return <BlockSkeleton what="the trend" shape="trend" />;
     if (trend.error !== null) return <BlockFailure error={trend.error} />;
     if (brandError !== null) return <BlockFailure error={brandError} />;
     if (data === undefined || brand === undefined)
-      return <Loading what="the trend" />;
+      return <BlockSkeleton what="the trend" shape="trend" />;
     if (data.current.length === 0)
       return (
         // Another of its metrics may have values.

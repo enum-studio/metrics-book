@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { dateTime } from "../../../admin/ops/format";
 import type { SignedInPageViewer } from "../../viewer";
-import { Loading } from "../../../shell/states";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import {
@@ -11,6 +10,7 @@ import {
   type Action,
   type RecordEntry,
 } from "./data";
+import { BlockSkeleton } from "../skeleton";
 
 /** Who wrote it, as questions name their askers: the api names nobody to some readers. */
 const authorName = (record: RecordEntry) => record.author_name ?? "Someone";
@@ -28,7 +28,8 @@ function History({
 }) {
   const history = useQuery(historyQuery(type, id, viewer));
   if (history.error) return <BlockFailure error={history.error} />;
-  if (!history.data) return <Loading what="record history" />;
+  if (!history.data)
+    return <BlockSkeleton what="record history" shape="list" rows={2} />;
   return (
     <details open={expanded || undefined}>
       <summary>History</summary>
@@ -91,7 +92,7 @@ export function RecordList({
           ]),
   );
   if (records.error) return <BlockFailure error={records.error} />;
-  if (!records.data) return <Loading what="records" />;
+  if (!records.data) return <BlockSkeleton what="records" shape="list" />;
   if (!records.data.records.length)
     return <BlockEmpty>No records yet.</BlockEmpty>;
   return (

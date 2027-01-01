@@ -4,7 +4,7 @@ import { noEntity } from "@metrics-book/charts/page-queries";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getRouteApi, Link, Navigate } from "@tanstack/react-router";
 import { ApiError } from "../api/client";
-import { ErrorState, Loading, RefusalState } from "../shell/states";
+import { ErrorState, RefusalState } from "../shell/states";
 import { useRecordVisit } from "../home/record-visit";
 import { meQuery, useShownTheme } from "../shell/theme";
 import { useBlockArrival } from "./arrival";
@@ -86,6 +86,7 @@ import { type Member, placement, rowOf } from "./layout/placement";
 import { movable } from "./layout/typing";
 import { useLayoutWidth } from "./layout/width";
 import { QuestionsPart } from "./layout/questions-part";
+import { PageSkeleton } from "./blocks/skeleton";
 
 const route = getRouteApi("/shell/wide/pages/$");
 
@@ -324,7 +325,8 @@ export default function PageScreen() {
   if (error instanceof ApiError && error.status === 403)
     return <RefusalState error={error} />;
   if (error instanceof ApiError && error.status === 404) {
-    if (shell.isPending) return <Loading what="the page" />;
+    if (shell.isPending)
+      return <PageSkeleton page={page.data} guide={guide !== undefined} />;
     const first = firstUnder(path, shell.data);
     if (first !== undefined)
       return (
@@ -350,7 +352,7 @@ export default function PageScreen() {
     shell.data === undefined ||
     values === undefined
   )
-    return <Loading what="the page" />;
+    return <PageSkeleton page={page.data} guide={guide !== undefined} />;
   if (parameter !== null && choosing)
     return (
       <ChooseEntity
@@ -361,7 +363,8 @@ export default function PageScreen() {
       />
     );
   // The values this person last shared may still fill it.
-  if (waiting && !shared.settled) return <Loading what="the page" />;
+  if (waiting && !shared.settled)
+    return <PageSkeleton page={page.data} guide={guide !== undefined} />;
   const leave = () => {
     if (document.fullscreenElement)
       void document.exitFullscreen().then(

@@ -58,6 +58,10 @@ export const scriptWithheld = () =>
  */
 export const DRAWING_CONTRACT = "1.9";
 
+/** The height of a drawing that has not set one: its block's `height`, or 320 px. */
+export const frameHeight = (height: unknown) =>
+  typeof height === "number" ? height : 320;
+
 /**
  * The least and most height a drawing may fit itself to, in pixels. The least
  * is one line of text, so a single bar keeps no empty space below it.
