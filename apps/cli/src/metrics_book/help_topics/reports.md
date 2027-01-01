@@ -447,6 +447,7 @@ template uses built-in pages; these patterns apply to a project's own reports.
   each query's date field.
 - Every report compares with the year before: each metric is asked for again
   through `relative_period(..., interval(-1 year))`, and the report shows the
-  change.
+  change. By `week()`, use `interval(-364 day)`, 52 weeks: a year moves days
+  into another week, and can add two weeks together.
 - Acquisition and Retention also filter on the month of a customer's first
   order, a second control mapped to the cohort queries only.

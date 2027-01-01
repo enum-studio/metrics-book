@@ -17,7 +17,9 @@ import {
   rolesFromPalette,
   type ValuesQueries,
 } from "./metric-values.js";
+import { pointShift } from "./metric-values-data.js";
 import { ServiceError } from "./query.js";
+import { trendRanges } from "@metrics-book/charts/page-filters";
 import type { QueryTransforms } from "../semantic/query-input.js";
 
 const DATE = "dates.calendar_date";
@@ -81,6 +83,7 @@ function serviceWith(
   weekStarts = "monday",
   through = now.slice(0, 10),
   notes?: Parameters<typeof createMetricValuesService>[0]["notes"],
+  since = "2000-01-01",
 ) {
   const asked: { aql: string; dataset: string; input?: QueryTransforms }[] = [];
   const queries: ValuesQueries = {
@@ -98,12 +101,12 @@ function serviceWith(
                   records: members.map((member) => [
                     member ?? null,
                     through,
-                    "2000-01-01",
+                    since,
                   ]),
                 }
               : {
                   fields: ["through", "since"],
-                  records: [[through, "2000-01-01"]],
+                  records: [[through, since]],
                 },
           ),
         );
@@ -517,6 +520,251 @@ describe("the range", () => {
   });
 });
 
+describe("a week compares with a week, and a month with a month", () => {
+  const split: Page = {
+    fields: [
+      "period",
+      "member",
+      "value",
+      "comparison",
+      "period_value",
+      "period_comparison",
+      "member_value",
+      "member_comparison",
+      "total_value",
+      "total_comparison",
+    ],
+    records: [
+      ["2026-10-19", "web", "30", "20", "40", "25", "30", "21", "40", "26"],
+    ],
+  };
+  /** The shift of each comparison column of a query. */
+  const shifts = (aql: string | undefined): Record<string, string> =>
+    Object.fromEntries(
+      [
+        ...(aql ?? "").matchAll(
+          /(\w*comparison): .*relative_period\([^,]+, interval\(([^)]+)\)\)/gu,
+        ),
+      ].map(([, column = "", interval = ""]) => [column, interval]),
+    );
+
+  // The view ends on 19 October 2026, a Monday.
+  it.each([
+    ["week", "90d", "last_year", "-364 day", "-1 year", "2025-07-21"],
+    ["week", "12m", "last_year", "-364 day", "-1 year", "2024-10-28"],
+    ["week", "28d", "previous_period", "-28 day", "-28 day", "2026-08-24"],
+    ["week", "90d", "previous_period", "-91 day", "-90 day", "2026-04-20"],
+    // Whole years are 52 weeks each, so 12 months read the weeks of last year.
+    ["week", "12m", "previous_period", "-364 day", "-12 month", "2024-10-28"],
+    ["week", "24m", "previous_period", "-728 day", "-24 month", "2022-10-31"],
+    ["week", "6m", "previous_period", "-182 day", "-6 month", "2025-10-27"],
+    ["day", "28d", "last_year", "-1 year", "-1 year", "2025-09-22"],
+    ["day", "90d", "previous_period", "-90 day", "-90 day", "2026-04-23"],
+    ["month", "12m", "last_year", "-1 year", "-1 year", "2024-11-01"],
+    ["month", "12m", "previous_period", "-12 month", "-12 month", "2024-11-01"],
+    ["month", "90d", "last_year", "-1 year", "-1 year", "2025-07-01"],
+    ["month", "90d", "previous_period", "-3 month", "-90 day", "2026-04-01"],
+    ["month", "28d", "previous_period", "-1 month", "-28 day", "2026-08-01"],
+  ])(
+    "shifts a %s of %s against %s by %s, and its totals by %s",
+    async (grain, period, compare, rows, totals, first) => {
+      const { read, asked } = serviceWith(split, {
+        values: { ...VALUES, periods: [...VALUES.periods, "6m", "24m"] },
+      });
+      const answer = await read({
+        grain,
+        period,
+        compare,
+        breakdown: "channel",
+      });
+      expect(shifts(asked.at(-1)?.aql)).toEqual({
+        comparison: rows,
+        period_comparison: rows,
+        member_comparison: totals,
+        total_comparison: totals,
+      });
+      // The query shown for copying is the query that ran.
+      expect(answer.aql).toBe(asked.at(-1)?.aql);
+      expect(answer.headline.comparison).toBe("26");
+      expect(answer.breakdown?.rows[0]?.comparison).toBe("21");
+      expect(answer.series[1]?.points.at(-1)?.value).toBe(
+        grain === "month" ? null : "25",
+      );
+      // Each point names the period it read.
+      expect(answer.series[1]?.points[0]?.start).toBe(first);
+    },
+  );
+
+  it.each([
+    // The 28 days from 22 September 2026 read 22 or 23 September 2025.
+    ["2025-09-22", "last_year", "28d", "week", true, true],
+    ["2025-09-23", "last_year", "28d", "week", true, false],
+    ["2025-09-24", "last_year", "28d", "week", false, false],
+    // The 90 days from 22 July 2026 read 23 April or the day before.
+    ["2026-04-22", "previous_period", "90d", "week", true, true],
+    ["2026-04-23", "previous_period", "90d", "week", false, true],
+    ["2026-04-24", "previous_period", "90d", "week", false, false],
+    // Three months back is 22 April too.
+    ["2026-04-22", "previous_period", "90d", "month", true, true],
+    ["2026-04-23", "previous_period", "90d", "month", false, true],
+    ["2026-04-24", "previous_period", "90d", "month", false, false],
+  ])(
+    "with history from %s against %s over %s by %s compares the line: %s, the headline: %s",
+    async (since, compare, period, grain, line, headline) => {
+      const { read, asked } = serviceWith(
+        split,
+        {},
+        "2026-10-20T09:00:00Z",
+        "monday",
+        undefined,
+        undefined,
+        since,
+      );
+      await read({ grain, period, compare, breakdown: "channel" });
+      expect(Object.keys(shifts(asked.at(-1)?.aql)).sort()).toEqual(
+        [
+          ...(line ? ["comparison", "period_comparison"] : []),
+          ...(headline ? ["member_comparison", "total_comparison"] : []),
+        ].sort(),
+      );
+    },
+  );
+
+  it.each([
+    // ISO 2026 has 53 weeks: its last one starts on 28 December.
+    ["monday", "2027-01-19T09:00:00Z", "2026-12-28", "2025-12-29"],
+    ["sunday", "2027-01-19T09:00:00Z", "2026-12-27", "2025-12-28"],
+    // A leap day between the two weeks.
+    ["monday", "2024-03-20T09:00:00Z", "2024-02-26", "2023-02-27"],
+    ["sunday", "2025-02-12T09:00:00Z", "2025-02-02", "2024-02-04"],
+  ])(
+    "meets a week that starts on %s with the week 52 weeks before, as of %s",
+    async (weekStarts, now, week, before) => {
+      const { read } = serviceWith(totals("1", "1"), {}, now, weekStarts);
+      const { series } = await read({ period: "28d", grain: "week" });
+      const at = series[0]?.points.findIndex(({ start }) => start === week);
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(series[1]?.points[at ?? -1]?.start).toBe(before);
+      const starts = series[1]?.points.map(({ start }) => start) ?? [];
+      expect(new Set(starts).size).toBe(series[0]?.points.length);
+      for (const start of starts)
+        expect(new Date(start).getUTCDay()).toBe(
+          weekStarts === "sunday" ? 0 : 1,
+        );
+    },
+  );
+
+  it.each([
+    ["last_year", "prior_year"],
+    ["previous_period", "prior_period"],
+  ] as const)(
+    "reads the weeks a page's trend reads, %s",
+    async (compare, page) => {
+      const { read } = serviceWith(
+        totals("1", "1"),
+        {},
+        "2026-10-26T09:00:00Z",
+      );
+      const { series, from, to } = await read({
+        period: "28d",
+        grain: "week",
+        compare,
+      });
+      const range = { start: from, end: to };
+      const trend = trendRanges(
+        { grain: "week", window: 4 },
+        {
+          period: "last_30_days",
+          range,
+          comparison: range,
+          compare: page,
+          weekStarts: "monday",
+        },
+      );
+      expect(trend.range).toEqual(range);
+      expect(series[1]?.points[0]?.start).toBe(trend.comparison?.start);
+    },
+  );
+
+  it.each([
+    ["2026-10-03", "2026-12-31", 3, "2026-07-03", "2026-09-30"],
+    ["2026-02-01", "2026-02-28", 1, "2026-01-01", "2026-01-28"],
+    // 91 days: three months back ends on the day the period starts.
+    ["2026-01-30", "2026-04-30", 4, "2025-09-30", "2025-12-30"],
+    // 30 days over a short February, which one month back would meet.
+    ["2026-01-31", "2026-03-01", 2, "2025-11-30", "2026-01-01"],
+    ["2026-03-01", "2026-03-30", 1, "2026-02-01", "2026-02-28"],
+    ["2026-01-01", "2026-12-31", 12, "2025-01-01", "2025-12-31"],
+  ])(
+    "moves the months of %s to %s back by %i, the fewest that share no day",
+    (start, end, months, from, to) => {
+      const shift = pointShift({
+        compare: "previous_period",
+        grain: "month",
+        months: null,
+        start,
+        end,
+        previousStart: start,
+      });
+      expect(shift?.interval).toBe(`-${String(months)} month`);
+      expect([shift?.move(start), shift?.move(end)]).toEqual([from, to]);
+    },
+  );
+
+  it("names the months it reads before the 90 days to 31 December", async () => {
+    const { read, asked } = serviceWith(
+      totals("1", "1"),
+      {},
+      "2027-01-01T09:00:00Z",
+      "monday",
+      "2026-12-31",
+    );
+    const { from, to, series } = await read({
+      period: "90d",
+      grain: "month",
+      compare: "previous_period",
+    });
+    expect([from, to]).toEqual(["2026-10-03", "2026-12-31"]);
+    expect(shifts(asked.at(-1)?.aql)).toEqual({
+      comparison: "-3 month",
+      total_comparison: "-90 day",
+    });
+    expect(series[1]?.points.map(({ start }) => start)).toEqual([
+      "2026-07-01",
+      "2026-08-01",
+      "2026-09-01",
+    ]);
+  });
+
+  it.each([
+    ["week", "28d", "last_year", "2026-09-21", "2026-09-28"],
+    ["month", "90d", "previous_period", "2026-07-01", "2026-08-01"],
+  ])(
+    "keeps an opening figure's headline on the exact period by %s",
+    async (grain, period, compare, first, second) => {
+      const { read } = serviceWith(
+        {
+          fields: [
+            "period",
+            "value",
+            "comparison",
+            "total_value",
+            "total_comparison",
+          ],
+          records: [
+            [first, "90", "70", "90", "68"],
+            [second, "95", "72", "90", "68"],
+          ],
+        },
+        { tags: ["rollup:first"] },
+      );
+      const { headline, series } = await read({ period, grain, compare });
+      expect([headline.value, headline.comparison]).toEqual(["90", "68"]);
+      expect(series[1]?.points[0]?.value).toBe("70");
+    },
+  );
+});
+
 describe("the breakdown", () => {
   const page: Page = {
     fields: [
@@ -861,6 +1109,8 @@ describe("on real anfra, the sample build", () => {
     now = "2026-10-20T12:00:00Z",
     dataset = "ecommerce_sales",
     maturesAfterDays = 0,
+    /** Reads the view as a reader under row rules does, from plain queries. */
+    ruled = false,
   ) =>
     createMetricValuesService({
       catalog: {
@@ -892,6 +1142,7 @@ describe("on real anfra, the sample build", () => {
       },
       queries: {
         weekStarts: fixture.engine.weekStarts,
+        rowRuled: () => ruled,
         queryDataset: async (_, { aql, input }) => {
           const { fields, records } = await direct(aql, dataset, input);
           return pageOf({ fields, records });
@@ -1229,6 +1480,7 @@ describe("on real anfra, the sample build", () => {
           date: D,
           field: null,
           shift,
+          rowShift: shift === null || grain !== "week" ? shift : "-364 day",
           grain,
           start,
           end: "2026-10-24",
@@ -1308,6 +1560,217 @@ describe("on real anfra, the sample build", () => {
       3,
     );
   }, 60_000);
+
+  /** A metric's own weeks or months over some days, without any comparison. */
+  const alone = async (
+    metric: string,
+    grain: string,
+    from: string,
+    to: string,
+    ds: string,
+  ) =>
+    (
+      await direct(
+        `explore { dimensions { period: ${D} | ${grain}() } measures { v: ${metric} } filters { ${D} >= @${from}, ${D} <= @${to} } sorts { period asc } }`,
+        ds,
+      )
+    ).records.map(([start, value]) => ({ start, value }));
+
+  it.each([
+    ["a sum", "total_net_sales_excl_vat", "sum", "ecommerce_sales"],
+    [
+      "a closing level",
+      "latest_number_of_units_on_hand",
+      "last",
+      "ecommerce_inventory",
+    ],
+    [
+      "an opening level",
+      "opening_number_of_units_on_hand",
+      "first",
+      "ecommerce_inventory",
+    ],
+  ])(
+    "compares each week and month of %s with its own number",
+    async (_, metric, rollup, dataset) => {
+      for (const { compare, grain, through, points, line, total } of [
+        // The 90 days from 27 July to 24 October 2026, 52 weeks back.
+        {
+          compare: "last_year",
+          grain: "week",
+          through: "2026-10-24",
+          points: 13,
+          line: ["2025-07-28", "2025-10-25"],
+          total: ["2025-07-27", "2025-10-24"],
+        },
+        // And 13 weeks back, where the headline is 90 days back.
+        {
+          compare: "previous_period",
+          grain: "week",
+          through: "2026-10-24",
+          points: 13,
+          line: ["2026-04-27", "2026-07-25"],
+          total: ["2026-04-28", "2026-07-26"],
+        },
+        // By month, three months back: an opening level was there twice.
+        {
+          compare: "previous_period",
+          grain: "month",
+          through: "2026-10-24",
+          points: 4,
+          line: ["2026-04-27", "2026-07-24"],
+          total: ["2026-04-28", "2026-07-26"],
+        },
+        // The 90 days from 3 October to 31 December 2025: a closing level was.
+        {
+          compare: "previous_period",
+          grain: "month",
+          through: "2025-12-31",
+          points: 3,
+          line: ["2025-07-03", "2025-09-30"],
+          total: ["2025-07-05", "2025-10-02"],
+        },
+      ] as const) {
+        const input = { period: "90d", grain, compare };
+        const answers = [];
+        for (const ruled of [false, true])
+          answers.push(
+            await read(
+              metric,
+              [`rollup:${rollup}`],
+              input,
+              new Date(Date.parse(through) + 1.5 * 86_400_000).toISOString(),
+              dataset,
+              0,
+              ruled,
+            ),
+          );
+        const [from, to] = line;
+        const expected = await alone(metric, grain, from, to, dataset);
+        expect(expected).toHaveLength(points);
+        const exact = await direct(
+          `explore { measures { v: ${metric} } filters { ${D} >= @${total[0]}, ${D} <= @${total[1]} } }`,
+          dataset,
+        );
+        for (const answer of answers) {
+          expect(answer.through).toBe(through);
+          expect(
+            answer.series[1]?.points.map(({ start, value }) => ({
+              start,
+              value,
+            })),
+          ).toEqual(expected);
+          expect(answer.headline.comparison).toBe(exact.records[0]?.[0]);
+        }
+      }
+    },
+    60_000,
+  );
+
+  it.each([
+    ["week", "last_year"],
+    ["month", "previous_period"],
+  ])(
+    "answers the same under row rules, by %s against %s, split by a field",
+    async (grain, compare) => {
+      const answers = [];
+      for (const ruled of [false, true])
+        answers.push(
+          await read(
+            "total_net_sales_excl_vat",
+            ["rollup:sum"],
+            { period: "90d", grain, compare, breakdown: "channel" },
+            "2026-10-25T12:00:00Z",
+            "ecommerce_sales",
+            0,
+            ruled,
+          ),
+        );
+      const [plain, ruled] = answers;
+      expect(ruled?.series).toEqual(plain?.series);
+      expect(ruled?.headline).toEqual(plain?.headline);
+      expect(ruled?.breakdown).toEqual(plain?.breakdown);
+    },
+    60_000,
+  );
+
+  it.each([
+    ["a sum", "total_net_sales_excl_vat", "sum", "ecommerce_sales"],
+    [
+      "a level",
+      "latest_number_of_units_on_hand",
+      "last",
+      "ecommerce_inventory",
+    ],
+  ])(
+    "draws 12 months of %s by week the same against last year and the previous period",
+    async (_, metric, rollup, dataset) => {
+      for (const ruled of [false, true]) {
+        const answers = [];
+        for (const compare of ["last_year", "previous_period"])
+          answers.push(
+            await read(
+              metric,
+              [`rollup:${rollup}`],
+              { period: "12m", grain: "week", compare },
+              "2026-10-25T12:00:00Z",
+              dataset,
+              0,
+              ruled,
+            ),
+          );
+        const [year, previous] = answers;
+        expect(year?.series[1]?.points.at(-1)?.value).not.toBeNull();
+        expect(previous?.series).toEqual(year?.series);
+        expect(previous?.headline).toEqual(year?.headline);
+      }
+    },
+    60_000,
+  );
+
+  it.each([
+    // 29 February 2024 has no day a year later, and 29 to 31 May none in February.
+    ["-1 year", "2025-02-26", "2025-03-02", "2024-02-26", "2024-03-02"],
+    ["-3 month", "2026-05-27", "2026-06-02", "2026-02-27", "2026-03-02"],
+    ["-3 month", "2026-02-26", "2026-03-02", "2025-11-26", "2025-12-02"],
+  ])(
+    "never adds two days into one at the day grain: %s from %s to %s",
+    async (shift, start, end, from, to) => {
+      for (const [metric, dataset] of [
+        ["total_net_sales_excl_vat", "ecommerce_sales"],
+        ["latest_number_of_units_on_hand", "ecommerce_inventory"],
+      ] as const) {
+        const day = new Map(
+          (
+            await direct(
+              `explore { dimensions { period: ${D} | day() } measures { v: ${metric} } filters { ${D} >= @${from}, ${D} <= @${to} } }`,
+              dataset,
+            )
+          ).records.map(([at, value]) => [at?.slice(0, 10), value]),
+        );
+        const { fields, records } = await direct(
+          valuesAql({
+            metric,
+            date: D,
+            field: null,
+            shift,
+            rowShift: shift,
+            grain: "day",
+            start,
+            end,
+          }),
+          dataset,
+        );
+        const at = fields.indexOf("comparison");
+        const compared = records.flatMap((row) =>
+          row[at] == null ? [] : [row[at]],
+        );
+        expect(compared.length).toBeGreaterThan(2);
+        for (const value of compared)
+          expect([...day.values()], `${metric} ${value}`).toContain(value);
+      }
+    },
+  );
 
   it("recalculates a ratio over the range and never averages the points", async () => {
     const metric = "average_order_value_excl_vat";

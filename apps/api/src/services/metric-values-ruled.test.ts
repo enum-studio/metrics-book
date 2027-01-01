@@ -7,6 +7,8 @@ const dateOf = (cell: unknown) =>
   typeof cell === "string" ? cell.slice(0, 10) : null;
 const lastYear = (date: string) =>
   `${String(Number(date.slice(0, 4)) - 1)}${date.slice(4)}`;
+const back = (days: number) => (date: string) =>
+  new Date(Date.parse(date) - days * 86_400_000).toISOString().slice(0, 10);
 
 /** Answers each plain query from `answers` by its window and dimensions. */
 function view(
@@ -29,6 +31,7 @@ function view(
     buckets: ["2026-08-01", "2026-09-01"],
     dateOf,
     shifted: lastYear,
+    rowShifted: over.shifted === undefined ? lastYear : over.shifted,
     periodTotals: true,
     ...over,
   };
@@ -196,14 +199,170 @@ describe("a metric's values under row rules", () => {
         start: "2026-09-07",
         end: "2026-09-13",
         buckets: ["2026-09-07"],
-        shifted: (date) =>
-          new Date(Date.parse(date) - 7 * 86_400_000)
-            .toISOString()
-            .slice(0, 10),
+        shifted: back(7),
       },
     );
     expect((await read()).records).toEqual([
       ["2026-09-07", "5", "3", "5", "3"],
+    ]);
+  });
+
+  it("compares weeks 52 weeks back and the totals with the exact year before", async () => {
+    // Two weeks and a part of a third, split by country.
+    const { asked, read } = view(
+      (aql) => {
+        const now = aql.includes("@2026-09-07");
+        const weeks = now
+          ? ["2026-09-07", "2026-09-14", "2026-09-21"]
+          : ["2025-09-08", "2025-09-15", "2025-09-22"];
+        const split = aql.includes("member:");
+        const value = (index: number) => String((now ? 10 : 5) + index);
+        if (aql.includes("period:"))
+          return {
+            fields: ["period", ...(split ? ["member"] : []), "value"],
+            records: weeks.map((week, index) => [
+              week,
+              ...(split ? ["DK"] : []),
+              value(index),
+            ]),
+          };
+        return {
+          fields: [...(split ? ["member"] : []), "value"],
+          records: [[...(split ? ["DK"] : []), now ? "33" : "17"]],
+        };
+      },
+      {
+        grain: "week",
+        start: "2026-09-07",
+        end: "2026-09-22",
+        buckets: ["2026-09-07", "2026-09-14", "2026-09-21"],
+        rowShifted: back(364),
+      },
+    );
+    const { records } = await read();
+    expect(records).toEqual([
+      ["2026-09-07", "DK", "10", "5", "33", "17", "10", "5", "33", "17"],
+      ["2026-09-14", "DK", "11", "6", "33", "17", "11", "6", "33", "17"],
+      ["2026-09-21", "DK", "12", "7", "33", "17", "12", "7", "33", "17"],
+    ]);
+    const earlier = asked.filter((aql) => aql.includes("@2025-"));
+    expect(earlier).toHaveLength(4);
+    for (const aql of earlier)
+      expect(aql).toContain(
+        aql.includes("period:")
+          ? `${DATE} >= @2025-09-08, ${DATE} <= @2025-09-23`
+          : `${DATE} >= @2025-09-07, ${DATE} <= @2025-09-22`,
+      );
+  });
+
+  it("compares months with whole months back and the totals with the exact days", async () => {
+    const { asked, read } = view(
+      (aql) => {
+        const now = aql.includes("@2026-10-03");
+        return aql.includes("period:")
+          ? {
+              fields: ["period", "value"],
+              records: now
+                ? [
+                    ["2026-10-01", "10"],
+                    ["2026-11-01", "11"],
+                    ["2026-12-01", "12"],
+                  ]
+                : [
+                    ["2026-07-01", "7"],
+                    ["2026-08-01", "8"],
+                    ["2026-09-01", "9"],
+                  ],
+            }
+          : { fields: ["value"], records: [[now ? "33" : "25"]] };
+      },
+      {
+        field: null,
+        start: "2026-10-03",
+        end: "2026-12-31",
+        buckets: ["2026-10-01", "2026-11-01", "2026-12-01"],
+        shifted: back(90),
+        rowShifted: monthsBack(3),
+      },
+    );
+    expect((await read()).records).toEqual([
+      ["2026-10-01", "10", "7", "33", "25"],
+      ["2026-11-01", "11", "8", "33", "25"],
+      ["2026-12-01", "12", "9", "33", "25"],
+    ]);
+    const windows = asked.flatMap((aql) =>
+      aql.includes("@2026-10-03")
+        ? []
+        : [/filters \{ (.*?) \}/u.exec(aql)?.[1]],
+    );
+    expect(windows).toEqual([
+      `${DATE} >= @2026-07-03, ${DATE} <= @2026-09-30`,
+      `${DATE} >= @2026-07-05, ${DATE} <= @2026-10-02`,
+    ]);
+  });
+
+  it.each([
+    ["the line alone", { shifted: null, rowShifted: back(364) }, ["3", null]],
+    ["the totals alone", { shifted: lastYear, rowShifted: null }, [null, "4"]],
+  ])(
+    "compares %s when only its history is whole",
+    async (_, over, expected) => {
+      const { asked, read } = view(
+        (aql) => {
+          const now = aql.includes("@2026-09-07");
+          return aql.includes("period:")
+            ? {
+                fields: ["period", "value"],
+                records: [[now ? "2026-09-07" : "2025-09-08", now ? "5" : "3"]],
+              }
+            : { fields: ["value"], records: [[now ? "5" : "4"]] };
+        },
+        {
+          field: null,
+          grain: "week",
+          start: "2026-09-07",
+          end: "2026-09-13",
+          buckets: ["2026-09-07"],
+          ...over,
+        },
+      );
+      const { records } = await read();
+      expect([records[0]?.[2], records[0]?.[4]]).toEqual(expected);
+      expect(asked).toHaveLength(3);
+    },
+  );
+
+  it("keeps a total whose only rows are on a day the whole weeks leave out", async () => {
+    // Sunday 7 September 2025 is in the exact year before, not in its weeks.
+    const { read } = view(
+      (aql) => {
+        if (aql.includes("period:"))
+          return {
+            fields: ["period", "member", "value"],
+            records: aql.includes("@2026-09-07")
+              ? [["2026-09-07", "DK", "5"]]
+              : [],
+          };
+        const now = aql.includes("@2026-09-07");
+        return aql.includes("member:")
+          ? {
+              fields: ["member", "value"],
+              records: [now ? ["DK", "5"] : ["SE", "4"]],
+            }
+          : { fields: ["value"], records: [[now ? "5" : "4"]] };
+      },
+      {
+        grain: "week",
+        start: "2026-09-07",
+        end: "2026-09-13",
+        buckets: ["2026-09-07"],
+        rowShifted: back(364),
+        periodTotals: false,
+      },
+    );
+    expect((await read()).records).toEqual([
+      ["2026-09-07", "DK", "5", null, "5", "4", "5", null],
+      [null, "SE", null, null, "5", "4", null, "4"],
     ]);
   });
 

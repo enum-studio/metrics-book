@@ -14,6 +14,7 @@ const view = {
   start: "2026-08-01",
   end: "2026-09-30",
 } as const;
+const lastYear = { shift: "-1 year", rowShift: "-1 year" };
 
 describe("the query a values answer shows", () => {
   it("writes a member as the AQL literal of its type", () => {
@@ -53,15 +54,17 @@ describe("the query a values answer shows", () => {
 
   it("filters the one values query by the picked member, beside its dates", () => {
     const filter = memberFilter(COUNTRY, "DK");
-    const shown = valuesAql({ ...view, shift: "-1 year", filter });
+    const shown = valuesAql({ ...view, ...lastYear, filter });
     expect(shown).toContain(
       `filters { ${DATE} >= @2026-08-01, ${DATE} <= @2026-09-30, ${COUNTRY} == 'DK' }`,
     );
     // Without a member it is the query the service sends.
-    expect(valuesAql({ ...view, shift: "-1 year" })).toBe(
-      valuesAql({ ...view, shift: "-1 year", filter: null }),
+    expect(valuesAql({ ...view, ...lastYear })).toBe(
+      valuesAql({ ...view, ...lastYear, filter: null }),
     );
-    expect(valuesAql({ ...view, shift: null })).not.toContain("== 'DK'");
+    expect(valuesAql({ ...view, shift: null, rowShift: null })).not.toContain(
+      "== 'DK'",
+    );
   });
 
   it("shows under row rules the plain query ruledRows asks first, member and all", async () => {
@@ -76,6 +79,7 @@ describe("the query a values answer shows", () => {
       buckets: ["2026-08-01", "2026-09-01"],
       dateOf: () => null,
       shifted: null,
+      rowShifted: null,
       periodTotals: true,
     });
     expect(ruledViewAql(view)).toBe(asked[0]);
