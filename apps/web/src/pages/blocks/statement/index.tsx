@@ -2,7 +2,6 @@ import { partNames } from "@metrics-book/charts/page-queries";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import {
   cssString,
   issuedOn,
@@ -15,6 +14,7 @@ import type { BlockProps } from "../types";
 import { statementData, statementQuery } from "./data";
 import { usePageNameOf } from "../../value-names";
 import "./statement.css";
+import { BlockSkeleton } from "../skeleton";
 
 /** A statement identifies the entity and period; the page's sections are its contents. */
 export default function Statement(props: BlockProps) {
@@ -33,7 +33,8 @@ function LabeledStatement(props: BlockProps) {
   );
   const label = useQuery(read === null ? { ...query, enabled: false } : query);
   if (label.error) return <BlockFailure error={label.error} />;
-  if (!label.data) return <Loading what="the entity name" />;
+  if (!label.data)
+    return <BlockSkeleton what="the entity name" shape="prose" rows={2} />;
   return <StatementHeader {...label.data} />;
 }
 

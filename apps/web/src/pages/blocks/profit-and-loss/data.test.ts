@@ -37,7 +37,7 @@ it("says no total before a day is complete, where a count of no days would read 
   const inputs = {
     lines: metrics.map((metric) => ({ metric: { metric, dataset: "shop" } })),
   };
-  const read = (today: string, through: string) =>
+  const read = (period: string, today: string, through: string) =>
     new QueryClient().query(
       statementQuery(
         inputs,
@@ -45,7 +45,7 @@ it("says no total before a day is complete, where a count of no days would read 
           "profit_and_loss",
           inputs,
           pageFilters(
-            [{ name: "period", kind: "period", default: "month_to_date" }],
+            [{ name: "period", kind: "period", default: period }],
             {},
             { today, through, weekStarts: "monday" },
           ),
@@ -66,8 +66,10 @@ it("says no total before a day is complete, where a count of no days would read 
         undefined,
       ),
     );
-  const first = await read("2026-12-01", "2026-11-30");
+  const first = await read("today", "2026-12-01", "2026-11-30");
   expect(first.current).toEqual([null, null]);
   // With a complete day, no orders is a number like any other.
-  expect((await read("2026-12-05", "2026-12-04")).current).toEqual([0, null]);
+  expect(
+    (await read("month_to_date", "2026-12-05", "2026-12-04")).current,
+  ).toEqual([0, null]);
 });

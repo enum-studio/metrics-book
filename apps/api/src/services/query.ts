@@ -250,6 +250,11 @@ export type QueryDeps = {
   logger?: Logger;
   evidence?: QueryEvidence;
   limiter: RateLimiter;
+  /**
+   * Counts what a signed-in person's own browser asks through the query route
+   * (pageQuestioner). Absent, those questions stay on `limiter`.
+   */
+  pageQuestions?: Pick<RateLimiter, "take">;
   /** PUBLIC_BASE_URL, for the link an answer carries. */
   publicBaseUrl: URL;
   /** What the project serves; the answer's link follows it. */
@@ -580,6 +585,11 @@ export interface QueryService {
         fields: readonly string[],
         decided: StoredMasking | null,
       ) => (row: readonly (string | boolean | null)[]) => boolean;
+      /**
+       * From the query route alone (rest/query.ts), for every caller of it:
+       * the question may draw on a browser's own count (pageQuestioner).
+       */
+      overRest?: true;
       /** From prepayRead: the caller already paid this query's token. */
       prepaid?: PrepaidRead;
       /**
@@ -718,6 +728,24 @@ export const readsInBrowser = (principal: Principal) =>
   principal.kind === "person" &&
   principal.via === "browser" &&
   principal.connection?.kind === "session";
+
+/**
+ * Whose count a question of the query route draws on when it is a signed-in
+ * person's own browser asking: the person, under a name of its own in the
+ * ordinary bucket, as their record reads have (records.ts). Undefined for
+ * every other caller, who pays the query bucket: an API key, an OAuth token
+ * (MCP, `mb`), a service account, a visitor, a guest, a page export and an app's read.
+ * Only what the credential proved decides, never a header or a field of the
+ * request. An impersonated question counts for the person it reads as.
+ */
+export const pageQuestioner = (principal: Principal): Principal | undefined =>
+  readsInBrowser(principal) &&
+  principal.page_export === undefined &&
+  principal.app_read === undefined &&
+  principal.alert_test === undefined &&
+  principal.guest === undefined
+    ? { ...principal, id: `questions:${principal.id}` }
+    : undefined;
 
 /**
  * Takes the read's opening token and returns the receipt its batches draw
@@ -3482,14 +3510,23 @@ export function createQueryService(deps: QueryDeps): QueryService {
   async function takeRate(
     principal: Principal,
     deny: (reason: string, error: ServiceError) => Promise<never>,
+    overRest = false,
   ) {
+    const { pageQuestions } = deps;
+    const questioner =
+      overRest && pageQuestions !== undefined
+        ? pageQuestioner(principal)
+        : undefined;
     let taken: Awaited<ReturnType<RateLimiter["take"]>>;
     try {
-      taken = await limiter.take(
-        principal.alert_test?.actor ?? principal,
-        "query",
-        "dataset_query",
-      );
+      taken =
+        questioner !== undefined && pageQuestions !== undefined
+          ? await pageQuestions.take(questioner, "query", "dataset_query")
+          : await limiter.take(
+              principal.alert_test?.actor ?? principal,
+              "query",
+              "dataset_query",
+            );
     } catch (cause) {
       return deny("rate_limit_unavailable", unavailable(cause));
     }
@@ -3528,10 +3565,12 @@ export function createQueryService(deps: QueryDeps): QueryService {
     begun?: QueryLog,
     /** A page or goals read's shared row policy check (readShare). */
     rowPolicy: (dataset: string) => Promise<boolean> = rowPolicyMatches,
+    /** A question of the query route (takeRate). */
+    overRest = false,
   ): Promise<void> {
     const deny = (reason: string, answer: ServiceError) =>
       refuse(principal, requestId, auditAction, name, reason, answer, log);
-    if (!counted) await takeRate(principal, deny);
+    if (!counted) await takeRate(principal, deny, overRest);
 
     let reason: string;
     try {
@@ -4561,6 +4600,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
         fromGit,
         tally,
         keepRows,
+        overRest,
         prepaid,
         okWritten,
         anfraGate,
@@ -4665,6 +4705,7 @@ export function createQueryService(deps: QueryDeps): QueryService {
             log,
             log,
             readShare(prepaid, principal)?.rowPolicy,
+            overRest,
           );
           const rules = resolvedRowRules(catalog, principal, dataset);
           const rowScope = rowScopeFingerprint(catalog, principal, dataset);

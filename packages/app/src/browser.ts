@@ -118,7 +118,16 @@ export type ReadAnswer = {
   /** Whose numbers these are: their rows, their masks. */
   for: { kind: "person" | "service_account"; id: string };
   /** The days the numbers cover, or null where no metric of the read has a date. */
-  period: { name: string; from: string; to: string } | null;
+  period: {
+    name: string;
+    from: string;
+    to: string;
+    /**
+     * There where a period to date has no complete day yet, so the days are those
+     * of the one before it: why, as a sentence to show beside them.
+     */
+    stepped_back?: string;
+  } | null;
   columns: readonly ReadColumn[];
   /** One object a row, by column name. A read without `rows` has one. */
   rows: readonly Readonly<Record<string, ReadCell>>[];

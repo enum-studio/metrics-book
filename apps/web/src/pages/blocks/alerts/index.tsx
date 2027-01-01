@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { paths } from "../../../api/schema";
 import { brandQuery } from "../../../shell/brand";
 import { periodLabel } from "../../../shell/dates";
-import { Loading, NothingDrawn } from "../../../shell/states";
+import { NothingDrawn } from "../../../shell/states";
 import { readable, sentence } from "../../../shell/text";
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
@@ -14,6 +14,7 @@ import { usePageViewer, type SignedInPageViewer } from "../../viewer";
 import type { BlockProps } from "../types";
 import { alertsQuery as alertsData } from "./data";
 import { usePageNameOf } from "../../value-names";
+import { BlockSkeleton } from "../skeleton";
 export { alertsData };
 
 type Alert =
@@ -170,7 +171,7 @@ function Evaluated({
   if (error !== null) return <BlockFailure error={error} />;
   if (brandError !== null) return <BlockFailure error={brandError} />;
   if (data === undefined || brand === undefined)
-    return <Loading what="the alerts" />;
+    return <BlockSkeleton what="the alerts" shape="list" />;
   const groups = data.alerts.flatMap((alert) =>
     alert.groups.map((group) => ({ ...alert, group })),
   );
@@ -232,6 +233,7 @@ export default function Alerts({ inputs }: BlockProps) {
       </section>
     );
   if (viewer === null || viewer === "anonymous") return <NothingDrawn />;
-  if (viewer === undefined) return <Loading what="the alerts" />;
+  if (viewer === undefined)
+    return <BlockSkeleton what="the alerts" shape="list" />;
   return <Evaluated rules={rules} viewer={viewer} />;
 }

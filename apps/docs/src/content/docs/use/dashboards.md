@@ -9,7 +9,7 @@ jobs: [{ title: Change a data app's period, line: Open a data app and pick the m
 
 ## Pick the period you want to read
 
-A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. A number beside its plan is the exception: both end on the last complete day, and the page says which. Your team chose the period a page opens on.
+A data app is a page built for one job your team does, on your company's metrics. Its filter bar sits at the top. The period chip sets the days every number covers. It runs from Today to Last year, with Month to date and Last 30 days in between. A period that is still running includes today so far, and the chip shows its dates. On the first day of a month, Month to date shows the whole month before, and the page says why, as do a block kept in Your space and an answer of Ask AI. Week, Quarter and Year to date do the same. A number beside its plan is the exception: both end on the last complete day, and the page says which. Your team chose the period a page opens on.
 
 ## Compare it with the period before or last year
 
@@ -41,3 +41,5 @@ Select a headline number to open its metric's full page: what it measures, how i
 A large number in a table is short, such as 9.03M. Point at it to read the full number, or press **View large** to see them all in full.
 
 "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/docs/use/alerts/).
+
+When the filter bar is short of room, its buttons stand behind the one with three dots, and chips leave out dates. Point at a chip to read them.

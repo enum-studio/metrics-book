@@ -215,6 +215,7 @@ import { createQueryResultStore } from "./services/query-results-store.js";
 import {
   assistantRequestLimiter,
   createRateLimiter,
+  pageQuestionLimiter,
   QUERY_RATE_LIMIT,
 } from "./services/rate-limit.js";
 import { loadOpsBudgets } from "./ops/load-budgets.js";
@@ -452,6 +453,10 @@ const limiter = timeService(
   }),
   "rate_limit",
 );
+const pageQuestions = timeService(
+  pageQuestionLimiter(limiterPool),
+  "rate_limit",
+);
 const monitoring = createMonitoringClient(
   config.victoriaMetricsUrl,
   undefined,
@@ -493,6 +498,7 @@ const ops = createOpsRuntime({
   authorizer,
   audit,
   limiter,
+  pageQuestions,
   catalog,
   logger,
 });

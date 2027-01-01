@@ -1,11 +1,11 @@
 import { Suspense, useCallback, useMemo, useRef } from "react";
-import { Loading } from "../../../shell/states";
 import {
   DrawnMarks,
   type DrawnChoices,
   type DrawnFigures,
 } from "../drawn-marks";
 import type { BlockProps } from "../types";
+import { BlockSkeleton } from "../skeleton";
 
 /**
  * The same object for as long as it holds the same: the table builds these
@@ -53,7 +53,11 @@ export function DrawnTable({
     [],
   );
   return (
-    <Suspense fallback={<Loading what="the drawing" />}>
+    <Suspense
+      fallback={
+        <BlockSkeleton what="the drawing" shape="table" inputs={given.inputs} />
+      }
+    >
       <DrawnMarks
         {...props}
         {...given}

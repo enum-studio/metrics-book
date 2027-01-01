@@ -55,6 +55,8 @@ export function createOpsRuntime(deps: {
   authorizer: Authorizer;
   audit: AuditLog;
   limiter: RateLimiter;
+  /** Counts the questions of a person's own browser (QueryDeps). */
+  pageQuestions?: Pick<RateLimiter, "take">;
   catalog: DatasetCatalog;
   /** MB_APP_SERVER_READS_PER_MINUTE; its default without one (auth/api-keys.ts). */
   appServerReadsPerMinute?: number;
@@ -322,6 +324,7 @@ export function createOpsRuntime(deps: {
         authorizer: deps.authorizer,
         audit: deps.audit,
         limiter: deps.limiter,
+        ...(deps.pageQuestions && { pageQuestions: deps.pageQuestions }),
         catalog: deps.catalog,
         engine,
         compiledSql,

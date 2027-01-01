@@ -273,7 +273,11 @@ The answer has `columns` (label, unit, direction), `rows` (each value as stored,
 `short` and `full`), `period`, `withheld`, `masked`, `complete`, `freshness` and
 `for`, which names whose numbers they are. A date stays `YYYY-MM-DD`. `period` is one of
 `today`, `yesterday`, `week_to_date`, `month_to_date`, `quarter_to_date`, `year_to_date`,
-`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`. Over HTTP it is
+`last_7_days`, `last_30_days`, `last_month`, `last_quarter` or `last_year`, and the
+answer's `period` has its `name`, `from` and `to`. A period to date with no complete day
+yet, as on its first day, covers the whole one before it, as on a page, and `stepped_back`
+then says why: "January has no complete day yet, so this is December." Show those dates or
+that sentence, never the period's name alone. Over HTTP it is
 `POST /api/v1/apps/<app>/reads/<read>` with `{}` or `keys`, `filters` and `period`, and
 for a person the header `metrics-book-person` with their token.
 

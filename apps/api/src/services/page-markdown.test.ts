@@ -1962,7 +1962,7 @@ describe("a table of several datasets", () => {
     expect(whole.join()).not.toContain("filters");
   });
 
-  it("keeps the rows and their actuals on a period's first day, with the plan's cells empty", async () => {
+  it("keeps the rows and their actuals while no day is complete, with the plan's cells empty", async () => {
     const { markdown, reads } = joinedReader(answers);
     const text = await markdown(
       principal,
@@ -1975,7 +1975,7 @@ describe("a table of several datasets", () => {
         }),
         days: { today: "2026-12-01", through: "2026-11-30" },
       },
-      { period: "month_to_date" },
+      { period: "today" },
     );
     const sent = reads.flatMap(({ input }) =>
       input.aql === "" ? [] : input.aql,
@@ -3403,7 +3403,7 @@ it("says no total of a statement before a day is complete, where a count of no d
       },
     };
   };
-  const read = (today: string, through: string) =>
+  const read = (period: string, today: string, through: string) =>
     markdown(
       principal,
       {
@@ -3425,15 +3425,17 @@ it("says no total of a statement before a day is complete, where a count of no d
           },
         ],
       },
-      { period: "month_to_date" },
+      { period },
     );
   const row = (text: string) =>
     text.split("\n").find((line) => line.startsWith("| orders |"));
-  const first = await read("2026-12-01", "2026-11-30");
+  const first = await read("today", "2026-12-01", "2026-11-30");
   expect(row(first)).toMatch(/^\| orders \|[ |]*$/u);
   expect(first).toContain("No complete day to compare with the plan yet.");
   // With a complete day, no orders is a number like any other.
-  expect(row(await read("2026-12-05", "2026-12-04"))).toMatch(/\| 0/u);
+  expect(row(await read("month_to_date", "2026-12-05", "2026-12-04"))).toMatch(
+    /\| 0/u,
+  );
 });
 
 /** A page read that plans `asks` and answers each as `answerOf` says. */
@@ -4514,8 +4516,49 @@ it("ends a plan and its actual on the last complete day, and says which", async 
   const over = await read("2026-12-01", "2026-11-30", "last_month");
   expect(over).not.toMatch(/to 2026-11-30\)|last complete day of their/u);
   expect(sent.join()).toContain("@2026-11-30");
-  // On a period's first day there is nothing to compare yet.
-  const first = await read("2026-12-01", "2026-11-30");
+  // Today alone has nothing to compare yet.
+  const first = await read("2026-12-01", "2026-11-30", "today");
   expect(first).toContain("No complete day to compare with the plan yet.");
   expect(first).toMatch(/\(no complete day yet\)/u);
+  // A month to date on its first day is the month before, with its whole plan.
+  const back = await read("2026-12-01", "2026-11-30");
+  expect(back).not.toMatch(
+    /no complete day yet\)|last complete day of their/iu,
+  );
+  expect(sent.join()).toContain("@2026-11-30");
+  expect(sent.join()).not.toContain("@2026-12-01");
+});
+
+it("says which month a month to date covers on its first day, and why", async () => {
+  const { markdown } = reader();
+  const read = (today: string, through: string, period: string) =>
+    markdown(
+      principal,
+      {
+        ...page,
+        days: { today, through },
+        sections: [
+          {
+            blocks: [
+              {
+                kpi_tiles: {
+                  metrics: [{ metric: "net_sales", dataset: "sales" }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { period },
+    );
+  const words = "January has no complete day yet, so this is December.";
+  expect(await read("2027-01-01", "2026-12-31", "month_to_date")).toContain(
+    `Period: 2026-12-01 to 2026-12-31. ${words} Compare: `,
+  );
+  for (const [today, through, period] of [
+    ["2027-01-02", "2027-01-01", "month_to_date"],
+    ["2027-01-01", "2026-12-31", "last_month"],
+    ["2027-01-01", "2026-12-31", "today"],
+  ] as const)
+    expect(await read(today, through, period)).not.toContain("so this is");
 });

@@ -42,7 +42,6 @@ import {
 } from "../../../charts/map-layout";
 import { Hint } from "../../../shell/hint";
 import { Explained, type Meaning } from "../../../shell/explained";
-import { Loading } from "../../../shell/states";
 import { useBlockView } from "../../block-choices";
 import { Presenting } from "../../preview-context";
 import { BlockReach, useReachClaim } from "../../reach";
@@ -57,6 +56,7 @@ import { EVERYWHERE, everyPoint, shownPlace, type Place } from "./place";
 import { PlacePicker } from "./place-picker";
 import { HeatSwitch } from "./heat";
 import "./city.css";
+import { BlockSkeleton } from "../skeleton";
 
 const CityMap = lazy(() => import("../../../charts/city/map"));
 
@@ -636,7 +636,7 @@ export function City({
             fallback={
               // A page is not settled, so not exported, while its map's code loads.
               <div data-custom-settled="pending" className="city-loading">
-                <Loading what="the map" />
+                <BlockSkeleton what="the map" shape="map" height="fill" />
               </div>
             }
           >

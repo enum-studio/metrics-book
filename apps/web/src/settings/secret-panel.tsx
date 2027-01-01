@@ -79,7 +79,13 @@ function codeIn(text: string) {
 }
 
 /** Text from secrets.yml with its `code` as code: nothing in it is ever HTML. */
-function Words({ text, links = false }: { text: string; links?: boolean }) {
+export function Words({
+  text,
+  links = false,
+}: {
+  text: string;
+  links?: boolean;
+}) {
   const parts = codeIn(text);
   return parts.map((part, index) =>
     index % 2 === 1 ? (

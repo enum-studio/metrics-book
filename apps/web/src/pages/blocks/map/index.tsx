@@ -30,7 +30,6 @@ import {
 import { useNamedPoints } from "./names";
 import { brandQuery } from "../../../shell/brand";
 import { Explained } from "../../../shell/explained";
-import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { otherPageSearch, pagesSearch } from "../../../url-state";
 import { trendComparisonName } from "../../filters";
@@ -56,6 +55,7 @@ import { EVERYWHERE, MAP_PLACE, mapPlaces, shownPlace } from "./place";
 import { PlacePicker } from "./place-picker";
 import { mapNotes, pointPage, valueText } from "./point";
 import { drawsStreets, streetsQuery } from "./streets";
+import { BlockSkeleton } from "../skeleton";
 
 // The chart, its chart types and the basemap load only when a map draws.
 const MapChart = lazy(() => import("../../../charts/map"));
@@ -209,7 +209,7 @@ export default function MapBlock(props: BlockProps) {
   const waiting = (
     // A page is not settled, so not exported, while its map's code loads.
     <div data-custom-settled="pending">
-      <Loading what="the map" />
+      <BlockSkeleton what="the map" shape="map" />
     </div>
   );
   if (tiles === undefined) return waiting;
@@ -370,7 +370,7 @@ function PlainMap(
     // heat it has stays until the next one is read, as the points do.
     (heat?.pending === true && heat.answer === undefined)
   )
-    return <Loading what="the map" />;
+    return <BlockSkeleton what="the map" shape="map" />;
   const csv =
     typeof inputs.csv === "boolean" ? inputs.csv : (page?.csv ?? true);
   const colour = choice === "category" ? "category" : "value";
@@ -558,7 +558,7 @@ function PlainMap(
                     fallback={
                       // A page is not settled, so not exported, while its map's code loads.
                       <div data-custom-settled="pending">
-                        <Loading what="the map" />
+                        <BlockSkeleton what="the map" shape="map" />
                       </div>
                     }
                   >

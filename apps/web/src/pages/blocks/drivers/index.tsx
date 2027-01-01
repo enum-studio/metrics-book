@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { CatalogMetricName } from "../../../catalog/metric/metric-name";
 import { MetricLink } from "../../../catalog/metric/sheet-link";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import { pointsText, shownName } from "../../../shell/text";
 import { driversQuery } from "../guide/queries";
 import {
@@ -19,6 +18,7 @@ import {
 import { useCsvLines } from "../block-csv";
 import { BlockEmpty, BlockFailure } from "../state";
 import { metricRef, type BlockProps } from "../types";
+import { BlockSkeleton } from "../skeleton";
 
 type Drivers = NonNullable<ReturnType<typeof useDrivers>["data"]>;
 type Term = Extract<Drivers["terms"][number], { visible: true }>;
@@ -216,7 +216,7 @@ function Loaded({
   if (isHidden(drivers.error)) return <NotVisible />;
   if (drivers.error !== null) return <BlockFailure error={drivers.error} />;
   if (drivers.data === undefined || brand.data === undefined)
-    return <Loading what="what moved it" />;
+    return <BlockSkeleton what="what moved it" shape="bars" />;
   if (drivers.data.terms.length === 0 && drivers.data.influences.length === 0)
     return <BlockEmpty>This metric has no product to explain.</BlockEmpty>;
   return <Answer data={drivers.data} brand={brand.data} also={also} />;

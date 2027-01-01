@@ -728,6 +728,78 @@ it("reads a metric's values under the reader's row rules: their country's number
   });
 });
 
+type ValuesRead = (
+  markets: string[],
+  input: ValuesInput,
+) => ReturnType<ReturnType<typeof createMetricValuesService>["read"]>;
+/**
+ * A view's comparison for a reader of Denmark, one of Sweden and one of both:
+ * each has one of their own, the two differ, and together they are what the
+ * reader of both reads, in the headline and in each point of the line.
+ */
+async function comparesOwnRowsOnly(read: ValuesRead, view: ValuesInput) {
+  const comparison = (answer: Awaited<ReturnType<ValuesRead>>) =>
+    answer.series.find(({ name }) => name === "comparison")?.points ?? [];
+  const number = (value: string | null | undefined) => Number(value ?? 0);
+  const countries = ["DK", "SE"];
+  for (const breakdown of ["none", "country"]) {
+    const input = { ...view, breakdown };
+    const denmark = await read(["DK"], input);
+    const sweden = await read(["SE"], input);
+    const both = await read(countries, input);
+    const where = JSON.stringify(input);
+    for (const answer of [denmark, sweden, both]) {
+      expect(answer.headline.comparison, where).not.toBeNull();
+      expect(
+        comparison(answer).some(({ value }) => value !== null),
+        where,
+      ).toBe(true);
+      expect(answer.aql).not.toContain("of_all");
+      expect(answer.aql).not.toContain("relative_period");
+    }
+    expect(denmark.headline.comparison, where).not.toBe(
+      sweden.headline.comparison,
+    );
+    expect(comparison(denmark), where).not.toEqual(comparison(sweden));
+    expect(number(both.headline.comparison), where).toBeCloseTo(
+      number(denmark.headline.comparison) + number(sweden.headline.comparison),
+      2,
+    );
+    expect(comparison(both).length, where).toBeGreaterThan(1);
+    comparison(both).forEach(({ start, value }, at) => {
+      const [dk, se] = [denmark, sweden].map((one) => comparison(one)[at]);
+      expect([dk?.start, se?.start], where).toEqual([start, start]);
+      expect(number(value), `${where} ${start}`).toBeCloseTo(
+        number(dk?.value) + number(se?.value),
+        2,
+      );
+    });
+    const members = (answer: typeof both) =>
+      answer.breakdown?.rows.map(({ member }) => member).sort();
+    if (breakdown === "none") {
+      for (const answer of [denmark, sweden, both])
+        expect(answer.breakdown, where).toBeNull();
+      continue;
+    }
+    expect([denmark, sweden, both].map(members), where).toEqual([
+      ["DK"],
+      ["SE"],
+      countries,
+    ]);
+    expect(denmark.breakdown?.rows[0]?.comparison, where).toBe(
+      denmark.headline.comparison,
+    );
+    expect(JSON.stringify(denmark), where).not.toContain('"SE"');
+    expect(JSON.stringify(sweden), where).not.toContain('"DK"');
+  }
+}
+/** Offers 90 days too, until the next test: withCountryRule copies it to gross sales. */
+const offer90Days = () =>
+  migrator.query(
+    "update catalog_node set attrs=jsonb_set(attrs,'{values,periods}','[\"28d\",\"90d\"]'::jsonb) where id=$1",
+    [`metric:${SALES}`],
+  );
+
 it("reads a metric's values under row rules without a breakdown, with the same months a year before", async () => {
   await withCountryRule(async (scoped) => {
     const runtime = fixture.withAuthorizer(authorizer, [], undefined, scoped);
@@ -770,6 +842,40 @@ it("reads a metric's values under row rules without a breakdown, with the same m
       expect(aql).not.toContain("of_all");
       expect(aql).not.toContain("relative_period");
     }
+    // By week the line has a shift of its own, 52 weeks, beside the headline's
+    // year: both stay in the reader's own rows.
+    await comparesOwnRowsOnly(
+      (markets, input) =>
+        values.read(
+          { ...person(["viewer"]), attributes: { markets } },
+          GROSS,
+          input,
+        ),
+      { grain: "week", compare: "last_year" },
+    );
+  });
+});
+
+it("reads the months before 90 days under row rules from the reader's own rows", async () => {
+  await offer90Days();
+  await withCountryRule(async (scoped) => {
+    const runtime = fixture.withAuthorizer(authorizer, [], undefined, scoped);
+    const values = createMetricValuesService({
+      catalog: runtime.catalog,
+      queries: runtime.queries,
+      publicBaseUrl: new URL("https://app.example.test"),
+      now: () => NOW,
+    });
+    // The line goes three whole months back, the headline 90 days.
+    await comparesOwnRowsOnly(
+      (markets, input) =>
+        values.read(
+          { ...person(["viewer"]), attributes: { markets } },
+          GROSS,
+          input,
+        ),
+      { period: "90d", grain: "month", compare: "previous_period" },
+    );
   });
 });
 
@@ -954,9 +1060,19 @@ it("answers the same numbers from the plain queries as from the one values query
     queryDataset: runtime.queries.queryDataset.bind(runtime.queries),
     rowRuled: () => true,
   });
-  // Only what SALES' Values block offers here: the 28 day period, and the
+  await offer90Days();
+  // Only what SALES' Values block offers here: 28 and 90 days, and the
   // country breakdown, the one whose dimension the catalog holds.
   const views: ValuesInput[] = [
+    // The line and the headline each have a shift of their own.
+    { grain: "week", compare: "last_year", breakdown: "none" },
+    { grain: "week", compare: "last_year", breakdown: "country" },
+    {
+      period: "90d",
+      grain: "month",
+      compare: "previous_period",
+      breakdown: "country",
+    },
     { grain: "month", compare: "last_year", breakdown: "none" },
     { grain: "month", compare: "last_year", breakdown: "country" },
     {

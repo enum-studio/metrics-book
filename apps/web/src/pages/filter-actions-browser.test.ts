@@ -256,9 +256,9 @@ it.each(
     {
       width,
       chips: "one",
-      hide: `.page-filters > [data-mb-chip] ~ [data-mb-chip], ${ALONE}`,
+      hide: `.filter-chips > [data-mb-chip] ~ [data-mb-chip], ${ALONE}`,
     },
-    { width, chips: "no", hide: `.page-filters > [data-mb-chip], ${ALONE}` },
+    { width, chips: "no", hide: `.filter-chips > [data-mb-chip], ${ALONE}` },
   ]),
 )(
   "keeps the buttons at the right edge of a $width strip with $chips chip",
@@ -414,11 +414,15 @@ it("keeps a pending export when the window crosses 640 and back", async () => {
   }
 }, 60_000);
 
-// From 1024 the row holds Save too, ahead of the alert, and the focus stays on the
-// button the sheet had it on.
-it.each([640, 800, 1280])(
+// The focus stays on the button the sheet had it on. At 1280 the bar has no room
+// for it among its chips, and the one button stands for it.
+it.each([
+  [640, "Set up alert"],
+  [800, "Set up alert"],
+  [1280, "More actions"],
+])(
   "closes the sheet when the window grows to %i",
-  async (width) => {
+  async (width, held) => {
     const page = await open(375);
     try {
       await addButtons(page);
@@ -426,7 +430,7 @@ it.each([640, 800, 1280])(
       await page.setViewportSize({ width, height: 800 });
       await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
       await settled(page);
-      expect(await focused(page)).toBe("Set up alert");
+      expect(await focused(page)).toBe(held);
     } finally {
       await page.close();
     }
@@ -439,7 +443,7 @@ it.each([640, 800, 1280])(
 it.each(["Save", "Set up alert", "Export"])(
   "gives the focus back to %s when Escape closes what it opened",
   async (name) => {
-    const page = await open(1280);
+    const page = await open(1920);
     try {
       const button = page.getByRole("button", { name, exact: true });
       await button.click();
@@ -649,7 +653,7 @@ it.each(EXPORTS.filter(({ state }) => state !== "pending"))(
 it.each(["Export", "Set up alert"])(
   "leaves the %s menu working when its buttons move under it",
   async (name) => {
-    const page = await open(1280, { moved: true });
+    const page = await open(1920, { moved: true });
     try {
       const button = page.getByRole("button", { name, exact: true });
       await button.click();
@@ -681,6 +685,418 @@ it("closes the phone's sheet cleanly when the window grows and the buttons move"
       .getByRole("status")
       .filter({ hasText: "Preparing PDF" })
       .waitFor();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+// From 1280 the bar is one line: it gives up what it can spare, by measuring
+// itself (bar-fit.ts). `?full` fills it, with the sidebar open.
+const bar = (page: Page) =>
+  page.evaluate(() => {
+    const found = document.querySelector<HTMLElement>("fieldset.page-filters");
+    if (found === null) throw new Error("no bar");
+    const drawn = (selector: string) =>
+      [...found.querySelectorAll<HTMLElement>(selector)].filter((each) =>
+        each.checkVisibility({ visibilityProperty: true }),
+      );
+    const box = (each: Element) => each.getBoundingClientRect();
+    const parts = [
+      ...drawn(".filter-chips :is([data-mb-chip], .view-new)"),
+      ...drawn(
+        ".filter-end > [data-mb-chip], [data-fresh], .filter-end :is(.mb-button, .u-chip)",
+      ),
+    ].map(box);
+    return {
+      height: box(found).height,
+      yields: found.dataset.yield?.split(" ") ?? [],
+      // Each part ends before the next one starts.
+      overlaps: parts.filter((each, at) => {
+        const next = parts[at + 1];
+        return next !== undefined && next.left < each.right;
+      }).length,
+      // The buttons end at the bar's own right edge.
+      short: Math.round(
+        box(found).right -
+          Number.parseFloat(getComputedStyle(found).paddingRight) -
+          Math.max(...parts.map(({ right }) => right)),
+      ),
+      over: found.scrollWidth - found.clientWidth,
+      cut: drawn("[data-mb-chip], .filter-end .mb-button").filter(
+        (each) => each.scrollWidth > each.clientWidth + 1,
+      ).length,
+      dates: drawn("[data-mb-chip] > .filter-dates").length,
+      names: drawn("[data-mb-chip] > .chip-k").length,
+    };
+  });
+
+const full = async (width: number, query = "") => {
+  const page = await open(width);
+  await page.goto(`${page.url()}&full${query}`);
+  await page.locator("[data-strip-end] .u-chip").waitFor({ state: "attached" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await settled(page);
+  return page;
+};
+
+const ONE_LINE = 51;
+const moreOf = (page: Page) =>
+  page.getByRole("button", { name: "More actions" });
+const menuOf = (page: Page) => page.getByRole("dialog", { name: "Actions" });
+const IN_MENU = [
+  "Save",
+  "Read by 3 people and 3 agents",
+  "Set up alert",
+  "Save view",
+  "Clear filters",
+];
+
+it.each(
+  [1280, 1440, 1600, 1920].flatMap((width) =>
+    [
+      "&chosen=1",
+      "&chosen=3",
+      "&chosen=3&period=today",
+      "&chosen=3&today=2026-12-01",
+    ].map((query) => ({
+      width,
+      query,
+    })),
+  ),
+)(
+  "keeps a $width bar on one line with $query, and every button named",
+  async ({ width, query }) => {
+    const page = await full(width, query);
+    try {
+      const found = await bar(page);
+      expect(found.height).toBe(ONE_LINE);
+      expect(found.overlaps).toBe(0);
+      expect(found.short).toBe(0);
+      expect(found.over).toBeLessThanOrEqual(0);
+      expect(found.cut).toBe(0);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      expect(await button("Export").isVisible()).toBe(true);
+      expect(await page.locator(".filter-end [data-fresh]").isVisible()).toBe(
+        true,
+      );
+      const folded = found.yields.includes("fold");
+      expect(await moreOf(page).isVisible()).toBe(folded);
+      if (folded) {
+        for (const name of IN_MENU)
+          expect(await button(name).count(), name).toBe(0);
+        await moreOf(page).click();
+      }
+      for (const name of IN_MENU)
+        expect(await button(name).count(), name).toBe(1);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+it("gives up a part only once those before it are not enough", async () => {
+  const page = await full(1920, "&chosen=3");
+  try {
+    const seen: string[][] = [];
+    for (const width of [1920, 1600, 1440, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      seen.push((await bar(page)).yields.filter((each) => each !== "title"));
+    }
+    const ORDER = ["icons", "fold", "compare", "names", "period"];
+    for (const yields of seen)
+      expect(yields).toEqual(ORDER.slice(0, yields.length));
+    const lengths = seen.map(({ length }) => length);
+    expect(lengths).toEqual(lengths.toSorted((a, b) => a - b));
+    // At 1280 the chips say their values, and their hover text the rest.
+    const narrow = await bar(page);
+    expect(narrow.dates).toBe(0);
+    expect(narrow.names).toBe(0);
+    for (const name of ["period", "compare"]) {
+      const chip = page.locator(`[data-filter="${name}"]`);
+      expect(await chip.getAttribute("title")).toMatch(/2026/);
+      expect(await chip.getAttribute("aria-description")).toMatch(/2026/);
+      expect(await chip.getAttribute("aria-label")).toMatch(
+        new RegExp(`^${name}: `, "i"),
+      );
+    }
+    // The same room gives the same bar on the way back.
+    for (const [at, width] of [1280, 1440, 1600, 1920].entries()) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      const found = await bar(page);
+      expect(found.height).toBe(ONE_LINE);
+      expect(found.yields.filter((each) => each !== "title")).toEqual(
+        seen.at(-1 - at),
+      );
+    }
+    expect(await moreOf(page).isVisible()).toBe(false);
+    expect(await page.getByRole("button", { name: "Save view" }).count()).toBe(
+      1,
+    );
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("is one line at every width between", async () => {
+  const page = await full(1920, "&chosen=3");
+  try {
+    const more: number[] = [];
+    for (let width = 1920; width >= 1280; width -= 13) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      if ((await bar(page)).height !== ONE_LINE) more.push(width);
+    }
+    expect(more).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("comes to rest: nothing is drawn again once the bar fits", async () => {
+  const page = await full(1280, "&chosen=3");
+  try {
+    const changes = await page.evaluate(async () => {
+      const found = document.querySelector("fieldset.page-filters");
+      if (found === null) throw new Error("no bar");
+      let count = 0;
+      const watch = new MutationObserver((all) => (count += all.length));
+      watch.observe(found, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+      for (let frame = 0; frame < 20; frame += 1)
+        await new Promise(requestAnimationFrame);
+      watch.disconnect();
+      return count;
+    });
+    expect(changes).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("reaches the folded buttons by keyboard, and gives the focus back", async () => {
+  const page = await full(1280, "&chosen=3");
+  try {
+    await moreOf(page).focus();
+    await page.keyboard.press("Enter");
+    await menuOf(page).waitFor();
+    expect([await focused(page), ...(await tabbed(page, 4))]).toEqual(IN_MENU);
+    await page.keyboard.press("Escape");
+    await menuOf(page).waitFor({ state: "hidden" });
+    expect(await focused(page)).toBe("More actions");
+    // What a button opens closes before the menu does.
+    await page.keyboard.press("Enter");
+    const usage = menuOf(page).getByRole("button", { name: /^Read by/ });
+    await usage.click();
+    await page.getByText("Each person and agent once.").waitFor();
+    await page.keyboard.press("Escape");
+    expect(await menuOf(page).isVisible()).toBe(true);
+    expect(await focused(page)).toBe(IN_MENU[1]);
+    // A press beside the menu closes it.
+    await page.mouse.click(600, 600);
+    await menuOf(page).waitFor({ state: "hidden" });
+    // Export stays beside the button, and keeps the focus when its list closes.
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await page.getByRole("button", { name: "PDF", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    expect(await focused(page)).toBe("Export");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("opens Save view's form under the one button, over the page", async () => {
+  const page = await full(1280, "&chosen=3");
+  try {
+    await moreOf(page).click();
+    await menuOf(page).getByRole("button", { name: "Save view" }).click();
+    const form = page.getByRole("dialog", { name: "Save this view" });
+    await form.waitFor();
+    expect(await menuOf(page).isVisible()).toBe(false);
+    expect(await form.getByLabel("Name").isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await form.waitFor({ state: "hidden" });
+    expect(await focused(page)).toBe("More actions");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("clears the filters from the menu, and the buttons come back with the room", async () => {
+  const page = await full(1440, "&chosen=3");
+  try {
+    await moreOf(page).click();
+    await menuOf(page).getByRole("button", { name: "Clear filters" }).click();
+    await expect
+      .poll(() => page.locator('[data-mb-chip="dimension"]').count())
+      .toBe(0);
+    await settled(page);
+    const found = await bar(page);
+    expect(found.height).toBe(ONE_LINE);
+    expect(found.yields).not.toContain("fold");
+    expect(await focused(page)).toBe("Save");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("moves the focus into the one button as a wide bar folds, and out of it", async () => {
+  const page = await full(1920, "&chosen=3");
+  try {
+    for (const name of ["Set up alert", "Export"]) {
+      await page.setViewportSize({ width: 1920, height: 800 });
+      await settled(page);
+      await page.getByRole("button", { name, exact: true }).focus();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await settled(page);
+      // Export is not folded: it keeps the focus.
+      expect(await focused(page)).toBe(
+        name === "Export" ? name : "More actions",
+      );
+      await page.setViewportSize({ width: 1920, height: 800 });
+      await settled(page);
+      expect(await focused(page)).toBe(name === "Export" ? name : "Save");
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("closes the menu when the window grows, and the buttons stand in the bar", async () => {
+  const page = await full(1280, "&chosen=3");
+  try {
+    await moreOf(page).click();
+    await menuOf(page).waitFor();
+    await page.setViewportSize({ width: 1920, height: 800 });
+    await expect.poll(() => page.locator("dialog[open]").count()).toBe(0);
+    await settled(page);
+    expect((await bar(page)).height).toBe(ONE_LINE);
+    expect(await focused(page)).toBe("Save");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("keeps the line as it was while an export is made", async () => {
+  const page = await full(1280, "&chosen=3");
+  await page.route("**/api/v1/pages/**/export", () => undefined);
+  try {
+    const before = await bar(page);
+    await choosePdf(page);
+    const said = page.getByRole("status").filter({ hasText: "Preparing PDF" });
+    await said.waitFor();
+    await settled(page);
+    expect(await said.isVisible()).toBe(true);
+    expect(await bar(page)).toEqual(before);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("names the page in a stuck bar only in room that is left", async () => {
+  const page = await full(1280, "&chosen=3");
+  const title = page.locator(".filter-bar-title");
+  const scroll = async (top: number) => {
+    await page.evaluate((top) => {
+      scrollTo(0, top);
+    }, top);
+    await page.locator("fieldset[data-stuck]").waitFor();
+    await title.waitFor({ state: "attached" });
+    await settled(page);
+  };
+  try {
+    await page.evaluate(() => {
+      document.body.style.minBlockSize = "3000px";
+    });
+    const before = await bar(page);
+    await scroll(600);
+    expect(await title.isVisible()).toBe(false);
+    expect(await bar(page)).toEqual(before);
+    await page.setViewportSize({ width: 1920, height: 800 });
+    await settled(page);
+    expect((await bar(page)).height).toBe(ONE_LINE);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("says no full day yet in a short chip, and the sentence on hover", async () => {
+  const page = await full(1440, "&chosen=3&period=today");
+  try {
+    const compare = page.locator('[data-filter="compare"]');
+    expect(await compare.locator(".filter-dates-short").isVisible()).toBe(true);
+    expect(await compare.locator(".filter-dates").isVisible()).toBe(false);
+    expect(await compare.getAttribute("title")).toBe(
+      "No complete day to compare yet",
+    );
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("says the dates and not Month to date alone while it shows the month before", async () => {
+  const page = await full(1280, "&chosen=3&today=2026-12-01");
+  try {
+    expect((await bar(page)).yields).toContain("period");
+    const period = page.locator('[data-filter="period"]');
+    expect(await period.locator(".filter-dates").isVisible()).toBe(true);
+    expect(await period.locator(".filter-dates").textContent()).toContain(
+      "30 Nov 2026",
+    );
+    expect(await period.locator(".chip-v").isVisible()).toBe(false);
+    expect(await period.getAttribute("aria-label")).toBe(
+      "Period: Month to date",
+    );
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("leaves the buttons in the bar where a layout asks for words", async () => {
+  const page = await full(1280, "&chosen=3");
+  try {
+    await page.evaluate(() => {
+      for (const each of document.querySelectorAll(".filter-actions"))
+        each.setAttribute("data-labels", "words");
+      // Something to measure again for.
+      document
+        .querySelector(".filter-chips")
+        ?.append(document.createElement("i"));
+    });
+    await settled(page);
+    expect(await moreOf(page).isVisible()).toBe(false);
+    expect(
+      await page
+        .getByRole("button", { name: "Set up alert" })
+        .locator(".button-words")
+        .evaluate((words) => words.getBoundingClientRect().width),
+    ).toBeGreaterThan(20);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it("keeps the strip of a 375 bar as it was", async () => {
+  const page = await full(375, "&chosen=1");
+  try {
+    // One sideways strip: the chips' box takes no part and the count is left out.
+    expect(
+      await page
+        .locator(".filter-chips")
+        .evaluate((each) => getComputedStyle(each).display),
+    ).toBe("contents");
+    expect(await page.locator("[data-strip-end] .u-chip").isVisible()).toBe(
+      false,
+    );
+    const found = await bar(page);
+    expect(found.height).toBe(46);
+    expect(found.yields).toEqual([]);
   } finally {
     await page.close();
   }

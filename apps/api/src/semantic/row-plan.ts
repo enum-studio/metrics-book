@@ -77,6 +77,7 @@ const functions = new Set([
   "upper",
   "length",
   "date_trunc",
+  "mod",
   "nullif",
   "greatest",
   "least",
@@ -109,6 +110,17 @@ const castTypes = new Set([
   "bool",
   "interval",
 ]);
+
+/** EXTRACT(DOW FROM day), which anfra's week grain reads: a number of its one argument. */
+function isDayOfWeek(call: Obj, name: string[]): boolean {
+  if (
+    name.join(".") !== "pg_catalog.extract" ||
+    call.funcformat !== "COERCE_SQL_SYNTAX"
+  )
+    return false;
+  const args = list(call.args);
+  return args.length === 2 && constants(args[0]).join() === "dow";
+}
 
 function projectedSelect(select: Obj): Obj {
   if (!select.withClause) return select;
@@ -302,6 +314,10 @@ export async function verifyRowPlan(
         const v = object(node.FuncCall);
         only(v, ["funcname", "args", "agg_star", "agg_distinct", "funcformat"]);
         const name = strings(v.funcname);
+        if (isDayOfWeek(v, name)) {
+          expression(list(v.args)[1], depth + 1);
+          return;
+        }
         if (name.length !== 1 || !functions.has(word(name[0]))) throw refused();
         children(v.args ?? []);
         return;
@@ -309,8 +325,11 @@ export async function verifyRowPlan(
       if (node.TypeCast) {
         const v = object(node.TypeCast),
           t = object(v.typeName);
-        only(t, ["names", "typemod"]);
+        only(t, ["names", "typemod", "typmods"]);
         const names = strings(t.names);
+        // INTERVAL '1' day holds its unit here, as a number. No other type may.
+        if (t.typmods && names.at(-1) !== "interval") throw refused();
+        for (const unit of list(t.typmods ?? [])) constants(unit);
         if (
           names.length > 2 ||
           (names.length === 2 && names[0] !== "pg_catalog") ||

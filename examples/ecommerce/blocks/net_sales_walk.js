@@ -123,7 +123,7 @@ function whatMoved() {
     row("Average order value", "move", byOrders, byValue),
     row("Refunds", "move", byValue, net.done),
     row(
-      `${filters?.period === "year_to_date" ? "This year" : "This period"}${filters?.whole ? ` to ${dayText(filters.whole.end)}` : ""}`,
+      `${filters?.period === "year_to_date" && !filters.steppedBack ? "This year" : "This period"}${filters?.whole ? ` to ${dayText(filters.whole.end)}` : ""}`,
       "total",
       0,
       net.done,
@@ -138,7 +138,7 @@ if (rows === null) {
     element(
       "p",
       { class: "none" },
-      // Today, and a period on its first day, have no complete day to compare.
+      // Today has no complete day to compare.
       filters?.soFar && filters.compare !== "none"
         ? "No complete day to compare yet."
         : "Choose a comparison period to see what moved.",

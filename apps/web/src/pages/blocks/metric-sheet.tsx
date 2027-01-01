@@ -35,7 +35,7 @@ import {
 import { ApiError } from "../../api/client";
 import { brandQuery } from "../../shell/brand";
 import { SideSheet } from "../../shell/side-sheet";
-import { ErrorState, Loading } from "../../shell/states";
+import { ErrorState } from "../../shell/states";
 import {
   HEADLINE_STATUS,
   StatusChip,
@@ -58,6 +58,7 @@ import {
 } from "./guide/value";
 import { BlockFailure } from "./state";
 import type { Parameter } from "./types";
+import { BlockSkeleton } from "./skeleton";
 
 /** The sheet's address: `<dataset>.<metric>`, as a metric's qualified name. */
 export const sheetKey = ({ dataset, metric }: SheetMetric) =>
@@ -202,7 +203,7 @@ function SheetValue({
   if (isHidden(tile.error)) return <NotVisible />;
   if (tile.error) return <BlockFailure error={tile.error} />;
   if (tile.data === undefined || brand.data === undefined)
-    return <Loading what="the value" />;
+    return <BlockSkeleton what="the value" shape="card" />;
   const { value, comparison, format, direction } = tile.data;
   // The change is of the complete days, where the number holds more.
   const base = changeBase(tile.data);
@@ -363,7 +364,11 @@ function MetricSheet({
       ) : detail.error || catalog.error ? (
         <ErrorState error={detail.error ?? catalog.error} />
       ) : metric === undefined || resolve === null ? (
-        <Loading what="the metric" />
+        <BlockSkeleton
+          what="the metric"
+          shape="card"
+          waits={[detail, catalog]}
+        />
       ) : (
         <div className="grid gap-5" data-metric-sheet={key}>
           <div>

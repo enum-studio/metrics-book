@@ -304,6 +304,14 @@ and a long one is not cut off. A `custom` block may set `height` instead. The re
   record columns or an open row's parts are read. Dim the marks rather than
   clearing them. While another filter or split is read, the table dims the
   drawing itself and says it is loading.
+- Until the script shows something, the page keeps an outline over the drawing's
+  frame, so draw no loading state of your own unless it says more. Words, an
+  SVG mark, a canvas, a picture or `mb-loading` take the outline off; an empty box
+  does not. When the query limit holds the script's questions back, the page says
+  so and when it tries again. When the last try is refused, it offers Try again,
+  which starts the script anew. When a question fails for another reason, such as
+  a refusal, write why yourself: after half a second without a word of yours the
+  page says that the drawing could not read its numbers, until you show something.
 - `mb.fit()` sets the drawing's height to what its document holds, from 160
   to 2000 pixels, so it grows with its rows. Call it when you have drawn an
   answer, or from a click that changed what you show: the table takes it for
@@ -447,6 +455,7 @@ template uses built-in pages; these patterns apply to a project's own reports.
   each query's date field.
 - Every report compares with the year before: each metric is asked for again
   through `relative_period(..., interval(-1 year))`, and the report shows the
-  change.
+  change. By `week()`, use `interval(-364 day)`, 52 weeks: a year moves days
+  into another week, and can add two weeks together.
 - Acquisition and Retention also filter on the month of a customer's first
   order, a second control mapped to the cohort queries only.

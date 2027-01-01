@@ -140,7 +140,7 @@ The app's page asks for a read by name:
 const stock = await mb.read("stock", { keys: ["A-1", "A-2"] });
 ```
 
-The answer is what a table on a page would show this person: their rows and masks, each value as a short and a full text, the metric's name, unit and direction, what is left out and how fresh it is. `mb.read` takes `keys`, `filters` and a `period`. It takes no query, so the app can show only what its file names, and the file is reviewed in git. A metric's page lists the apps that read it.
+The answer is what a table on a page would show this person: their rows and masks, each value as a short and a full text, the metric's name, unit and direction, what is left out and how fresh it is. `mb.read` takes `keys`, `filters` and a `period`. It takes no query, so the app can show only what its file names, and the file is reviewed in git. The answer's `period` names the days it covers. On 1 January `month_to_date` covers December, as on a page, and `period.stepped_back` holds the sentence that says why. Show it beside the numbers. A metric's page lists the apps that read it.
 
 A tagged column is masked, even for a person who may see it, because the values leave for the app's origin. A read that lists the tag under `unmask` leaves it to the person's own right. A tagged `rows` or filter dimension needs that listing, or `mb check` refuses it.
 

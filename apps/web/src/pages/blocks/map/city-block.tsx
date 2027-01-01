@@ -32,7 +32,6 @@ import { useNamedPoints } from "./names";
 import { ApiError } from "../../../api/client";
 import { useChartTheme } from "../../../charts/theme";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { useMeanings } from "../../meanings";
 import { useBlockView } from "../../block-choices";
@@ -58,6 +57,7 @@ import { EVERYWHERE } from "./place";
 import type { Photos } from "./photo";
 import { PointPages } from "./point-pages";
 import { useHeatLayer } from "./heat";
+import { BlockSkeleton, PageSkeleton } from "../skeleton";
 
 /** How long the list must rest before its photos are read, so a pan asks once. */
 const REST = 250;
@@ -523,7 +523,7 @@ export default function CityBlock({
     brand === undefined ||
     (heat?.pending === true && heat.answer === undefined)
   )
-    return <Loading what="the map" />;
+    return <BlockSkeleton what="the map" shape="map" />;
   // Without one place there is no map to draw, only the world. Another metric
   // may still have places, so each is heard first.
   const heatless =
@@ -535,7 +535,7 @@ export default function CityBlock({
   ) {
     if (!searching) setSearching(true);
     if (single.some(({ isPending }) => isPending))
-      return <Loading what="the map" />;
+      return <BlockSkeleton what="the map" shape="map" />;
     // One that did not load may have places: that is a failure, not an empty map.
     const unread = single.find(
       ({ data, error }, at) =>
@@ -648,7 +648,7 @@ export default function CityBlock({
               const path = pointPage(link, point);
               return (
                 path !== null && (
-                  <Suspense fallback={<Loading what="the page" />}>
+                  <Suspense fallback={<PageSkeleton />}>
                     <PointPage key={path} path={path} />
                   </Suspense>
                 )
