@@ -48,10 +48,10 @@ export function ruledViewAql(view: {
  * The rows of valuesAql for a dataset with row rules, from plain queries. The
  * row-plan verifier proves only a filtered select over the scoped facts, so
  * `of_all` and `relative_period` cannot reach it: each level is its own
- * query, and the comparison reads the shifted window the same way. A
- * comparison bucket counts only when the shift lands on a bucket start (day
- * and month grains, a week shifted by whole weeks); otherwise that bucket's
- * comparison is null, and the totals' comparisons stay exact.
+ * query, and the comparison reads the shifted window the same way. The levels
+ * by period shift as the view's rows do, a week by whole weeks, and the totals
+ * by the exact period. A comparison bucket counts only when its shift lands on
+ * a bucket start; otherwise that bucket's comparison is null.
  */
 export async function ruledRows(view: {
   ask: (aql: string) => Promise<{ fields: string[]; records: unknown[][] }>;
@@ -66,10 +66,13 @@ export async function ruledRows(view: {
   buckets: string[];
   /** A period cell's calendar day, as the values service reads it. */
   dateOf: (cell: unknown) => string | null;
+  /** The totals' shift: the exact period before. Null compares no total. */
   shifted: ((date: string) => string) | null;
+  /** The periods' shift: the same, but whole weeks at the week grain. */
+  rowShifted: ((date: string) => string) | null;
   periodTotals: boolean;
 }) {
-  const { ask, metric, date, field, grain, shifted } = view;
+  const { ask, metric, date, field, grain, shifted, rowShifted } = view;
   const period = periodOf(date, grain);
   const member = field === null ? [] : [`member: ${field}`];
   const levels: [string, string[]][] = [
@@ -82,24 +85,25 @@ export async function ruledRows(view: {
           ["member_", member],
         ] as [string, string[]][])),
   ];
-  const windows: [string, string, string][] = [
-    ["value", view.start, view.end],
-    ...(shifted === null
-      ? []
-      : ([["comparison", shifted(view.start), shifted(view.end)]] as [
-          string,
-          string,
-          string,
-        ][])),
-  ];
-  const asked = levels.flatMap(([prefix, dimensions]) =>
-    windows.map(([kind, from, to]) => ({
+  const asked = levels.flatMap(([prefix, dimensions]) => {
+    const shift = dimensions.includes(period) ? rowShifted : shifted;
+    const windows: [string, string, string][] = [
+      ["value", view.start, view.end],
+      ...(shift === null
+        ? []
+        : ([["comparison", shift(view.start), shift(view.end)]] as [
+            string,
+            string,
+            string,
+          ][])),
+    ];
+    return windows.map(([kind, from, to]) => ({
       prefix,
       kind,
       dimensions,
       aql: plainAql(metric, date, dimensions, from, to),
-    })),
-  );
+    }));
+  });
   const settled = await Promise.allSettled(asked.map(({ aql }) => ask(aql)));
   const failed = settled.find((one) => one.status === "rejected");
   if (failed !== undefined) throw failed.reason;
@@ -107,15 +111,17 @@ export async function ruledRows(view: {
   // buckets may shift onto one day (May 28 to 31 less three months is
   // February 28), and each reads it.
   const compareAt = new Map<string, string>();
-  if (shifted !== null)
+  if (rowShifted !== null)
     for (const bucket of view.buckets) {
-      const at = shifted(bucket);
+      const at = rowShifted(bucket);
       if (bucketOf(at, grain, view.weekStart) === at) compareAt.set(bucket, at);
     }
   // Cells keyed by their own period's day, the comparison's by the shifted day.
   const cells = new Map<string, unknown>();
-  const keys = new Map<string, { at: string; member: unknown }>();
+  const keys = new Map<string, { at: string | null; member: unknown }>();
   const earlier = new Map<string, unknown[]>();
+  // Who has a total: each member, or the metric itself without a breakdown.
+  const totals = new Map<string, unknown>();
   let shape = "";
   settled.forEach((one, index) => {
     if (one.status !== "fulfilled") return;
@@ -132,6 +138,11 @@ export async function ruledRows(view: {
       const member = of < 0 ? undefined : row[of];
       const key = `${day}|${of < 0 ? "" : JSON.stringify(member)}`;
       cells.set(`${prefix}${kind}:${key}`, row[value]);
+      if (
+        prefix === (field === null ? "total_" : "member_") &&
+        (row[value] ?? null) !== null
+      )
+        totals.set(key, member);
       if (prefix !== "") continue;
       if (kind === "value") keys.set(key, { at: day, member });
       else earlier.set(day, [...(earlier.get(day) ?? []), member]);
@@ -143,6 +154,13 @@ export async function ruledRows(view: {
       const key = `${bucket}|${field === null ? "" : JSON.stringify(member)}`;
       if (!keys.has(key)) keys.set(key, { at: bucket, member });
     }
+  // The exact period of a total can hold a day that the whole weeks leave out:
+  // a total no period shows gets a row of its own, without a period.
+  const shown = new Set(
+    [...keys.keys()].map((key) => key.replace(/^[^|]*/u, "")),
+  );
+  for (const [key, member] of totals)
+    if (!shown.has(key)) keys.set(key, { at: null, member });
   const fields = [
     "period",
     ...(field === null ? [] : ["member"]),
@@ -153,13 +171,14 @@ export async function ruledRows(view: {
     const memberKey = key.slice(key.indexOf("|") + 1);
     const of = (prefix: string, kind: string) => {
       // The comparison of a period reads the shifted day, or nothing.
-      const day = kind === "comparison" ? compareAt.get(at) : at;
+      const day =
+        at === null || kind === "value" ? at : (compareAt.get(at) ?? null);
       const by =
         prefix === "total_"
           ? "|"
           : prefix === "member_"
             ? `|${memberKey}`
-            : day === undefined
+            : day === null
               ? null
               : prefix === "period_"
                 ? `${day}|`
@@ -167,7 +186,7 @@ export async function ruledRows(view: {
       return by === null ? null : (cells.get(`${prefix}${kind}:${by}`) ?? null);
     };
     return [
-      at + shape,
+      at === null ? null : at + shape,
       ...(field === null ? [] : [cell]),
       ...levels.flatMap(([prefix]) => [
         of(prefix, "value"),

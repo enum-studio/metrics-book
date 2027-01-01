@@ -7,7 +7,9 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **Weeks on a metric's page are compared with the right weeks.** Weeks are compared with the same week 52 weeks earlier, so weekdays line up. Until now the whole last-year line stood a week off for a number read at the end of each week, such as units in stock, and its last point added two weeks together. For a sum, each week was compared with seven days that began on another weekday. So every weekly last-year line on a metric's page changes, and so do its CSV, its picture and `mb metric values`. A previous period that is not a number of whole weeks, such as 90 days, had the same fault and now reads 91 days back. Lines by day and by month do not change. [See a metric's values](/docs/use/metrics/#see-its-values-over-any-period)
+- **The headline does not change.** The number beside the chart and the breakdown table still compare the exact days. There is one exception: an opening figure (`rollup:first`) read by week took its comparison from the line, where it could be two days added together, and now reads the exact first day.
+- **A reader under row rules sees the weekly last-year line too.** It was empty for them.
 
 ## 0.10.0 (2026-12-31)
 

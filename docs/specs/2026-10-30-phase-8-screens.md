@@ -170,7 +170,8 @@ What the metric's numbers are, over a range, against last year.
 - **Chart**: this year in `current`, solid; last year in `previous`, dashed;
   each labelled at its right end and in a legend. A crosshair tooltip shows
   the period, both values and the change; an unfinished week or month says
-  "(so far)". Y-axis ticks fall on round steps. One axis only.
+  "(so far)". Weeks are compared with the same week 52 weeks earlier, so
+  weekdays line up; the headline keeps the exact days. Y-axis ticks fall on round steps. One axis only.
 - **Breakdown table**: the members in a fixed order with fixed colours
   (colour follows the member, never its rank), with value, share (left out
   for a ratio), last year and change, and an All row. Clicking a row filters

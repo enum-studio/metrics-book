@@ -6,6 +6,7 @@ import {
   numeric,
   compared,
   valuesAql,
+  weekShiftDays,
 } from "./metric-values-data.js";
 export {
   bucketOf,
@@ -300,13 +301,28 @@ export function createMetricValuesService(deps: {
           ? addDays(date, -length)
           : addMonths(date, compare === "last_year" ? -12 : -length);
 
+      // The headline compares the exact period. A point of the line compares
+      // with the same, but a week with a week, a whole number of weeks back.
+      const weekDays =
+        grain === "week" ? weekShiftDays(compare, start, shifted(start)) : null;
+      const rowShifted =
+        weekDays === null
+          ? shifted
+          : (date: string) => addDays(date, -weekDays);
       // A partial history would compare different days and invent a verdict.
-      const shift =
-        compare === "none" || since === null || shifted(start) < since
-          ? null
-          : compare === "last_year"
-            ? "-1 year"
-            : `-${String(length)} ${inMonths ? "month" : "day"}`;
+      // Each shift has its own first day, so either may hold without the other.
+      const held = (moved: (date: string) => string) =>
+        compare !== "none" && since !== null && moved(start) >= since;
+      const interval =
+        compare === "last_year"
+          ? "-1 year"
+          : `-${String(length)} ${inMonths ? "month" : "day"}`;
+      const shift = held(shifted) ? interval : null;
+      const rowShift = !held(rowShifted)
+        ? null
+        : weekDays === null
+          ? interval
+          : `-${String(weekDays)} day`;
 
       const view = {
         metric: metric.name,
@@ -316,7 +332,7 @@ export function createMetricValuesService(deps: {
         start,
         end: through ?? complete,
       };
-      const aql = valuesAql({ ...view, shift });
+      const aql = valuesAql({ ...view, shift, rowShift });
       const member =
         input.member === undefined ? undefined : memberValues.get(input.member);
       const ruled = queries.rowRuled?.(dataset) === true;
@@ -332,7 +348,7 @@ export function createMetricValuesService(deps: {
       const exact = member === undefined || filter !== null;
       const shown = ruled
         ? ruledViewAql({ ...view, filter })
-        : valuesAql({ ...view, shift, filter });
+        : valuesAql({ ...view, shift, rowShift, filter });
       const filters =
         field === null || member === undefined
           ? []
@@ -401,6 +417,7 @@ export function createMetricValuesService(deps: {
                 buckets: bucketsOf(start, through, grain, weekStart),
                 dateOf: metadataDate,
                 shifted: shift === null ? null : shifted,
+                rowShifted: rowShift === null ? null : rowShifted,
                 periodTotals: input.member === undefined,
               })
             : await ask(aql);
@@ -500,7 +517,12 @@ export function createMetricValuesService(deps: {
           (bucket) => (of.get(bucket)?.value ?? null) !== null,
         );
         const chosen = held[0];
-        return chosen === undefined ? EMPTY : (of.get(chosen) ?? EMPTY);
+        const first = chosen === undefined ? EMPTY : (of.get(chosen) ?? EMPTY);
+        // A week's own comparison is 52 weeks back, and the headline's the
+        // exact period, whose total is its first value.
+        return chosen !== undefined && grain === "week"
+          ? { ...first, comparison: range.comparison }
+          : first;
       };
       const selected =
         input.member === undefined
@@ -559,7 +581,7 @@ export function createMetricValuesService(deps: {
                 {
                   name: "comparison",
                   points: buckets.map((bucket) => ({
-                    start: shifted(bucket) + periodShape,
+                    start: rowShifted(bucket) + periodShape,
                     value: selected.get(bucket)?.comparison ?? null,
                     partial: false,
                   })),

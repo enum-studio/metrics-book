@@ -29,6 +29,8 @@ Below are closed rows: Split it by, Used on, Built from, Related metrics, Freshn
 
 The Values tab shows the numbers for a date range you pick. Group them by a period, break them down by a dimension, and compare them with another period. The Download CSV icon gives you the rows.
 
+Weeks are compared with the same week 52 weeks earlier, so weekdays line up. Against the previous period, a week meets the week a whole number of weeks back. The change beside the number compares the exact days, such as 1 August to 29 October with the same dates last year, so the weeks of the comparison line need not add up to it.
+
 ## See where it comes from
 
 The Built from fold shows the chain from the dataset back to the source the data came from. "Open full lineage" draws all of it.
