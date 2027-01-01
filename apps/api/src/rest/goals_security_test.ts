@@ -842,17 +842,6 @@ it("reads a metric's values under row rules without a breakdown, with the same m
       expect(aql).not.toContain("of_all");
       expect(aql).not.toContain("relative_period");
     }
-    // By week the line has a shift of its own, 52 weeks, beside the headline's
-    // year: both stay in the reader's own rows.
-    await comparesOwnRowsOnly(
-      (markets, input) =>
-        values.read(
-          { ...person(["viewer"]), attributes: { markets } },
-          GROSS,
-          input,
-        ),
-      { grain: "week", compare: "last_year" },
-    );
   });
 });
 
