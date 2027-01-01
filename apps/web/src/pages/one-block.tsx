@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { onlyGuidePeriod } from "@metrics-book/charts/block-view";
+import { pageDates } from "@metrics-book/charts/page-queries";
 import { ErrorState } from "../shell/states";
 import { useShownTheme } from "../shell/theme";
 import { KeepsItsOwn } from "./block-address";
@@ -70,7 +72,18 @@ export function useOneBlock(
       open === undefined
     ) && { enabled: false }),
   });
-  return { page, place, values, choices, own, open, read };
+  // Only beside numbers of the page's period: not a block of every date or the
+  // latest day, one that reads its own days, or a guide's figures.
+  const [section, at] = place.split(".").map(Number);
+  const block = page.data?.sections[section ?? -1]?.blocks[at ?? -1];
+  const steppedBack =
+    block === undefined ||
+    open !== undefined ||
+    pageDates([block], undefined) !== undefined ||
+    onlyGuidePeriod([block], (page.data?.filters.length ?? 0) > 0)
+      ? undefined
+      : values?.steppedBack;
+  return { page, place, values, choices, own, open, read, steppedBack };
 }
 
 export function OneBlock({

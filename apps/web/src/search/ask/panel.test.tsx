@@ -130,6 +130,7 @@ async function open({
   name,
   data = TILE,
   days = OVER,
+  undated = false,
 }: {
   answer?: AskAnswer | Response | Promise<Response>;
   use?: AskUse | Response;
@@ -140,6 +141,8 @@ async function open({
   data?: string;
   /** The days of the page a found block stands on. */
   days?: Page["days"];
+  /** The found block leaves the page's period out. */
+  undated?: boolean;
 } = {}) {
   const sent: { path: string; body: unknown }[] = [];
   served.answer = async (request) => {
@@ -213,7 +216,17 @@ async function open({
         ],
         filters: ["period"],
         sections: [
-          { blocks: [{ kpi_tiles: { title: "Sales", metrics: [SALES] } }] },
+          {
+            blocks: [
+              {
+                kpi_tiles: {
+                  title: "Sales",
+                  metrics: [SALES],
+                  ...(undated && { period: false }),
+                },
+              },
+            ],
+          },
         ],
       } as Page);
       client.setQueryDefaults(["ask-use"], { enabled: true });
@@ -387,6 +400,17 @@ it.each([
     expect(why?.className).not.toMatch(/truncate|line-clamp|hidden/u);
   },
 );
+
+it("says nothing of the month before over a found block that leaves the period out", async () => {
+  await asked({
+    answer: { ...FOUND, period: "month_to_date" },
+    days: { today: "2027-01-01", through: "2026-12-31" },
+    undated: true,
+  });
+  await says("Already on a page");
+  expect(panel()?.querySelector("[data-block=kpi_tiles]")).not.toBeNull();
+  expect(panel()?.querySelector("[data-stepped-back]")).toBeNull();
+});
 
 it("copies a new block for a page file", async () => {
   const write = vi.fn(() => Promise.resolve());

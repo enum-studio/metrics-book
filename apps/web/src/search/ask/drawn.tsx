@@ -144,7 +144,7 @@ function Found({ answer, onClose }: Props) {
     [answer, path, place, key, shell?.filters],
   );
   const one = useOneBlock(path, place, link.search);
-  const { page, own, open, values } = one;
+  const { page, own, open, values, steppedBack } = one;
   const title = page.data?.title;
   const dated = page.data?.filter_definitions?.some(
     ({ kind }) => kind === "period",
@@ -165,7 +165,7 @@ function Found({ answer, onClose }: Props) {
       <ReadAs
         answer={answer}
         period={dated ? values?.period : undefined}
-        steppedBack={open === undefined ? values?.steppedBack : undefined}
+        steppedBack={steppedBack}
       />
       <Part banner={answer.banner} />
       <div className="mt-3" data-mb-page="">
