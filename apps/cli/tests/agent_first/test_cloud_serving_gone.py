@@ -50,13 +50,14 @@ POSTGRES_WAREHOUSE = (
 
 # Where the old names may still stand, and why.
 ALLOWED = (
-    # Decisions, specs, the record of cut tests, the changelog and the upgrade
-    # guide say what went and why.
+    # Decisions, specs, the record of cut tests, the changelog, the site's news
+    # and the upgrade guide say what went and why.
     "docs/decisions/",
     "docs/specs/",
     "docs/build/test-cuts.md",
     "apps/docs/src/content/docs/changelog.md",
     "apps/docs/src/content/docs/guides/upgrading.md",
+    "apps/site/src/content/news/",
     # The format 5 migration removes the old names, and its tests hold the old
     # text it is given.
     "apps/cli/src/metrics_book/upgrade/format_5.py",
@@ -68,6 +69,10 @@ ALLOWED = (
 )
 # Text that only happens to hold the name.
 SAMPLES = {
+    "dbt-" + "postgres": (
+        # A guide to dbt itself, where a reader installs dbt for their own warehouse.
+        "apps/site/src/content/blog/dbt-core-fusion-sqlmesh.mdx",
+    ),
     "warehouse" + "_reader": (
         # Errors anfra once gave, which redaction must still cover.
         "apps/api/src/semantic/engine-errors_security_test.ts",
