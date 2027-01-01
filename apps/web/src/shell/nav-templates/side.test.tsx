@@ -81,7 +81,11 @@ describe("the template side", () => {
         '[data-to="app:purchasing/orders"]',
       );
       expect(row?.lastElementChild?.textContent).toBe("Paused");
-      expect(row?.title).toBe(compact ? "Purchase orders, Paused" : "");
+      expect(row?.title).toBe(
+        compact ? "Purchase orders, Paused" : "Purchase orders",
+      );
+      // A long name is cut, so the arrow of its sub pages keeps its line.
+      expect(row?.className).toContain("min-w-0");
       act(() => root?.unmount());
       document.body.replaceChildren();
     }
