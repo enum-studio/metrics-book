@@ -7,7 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **Clicking quickly through pages with drawings of their own no longer runs into the query limit.** A page whose script asks 12 to 20 questions used up a person's 60 queries a minute after a few clicks, and the next page stood empty until the minute was over. What a signed-in person's own browser asks for pages and reports now counts apart, up to 400 questions a minute. API keys, service accounts, MCP, `mb` and the public demo keep their limits, and so do a person's search and alerts.
 
 ## 0.10.0 (2026-12-31)
 

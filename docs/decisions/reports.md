@@ -307,7 +307,16 @@ fetch shows a plain error beside the button and starts no download. A pending
 export disables the button.
 The host waits for `Retry-After` on a query's 429, retries once, then names
 the viewer's query limit and the new wait. Closing the frame cancels a wait.
-The limit remains 60 queries per viewer per minute.
+A signed-in person's own browser may ask 400 questions a minute, for reports
+and the scripts of pages together, counted apart from the 60 queries a minute
+their tokens, search and alerts draw on. A page's script asks 12 to 20
+questions, so at 60 the fourth page in a minute was refused, and its reader had
+done nothing unusual. 400 is 20 questions a page and a page every 3 seconds. The
+api knows such a question by the session behind it, never by what the request
+says, and every other caller keeps 60
+([threat model](../security/threat_model.md), B2). A migration for a bucket of its
+own was not needed: the count has its own name in the ordinary bucket, as record
+reads have.
 
 Stops being right when anfra supplies its own export controls or the api
 changes its quota protocol.

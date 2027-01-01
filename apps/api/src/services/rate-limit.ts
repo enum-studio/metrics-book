@@ -59,6 +59,21 @@ export const BROWSER_READ_RATE_LIMIT: RateLimit = {
   windowSeconds: 60,
 };
 /**
+ * Questions a signed-in person's own browser may ask through `POST
+ * /api/v1/query` in a minute: what the scripts of pages and reports ask. Opening a
+ * page whose script asks 20 questions every 3 seconds comes to 400. Counted
+ * under a name of its own in the ordinary bucket (pageQuestioner in query.ts),
+ * so looking through pages never spends the limit that the person's own
+ * tokens, search and alerts draw on. Every other caller's question stays on
+ * QUERY_RATE_LIMIT.
+ */
+export const PAGE_QUESTION_RATE_LIMIT: RateLimit = {
+  limit: 400,
+  windowSeconds: 60,
+};
+export const pageQuestionLimiter = (pool: Pool) =>
+  createRateLimiter(pool, PAGE_QUESTION_RATE_LIMIT);
+/**
  * A read ahead of a click is refused, and not counted, once this many of the
  * window's browser tokens are taken, so the pages a person opens always have
  * the rest.
