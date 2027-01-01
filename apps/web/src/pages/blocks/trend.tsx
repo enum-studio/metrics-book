@@ -484,16 +484,17 @@ function TrendLine({
     () => trend.data?.current.map((point) => point.date) ?? [],
     [trend.data],
   );
-  const { period, soFar, through } = filters;
+  const { period, steppedBack, soFar, through } = filters;
   const toDate = useMemo(
     () =>
       lastToDate(trend.data?.current ?? [], grain, {
         period,
         range: { start, end },
+        steppedBack,
         soFar,
         through,
       }),
-    [trend.data, grain, period, start, end, soFar, through],
+    [trend.data, grain, period, start, end, steppedBack, soFar, through],
   );
   const markers = useMemo(
     () =>

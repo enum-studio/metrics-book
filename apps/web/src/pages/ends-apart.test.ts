@@ -81,16 +81,22 @@ describe("a block whose own source leaves it no complete day", () => {
 
 it("says to which day a number set against a plan runs, and that none is complete yet", () => {
   const plan = ["shop.net_sales", "shop.plan_net_sales"];
-  const on = (today: string, through: string) =>
+  const on = (today: string, through: string, period = "month_to_date") =>
     planUntil(
       filtersFor(
-        pageFilters(SHELL, {}, { today, through, weekStarts: "monday" }),
+        pageFilters(
+          SHELL,
+          { period },
+          { today, through, weekStarts: "monday" },
+        ),
         plan,
       ),
       "en-GB",
     );
   expect(on("2026-12-05", "2026-12-04")).toBe("to 4 Dec");
-  expect(on("2026-12-01", "2026-11-30")).toBe(NOTHING_COMPLETE);
+  expect(on("2026-12-01", "2026-11-30", "today")).toBe(NOTHING_COMPLETE);
+  // A month to date on its first day is the month before, which is whole.
+  expect(on("2026-12-01", "2026-11-30")).toBeUndefined();
   // Every other number keeps its period and says nothing.
   expect(planUntil(page(), "en-GB")).toBeUndefined();
 });
@@ -100,16 +106,29 @@ it("says under a table with a plan that no day is complete yet, and only then", 
     dataset: "shop",
     metric,
   }));
-  const on = (today: string, through: string, shown = columns) =>
+  const on = (
+    today: string,
+    through: string,
+    period: string,
+    shown = columns,
+  ) =>
     tableWaits(
       "table",
       filtersOfBlock(
         "table",
         { columns: shown },
-        pageFilters(SHELL, {}, { today, through, weekStarts: "monday" }),
+        pageFilters(
+          SHELL,
+          { period },
+          { today, through, weekStarts: "monday" },
+        ),
       ),
     );
-  expect(on("2026-12-01", "2026-11-30")).toBe(true);
-  expect(on("2026-12-05", "2026-12-04")).toBe(false);
-  expect(on("2026-12-01", "2026-11-30", columns.slice(0, 1))).toBe(false);
+  expect(on("2026-12-01", "2026-11-30", "today")).toBe(true);
+  expect(on("2026-12-05", "2026-12-04", "today")).toBe(true);
+  expect(on("2026-12-05", "2026-12-04", "month_to_date")).toBe(false);
+  expect(on("2026-12-01", "2026-11-30", "month_to_date")).toBe(false);
+  expect(on("2026-12-01", "2026-11-30", "today", columns.slice(0, 1))).toBe(
+    false,
+  );
 });

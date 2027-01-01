@@ -35,6 +35,7 @@ function draw(
     period: string;
     compare: string;
     soFar?: boolean;
+    steppedBack?: string;
     whole?: { start: string; end: string };
   } = { period: "year_to_date", compare: "prior_year" },
 ) {
@@ -155,6 +156,15 @@ it("names the two periods as the page's trends do", () => {
   draw(moved(), { period: "last_30_days", compare: "prior_period" });
   expect(rows()[0]).toMatchObject({ name: "Previous period", number: "€140" });
   expect(rows()[4]).toMatchObject({ name: "This period", number: "€160" });
+});
+
+it("calls the year before no this year, on the first day of a year to date", () => {
+  draw(moved(), {
+    period: "year_to_date",
+    compare: "prior_year",
+    steppedBack: "2027 has no complete day yet, so this is 2026.",
+  });
+  expect(rows()[4]?.name).toBe("This period");
 });
 
 it("asks for a comparison when none is chosen", () => {

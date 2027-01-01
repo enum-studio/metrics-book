@@ -28,11 +28,12 @@ period, so there every number, sparkline and trend reads its comparison in a que
 its own. The complete days of a running period are not counted, as the read's bound does
 not count them. Guide figures are left out, a long monthly trend can share a part month
 with its comparison, a weekly trend over a period to date can share a week with the
-period before in its last days, as can a monthly one that a short period opens by week,
-and a year to date read in the last days of a year keeps its sparkline windows apart, so
-a page can need more queries than counted here. `mb check` therefore warns from
-`WARN_PAGE_QUERIES` up, and `mb pages plan` against a running stack gives the exact
-plan. `apps/api/src/services/page-plan-cases.json` holds the cases both sides must count
+period before in its last days, or on its first, when it covers the whole one before, as
+can a monthly one that a short period opens by week, and a year to date read in the last
+days of a year keeps its sparkline windows apart, so a page can need more queries than
+counted here. `mb check` therefore warns from `WARN_PAGE_QUERIES` up, and `mb pages
+plan` against a running stack gives the exact plan.
+`apps/api/src/services/page-plan-cases.json` holds the cases both sides must count
 alike."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -266,7 +267,8 @@ def trend_queries(
     where one week could hold days of both: the period before, or the year
     before for a window of 52 weeks or more. A period to date without a window
     mostly ends its comparison weeks earlier, so it counts one there, and can
-    need one more in its last days."""
+    need one more in its last days, or on its first, when it covers the period
+    before."""
     if compare == "none" or inputs.get("compare") is False:
         return 1
     window = inputs.get("window")

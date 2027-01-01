@@ -167,33 +167,199 @@ describe("the days of a period and of its change", () => {
   );
 
   it.each([
-    // A Monday, and the first day of a month, a quarter and a year.
-    ["week_to_date", "2026-12-07"],
-    ["month_to_date", "2026-12-01"],
-    ["quarter_to_date", "2026-10-01"],
-    ["year_to_date", "2027-01-01"],
-    ["today", "2026-12-09"],
-  ])(
-    "shows %s on %s as the day so far, compared with nothing",
-    (period, today) => {
-      const filters = on(today, { period });
-      expect(filters).toMatchObject({
-        range: { start: today, end: today },
-        comparison: null,
-        soFar: true,
-      });
-      expect(filters.whole).toBeUndefined();
-    },
-  );
-
-  it("compares nothing while a source has not brought the period's first day", () => {
-    expect(
-      on("2026-12-03", { period: "month_to_date" }, { through: "2026-11-30" }),
-    ).toMatchObject({
-      range: { start: "2026-12-01", end: "2026-12-03" },
+    // An ordinary day, and the first of a month, a quarter and a year.
+    "2026-12-09",
+    "2027-01-01",
+  ])("shows today on %s as the day so far, compared with nothing", (today) => {
+    const filters = on(today, { period: "today" });
+    expect(filters).toMatchObject({
+      range: { start: today, end: today },
       comparison: null,
       soFar: true,
     });
+    expect(filters.whole).toBeUndefined();
+    expect(filters.steppedBack).toBeUndefined();
+  });
+
+  // The period, its first day, the days shown instead, those before them, those
+  // a year earlier, and the words for it.
+  it.each([
+    [
+      "week_to_date",
+      "2026-12-07",
+      ["2026-11-30", "2026-12-06"],
+      ["2026-11-23", "2026-11-29"],
+      ["2025-11-30", "2025-12-06"],
+      "This week has no complete day yet, so this is last week.",
+    ],
+    [
+      "month_to_date",
+      "2027-01-01",
+      ["2026-12-01", "2026-12-31"],
+      ["2026-11-01", "2026-11-30"],
+      ["2025-12-01", "2025-12-31"],
+      "January has no complete day yet, so this is December.",
+    ],
+    [
+      // All of February, also in the leap year it is compared with.
+      "month_to_date",
+      "2029-03-01",
+      ["2029-02-01", "2029-02-28"],
+      ["2029-01-01", "2029-01-31"],
+      ["2028-02-01", "2028-02-29"],
+      "March has no complete day yet, so this is February.",
+    ],
+    [
+      "quarter_to_date",
+      "2026-10-01",
+      ["2026-07-01", "2026-09-30"],
+      ["2026-04-01", "2026-06-30"],
+      ["2025-07-01", "2025-09-30"],
+      "Q4 has no complete day yet, so this is Q3.",
+    ],
+    [
+      "year_to_date",
+      "2027-01-01",
+      ["2026-01-01", "2026-12-31"],
+      ["2025-01-01", "2025-12-31"],
+      ["2025-01-01", "2025-12-31"],
+      "2027 has no complete day yet, so this is 2026.",
+    ],
+  ] as const)(
+    "shows the whole one before %s on %s, and says so",
+    (period, today, shown, prior, year, words) => {
+      const days = ([start, end]: readonly [string, string]) => ({
+        start,
+        end,
+      });
+      const filters = on(today, { period });
+      expect(filters).toMatchObject({
+        period,
+        range: days(shown),
+        comparison: days(prior),
+        soFar: false,
+        steppedBack: words,
+      });
+      // All of it is complete: the change is that of the shown number.
+      expect(filters.whole).toBeUndefined();
+      expect(on(today, { period, compare: "prior_year" }).comparison).toEqual(
+        days(year),
+      );
+      expect(on(today, { period, compare: "none" })).toMatchObject({
+        range: days(shown),
+        comparison: null,
+        soFar: false,
+      });
+      // The day after it is the period itself, with one complete day.
+      const next = new Date(Date.parse(today) + 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const second = on(next, { period });
+      expect(second).toMatchObject({
+        range: { start: today, end: next },
+        whole: { start: today, end: today },
+        soFar: false,
+      });
+      expect(second.steppedBack).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["month_to_date", "last_month"],
+    ["quarter_to_date", "last_quarter"],
+    ["year_to_date", "last_year"],
+  ])("covers on its first day in %s what %s covers", (period, last) => {
+    for (const compare of ["prior_period", "prior_year", "none"])
+      // Loaded to the last day, and two days short of it.
+      for (const through of ["2026-12-31", "2026-12-29"]) {
+        const first = on("2027-01-01", { period, compare }, { through });
+        const over = on("2027-01-01", { period: last, compare }, { through });
+        expect({ ...first, period: last, steppedBack: undefined }).toEqual(
+          over,
+        );
+        // So its charts and sparklines draw the same whole weeks and months.
+        expect(sparkRanges(first)).toEqual(sparkRanges(over));
+        for (const inputs of [{}, { grain: "week" }, { grain: "month" }]) {
+          expect(trendRanges(inputs, first)).toEqual(trendRanges(inputs, over));
+          expect(trendRanges({ ...inputs, window: 13 }, first)).toEqual(
+            trendRanges({ ...inputs, window: 13 }, over),
+          );
+        }
+        for (const [step, grain] of [
+          ["2026-12-01", "month"],
+          ["2026-12-28", "week"],
+          ["2026-12-31", "day"],
+        ] as const)
+          expect(unfinishedStep(step, grain, first)).toBe(
+            unfinishedStep(step, grain, over),
+          );
+      }
+  });
+
+  it("names the months in the language it is given", () => {
+    expect(
+      pageFilters(
+        SHELL,
+        { period: "month_to_date" },
+        { today: "2027-01-01", weekStarts: "monday", locale: "de-DE" },
+      ).steppedBack,
+    ).toBe("Januar has no complete day yet, so this is Dezember.");
+  });
+
+  it("steps back while the loads are days late, to the complete days of the month before", () => {
+    // 2 January, loaded to 30 December.
+    expect(
+      on("2027-01-02", { period: "month_to_date" }, { through: "2026-12-30" }),
+    ).toMatchObject({
+      range: { start: "2026-12-01", end: "2026-12-31" },
+      whole: { start: "2026-12-01", end: "2026-12-30" },
+      comparison: { start: "2026-11-01", end: "2026-11-30" },
+      soFar: false,
+    });
+  });
+
+  it("steps back once, also where the week before has no complete day either", () => {
+    const filters = on(
+      "2026-12-07",
+      { period: "week_to_date" },
+      { through: "2026-11-28" },
+    );
+    expect(filters).toMatchObject({
+      range: { start: "2026-11-30", end: "2026-12-06" },
+      comparison: null,
+      soFar: true,
+    });
+    expect(filters.steppedBack).toBeDefined();
+  });
+
+  it("lets the page's day decide the month, and a late source only where its change ends", () => {
+    const late = { "web.visits": "2026-12-29" };
+    const first = on(
+      "2027-01-01",
+      { period: "month_to_date" },
+      { through: "2026-12-31", late },
+    );
+    const visits = filtersFor(first, ["web.visits"]);
+    expect(visits).toMatchObject({
+      range: first.range,
+      whole: { start: "2026-12-01", end: "2026-12-29" },
+      comparison: { start: "2026-11-01", end: "2026-11-29" },
+      steppedBack: first.steppedBack,
+    });
+    expect(filtersFor(first, ["shop.orders"]).range).toEqual(first.range);
+    // A day later the page is in January, and so is the source that is not.
+    const second = on(
+      "2027-01-02",
+      { period: "month_to_date" },
+      { through: "2027-01-01", late },
+    );
+    const behind = filtersFor(second, ["web.visits"]);
+    expect(behind).toMatchObject({
+      range: { start: "2027-01-01", end: "2027-01-02" },
+      comparison: null,
+      soFar: true,
+    });
+    expect(behind.steppedBack).toBeUndefined();
   });
 
   it("compares fewer days of a period that is over where a source stops short of its end", () => {
@@ -976,11 +1142,25 @@ describe("numbers set against a plan", () => {
     ]);
   });
 
-  it.each([
-    ["month_to_date", "2026-12-01"],
-    ["year_to_date", "2027-01-01"],
-    ["today", "2026-12-27"],
-  ])("compares nothing in %s on %s, with no complete day", (period, today) => {
+  it("sets all of the month before against its plan on a month's first day", () => {
+    const first = on("2027-01-01", "month_to_date");
+    const block = filtersFor(first, BLOCK);
+    expect(block.range).toEqual({ start: "2026-12-01", end: "2026-12-31" });
+    expect(block.asked).toBeUndefined();
+    // Loaded to the 29th, the plan ends there too and the shown month stays.
+    const late = filtersFor(
+      on("2027-01-01", "month_to_date", { through: "2026-12-29" }),
+      BLOCK,
+    );
+    expect(late).toMatchObject({
+      range: { start: "2026-12-01", end: "2026-12-29" },
+      asked: first.range,
+      steppedBack: first.steppedBack,
+    });
+  });
+
+  it("compares nothing in today, with no complete day", () => {
+    const [period, today] = ["today", "2026-12-27"];
     const block = filtersFor(on(today, period), BLOCK);
     // An empty range: neither the plan nor the gap can count the day.
     expect(block.range.end < block.range.start).toBe(true);
@@ -1000,7 +1180,7 @@ describe("numbers set against a plan", () => {
   it("ends a chart of the last months on the last complete one where the period has just begun", () => {
     const block = filtersFor(on("2027-01-01", "year_to_date"), BLOCK);
     expect(trendRanges({ ...month, window: 12 }, block).range).toEqual({
-      start: "2026-02-01",
+      start: "2026-01-01",
       end: "2026-12-31",
     });
   });
