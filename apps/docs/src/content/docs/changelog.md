@@ -7,6 +7,7 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+- **The Secrets page keeps what you do not use out of the way.** An optional secret that is set nowhere now waits in a closed row at the end of its group, "3 optional, not in use". Opened, each says what it is for. A search finds them too. The tile "Not set or not reported" became two: "Optional, not in use", and "Not reported" when there is any.
 - **A long page name in the sidebar stays on one line.** The name is cut with "..." where it pushed the arrow that opens its sub pages down to a line of its own. Pointing at it shows the whole name.
 
 ## 0.10.0 (2026-12-31)
