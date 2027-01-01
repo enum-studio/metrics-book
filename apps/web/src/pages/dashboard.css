@@ -376,9 +376,7 @@
 }
 
 /* The page's own buttons end the filters' row: Save, usage, alert, export.
-   Below 1536 they say it with icons so the row keeps its filters in view; the
-   words stay for assistive technology. Save still names itself from 1024 and
-   sits in the top bar below it. */
+   Save names itself from 1024 and sits in the top bar below it. */
 .filter-actions {
   flex: none;
   min-inline-size: 0;
@@ -388,9 +386,12 @@
   margin: 0;
 }
 
+/* Below 1536 they say it with icons so the row keeps its filters in view; the
+   words stay for assistive technology. A bar that measures itself
+   (`data-yield`, below) says when. */
 @media (width < 1536px) {
-  .filter-actions .button-words,
-  .filter-actions .u-text {
+  :where(.page-filters:not([data-yield])) .filter-actions .button-words,
+  :where(.page-filters:not([data-yield])) .filter-actions .u-text {
     position: absolute;
     overflow: hidden;
     inline-size: 1px;
@@ -398,15 +399,16 @@
     clip-path: inset(50%);
   }
 
-  .filter-actions .button-words ~ svg {
+  :where(.page-filters:not([data-yield])) .filter-actions .button-words ~ svg {
     display: none;
   }
 
-  .filter-actions .button-icon {
+  :where(.page-filters:not([data-yield])) .filter-actions .button-icon {
     display: block;
   }
 
-  .filter-actions
+  :where(.page-filters:not([data-yield]))
+    .filter-actions
     :is([data-export-menu], .relative, [data-export-notice])
     > .mb-button {
     padding-inline: calc(var(--space-1) * 2.5);
@@ -432,10 +434,193 @@
   }
 }
 
+.filter-chips {
+  display: contents;
+}
+
+[data-mb-chip] > .filter-dates-short {
+  display: none;
+}
+
+/* From 1280 the bar is one line: the chips stand in a box of their own beside
+   the buttons, and wrap there when there are too many. Not where a layout puts
+   the bar in a row of boxes or lets it scroll, which has its own width to keep. */
+@media (width >= 1280px) {
+  .page-controls:not([data-scroll="sideways"], [data-mb-group] > *)
+    > .page-filters[data-dashboard-filters] {
+    align-items: flex-start;
+
+    /* As narrow as its widest chip; where even that leaves the buttons no
+       room, they take the next line rather than cover it. */
+    > .filter-chips {
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      min-inline-size: min-content;
+    }
+
+    > .filter-end {
+      flex: 0 0 auto;
+      max-inline-size: 100%;
+    }
+
+    > .filter-bar-title {
+      align-self: center;
+    }
+
+    /* Save view alone takes its own width, not a list's room. */
+    .views-bar:not(:has(.views)) {
+      flex: none;
+    }
+  }
+}
+
+/* What such a bar gives up to stay on one line. It measures itself (bar-fit.ts)
+   and names in `data-yield` what is given up now, in this order: "icons",
+   "fold", "compare", "names", "period". "title" is the page's name, which a
+   stuck bar shows only in room that is left. */
+/* The buttons say it with icons; who read it, with how many. The page's own
+   actions keep their words: an icon would not say what this page makes. */
+[data-yield~="icons"]
+  :is([data-strip-menu]:not([open]), [data-strip-beside])
+  .filter-actions:not([data-labels="words"]) {
+  :is(
+    :is([data-metric-alert-action], [data-export-menu]) .button-words,
+    .save-words,
+    .u-text
+  ) {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+  }
+
+  [data-metric-alert-action] .button-words ~ svg {
+    display: none;
+  }
+
+  [data-export-menu] .button-icon {
+    display: block;
+  }
+
+  .u-total {
+    display: inline;
+  }
+}
+
+/* One button opens a menu with all of them but Export, which stands beside it.
+   Folded away by visibility, so what Save says still shows and is announced. */
+[data-yield~="fold"] {
+  [data-strip-end] > [data-strip-more] {
+    display: inline-flex;
+    justify-content: center;
+    inline-size: var(--space-8);
+    padding-inline: 0;
+  }
+
+  [data-strip-menu]:not([open]) {
+    .filter-actions:not(:has(> [data-export-menu])),
+    .filter-actions > :not([data-export-menu]) {
+      position: absolute;
+      visibility: hidden;
+      overflow: hidden;
+      inline-size: 0;
+      block-size: 0;
+      margin: 0;
+      padding: 0;
+    }
+
+    .saved-undo {
+      visibility: visible;
+    }
+  }
+
+  > .filter-chips .view-new,
+  > .filter-end > [data-filter-clear] {
+    display: none;
+  }
+
+  /* Without Save view, views to choose from or something to say it is an empty
+     box, which would take a gap, or a line. */
+  .views-bar:not(:has(.views, .views-error, .view-link)) {
+    position: absolute;
+  }
+}
+
+/* What an export says while it works stands under its button, and why Save
+   failed at the foot of the window: in the line they would push it about. */
+[data-yield] {
+  [data-export-menu] > :is([role="status"], [data-export-notice]) {
+    position: absolute;
+    inset-block-start: calc(100% + var(--space-2));
+    inset-inline-end: 0;
+    inline-size: max-content;
+    max-inline-size: 24rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-card);
+    background: var(--mb-surface-raised);
+    box-shadow: var(--shadow);
+    font-size: var(--type-meta);
+  }
+
+  [data-strip-menu]:not([open]) .saved-fail {
+    position: fixed;
+    inset-block-end: var(--space-4);
+    inset-inline: var(--space-4);
+    z-index: 49;
+    visibility: visible;
+    inline-size: fit-content;
+    margin: 0 auto;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--mb-border);
+    border-radius: var(--radius-card);
+    background: var(--mb-surface-raised);
+    box-shadow: var(--shadow);
+  }
+}
+
+/* Their hover text, description and list still say the dates, and the buttons'
+   own names "Period" and "Compare". "None" says nothing without its name. */
+[data-yield~="compare"] [data-mb-chip][data-chosen] > .filter-dates,
+[data-yield~="period"] [data-mb-chip]:not([data-stepped]) > .filter-dates {
+  display: none;
+}
+
+/* On the first day of a month "Month to date" shows the month before. With room
+   for one of the two, the chip says the dates: its name alone would mislead. */
+[data-yield~="period"] [data-mb-chip][data-stepped] {
+  > .chip-v {
+    display: none;
+  }
+
+  > .filter-dates {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    color: inherit;
+  }
+}
+
+[data-yield~="compare"]:not([data-yield~="period"])
+  [data-mb-chip]
+  > .filter-dates-short {
+  display: inline;
+}
+
+[data-yield~="names"]
+  [data-mb-chip]
+  > .chip-k:is([data-said], [data-chosen]:not([data-chosen="none"]) > *) {
+  display: none;
+}
+
 /* The boxes around the bar's buttons (filter-bar.tsx, StripEnd) take no part
-   in the bar from 640, where the menu is never open; a dialog's own colour
-   would still reach the buttons. */
+   in the bar from 640 while the menu is shut; a dialog's own colour would still
+   reach the buttons. */
 [data-strip-end],
+[data-strip-beside],
 [data-strip-menu]:not([open]),
 [data-strip-menu]:not([open]) > [data-strip-items] {
   display: contents;
@@ -445,7 +630,8 @@
   color: inherit;
 }
 
-[data-strip-end] > [data-strip-more] {
+[data-strip-end] > [data-strip-more],
+[data-strip-menu]:not([open]) [data-strip-view] {
   display: none;
 }
 
@@ -573,70 +759,141 @@
     mask-image: none;
   }
 
-  /* In the sheet each button is a row that says what it does. */
-  [data-strip-menu][open] .filter-actions,
-  [data-strip-menu][open] .filter-actions .resource-meta {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-1);
-    inline-size: auto;
-    max-inline-size: none;
-    background: transparent;
-  }
-
-  /* A count stays the size of its words. */
-  [data-strip-menu][open] .resource-meta > :is(.u-chip, .badge) {
-    align-self: flex-start;
-    margin-inline-start: var(--space-3);
-  }
-
-  [data-strip-menu][open] .filter-actions .mb-button {
-    justify-content: flex-start;
-    inline-size: 100%;
-    max-inline-size: none;
-    min-block-size: calc(var(--space-6) * 2);
-    padding-inline: var(--space-3);
-    border-color: transparent;
-    background: transparent;
-  }
-
-  /* One of many rows here, so the page's own action is not filled. */
-  [data-strip-menu][open] .filter-actions .mb-button.primary {
-    color: var(--mb-ink);
-  }
-
-  [data-strip-menu][open] .filter-actions :is(.button-words, .u-text) {
-    position: static;
-    overflow: visible;
-    inline-size: auto;
-    block-size: auto;
-    clip-path: none;
-  }
-
-  /* A row has room for the whole label, on two lines where it needs them. */
-  [data-strip-menu][open] .filter-actions [data-start-action] .button-words {
-    max-inline-size: none;
-    text-align: start;
-    white-space: normal;
-  }
-
-  [data-strip-menu][open] .filter-actions .button-icon {
-    display: block;
-  }
-
-  [data-strip-menu][open] [data-export-notice] {
-    padding-inline: var(--space-3);
-  }
-
-  [data-strip-menu][open] .saved-undo {
-    position: static;
-    transform: none;
-  }
-
   .filter-actions:not([data-counts="shown"])
     .resource-meta
     > :is(.u-chip, [data-questions-chip]) {
     display: none;
+  }
+}
+
+/* In the sheet, and in a wide bar's menu, each button is a row that says what it
+   does. */
+[data-strip-menu][open] .filter-actions,
+[data-strip-menu][open] .filter-actions .resource-meta {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  inline-size: auto;
+  max-inline-size: none;
+  background: transparent;
+}
+
+/* A count stays the size of its words. */
+[data-strip-menu][open] .resource-meta > :is(.u-chip, .badge) {
+  align-self: flex-start;
+  margin-inline-start: var(--space-3);
+}
+
+[data-strip-menu][open] .filter-actions .mb-button {
+  justify-content: flex-start;
+  inline-size: 100%;
+  max-inline-size: none;
+  min-block-size: calc(var(--space-6) * 2);
+  padding-inline: var(--space-3);
+  border-color: transparent;
+  background: transparent;
+}
+
+/* One of many rows here, so the page's own action is not filled. */
+[data-strip-menu][open] .filter-actions .mb-button.primary {
+  color: var(--mb-ink);
+}
+
+[data-strip-menu][open] .filter-actions :is(.button-words, .u-text) {
+  position: static;
+  overflow: visible;
+  inline-size: auto;
+  block-size: auto;
+  clip-path: none;
+}
+
+/* A row has room for the whole label, on two lines where it needs them. */
+[data-strip-menu][open] .filter-actions [data-start-action] .button-words {
+  max-inline-size: none;
+  text-align: start;
+  white-space: normal;
+}
+
+[data-strip-menu][open] .filter-actions .button-icon {
+  display: block;
+}
+
+[data-strip-menu][open] [data-export-notice] {
+  padding-inline: var(--space-3);
+}
+
+[data-strip-menu][open] .saved-undo {
+  position: static;
+  transform: none;
+}
+
+/* The menu under a wide bar's one button: rows as in any list, all one size. */
+[data-strip-menu][open]:not([data-sheet]) {
+  &::backdrop {
+    background: transparent;
+  }
+
+  .filter-actions {
+    gap: 1px;
+  }
+
+  .filter-actions .resource-meta {
+    display: flex;
+    gap: 1px;
+  }
+
+  .filter-actions .mb-button,
+  .resource-meta > :is(.u-chip, .badge) {
+    align-self: stretch;
+    justify-content: flex-start;
+    gap: calc(var(--space-1) * 2.5);
+    block-size: auto;
+    min-block-size: 2.25rem;
+    margin: 0;
+    padding-inline: calc(var(--space-1) * 2.5);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--mb-ink);
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .filter-actions .mb-button:is(:hover, :focus-visible),
+  .resource-meta > .u-chip:is(:hover, :focus-visible) {
+    background: color-mix(
+      in srgb,
+      var(--mb-ink) var(--mb-state-hover),
+      transparent
+    );
+  }
+
+  .filter-actions .mb-button > svg,
+  .resource-meta > .u-chip > svg {
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--mb-ink-muted);
+  }
+
+  /* The metrics to choose from open in the menu, as they do in the sheet. */
+  .filter-actions [data-metric-alert-action] {
+    .button-words ~ svg {
+      display: block;
+      margin-inline-start: auto;
+    }
+
+    > [role="group"] {
+      position: static;
+      inline-size: 100%;
+      box-shadow: var(--shadow-none);
+    }
+  }
+
+  /* What belongs to the view stands apart from what belongs to the page. */
+  [data-strip-view]:has(button) {
+    margin-block-start: var(--space-1);
+    padding-block-start: var(--space-1);
+    border-block-start: 1px solid var(--mb-border);
   }
 }
 
@@ -653,7 +910,7 @@
 }
 
 @media (min-width: 1024px) {
-  .page-filters[data-stuck] .filter-bar-title {
+  .page-filters[data-stuck]:not([data-yield~="title"]) .filter-bar-title {
     display: inline;
   }
 }

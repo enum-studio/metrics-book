@@ -171,13 +171,20 @@ function KindChip(props: ResourceRef & { kind: UsageKind }) {
         data-usage={cold ? "unused" : "used"}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Usage in the last 30 days"
+        aria-label={text}
+        title={`${text}. Usage in the last 30 days.`}
         onClick={() => {
           setOpen(!open);
         }}
       >
         <Icon size={14} aria-hidden="true" />
         <span className="u-text">{text}</span>
+        {/* The filter bar says this much; its name stays the sentence. */}
+        <span
+          className="u-total"
+          aria-hidden="true"
+          data-total={number(usage.data.people_30d + usage.data.agents_30d)}
+        />
       </button>
       <Popover
         anchor={anchor}

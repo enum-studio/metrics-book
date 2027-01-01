@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 import { MetricAlertAction } from "../../settings/metric-alert-action";
 import { SaveInRow } from "../../shell/page-actions";
 import { ResourceMeta } from "../../shell/resource-meta";
 import type { Theme } from "../../shell/theme";
+import { BarFoldContext } from "../bar-fit";
 import type { Page } from "../data";
 import { ExportMenu } from "../export-menu";
 import type { FilterSearch } from "../filters";
@@ -68,11 +70,22 @@ export function ActionsPart({
 }) {
   const has = (name: Member) =>
     member === undefined ? (members?.has(name) ?? true) : member === name;
+  const fold = useContext(BarFoldContext);
+  const labels = options?.labels === "auto" ? undefined : options?.labels;
+  const exporting = !waiting && has("actions.export") && (
+    <ExportMenu
+      signedIn={signedIn}
+      page={page}
+      filters={exportFilters}
+      theme={theme}
+      present={present}
+    />
+  );
   return (
     <div
       {...movable}
       data-mb-part="actions"
-      data-labels={options?.labels === "auto" ? undefined : options?.labels}
+      data-labels={labels}
       data-counts={options?.counts}
       data-mb-action={member?.slice("actions.".length)}
       data-in-top-bar={hidden ? "" : undefined}
@@ -105,15 +118,15 @@ export function ActionsPart({
           {...pageAlertChoices(page)}
         />
       )}
-      {!waiting && has("actions.export") && (
-        <ExportMenu
-          signedIn={signedIn}
-          page={page}
-          filters={exportFilters}
-          theme={theme}
-          present={present}
-        />
-      )}
+      {/* The others fold into one button and it stays beside that. */}
+      {onBar && fold !== null && exporting !== false
+        ? createPortal(
+            <div className="filter-actions" data-labels={labels}>
+              {exporting}
+            </div>,
+            fold.beside,
+          )
+        : exporting}
       {own}
     </div>
   );

@@ -54,6 +54,7 @@ export function MetricAlertAction({
         ref={trigger}
         type="button"
         className="mb-button"
+        title="Set up alert"
         aria-expanded={open}
         aria-controls={open ? choicesId : undefined}
         onClick={() => {

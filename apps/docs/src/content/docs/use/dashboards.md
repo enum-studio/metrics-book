@@ -41,3 +41,5 @@ Select a headline number to open its metric's full page: what it measures, how i
 A large number in a table is short, such as 9.03M. Point at it to read the full number, or press **View large** to see them all in full.
 
 "Set up alert" in the header tells you when one of the page's metrics moves. See [Get alerts](/docs/use/alerts/).
+
+When the filter bar is short of room, its buttons stand behind the one with three dots, and chips leave out dates. Point at a chip to read them.

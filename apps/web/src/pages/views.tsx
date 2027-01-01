@@ -5,8 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { Plus, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ListPlus, Plus, X } from "lucide-react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { api, ApiError, read } from "../api/client";
 import type { paths } from "../api/schema";
 import { Popover } from "../shell/popover";
@@ -14,6 +15,7 @@ import { choiceWords, sentence } from "../shell/text";
 import { meQuery } from "../shell/theme";
 import { useViewing } from "../shell/viewing";
 import { columnsOf, tableSortColumn } from "@metrics-book/charts/page-queries";
+import { BarFoldContext } from "./bar-fit";
 import {
   blockChoices,
   isBlockChoiceKey,
@@ -398,6 +400,9 @@ function TabRow({
   }, [undoable]);
 
   const savable = editable && matched === undefined;
+  // In a folded bar it is a row of the menu, and its form stands under the
+  // button that opens that.
+  const fold = useContext(BarFoldContext);
   // Nothing to choose, save, undo or say: no empty place in the bar.
   if (
     tabs.length === 0 &&
@@ -489,6 +494,23 @@ function TabRow({
               <Plus size={16} aria-hidden="true" />
               Save view
             </button>
+            {fold !== null &&
+              createPortal(
+                <button
+                  type="button"
+                  className="opt-row"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    // The form opens over the page, not in the menu.
+                    flushSync(fold.close);
+                    setSaving(true);
+                  }}
+                >
+                  <ListPlus size={16} aria-hidden="true" />
+                  <span>Save view</span>
+                </button>,
+                fold.views,
+              )}
           </>
         )}
       </div>
@@ -530,7 +552,7 @@ function TabRow({
         )}
       </div>
       <Popover
-        anchor={saveButton}
+        anchor={fold?.more ?? saveButton}
         open={saving && savable}
         title="Save this view"
         onClose={() => {
