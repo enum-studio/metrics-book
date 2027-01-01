@@ -1,16 +1,40 @@
 ---
 title: "Six ways to share a DuckDB database with your team"
-description: "A read-only file, a file over HTTP, Quack, DuckLake, MotherDuck or your own API. The same small job through each, what happened, and which to choose."
+description: "A read-only file, a file over HTTP, Quack, DuckLake, MotherDuck or an API. Which fits your team, how to set it up, and who can read, write and delete."
 headline: "Six ways to share a DuckDB database with your team"
 lede: "Pick how to share a DuckDB database, and decide who may read, write and delete."
 topic: DuckDB and dbt
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/swap-duckdb-file-while-reading, blog/duckdb-tables-or-parquet-views, glossary/headless-bi]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-DuckDB runs inside your program, so to share one database with your team you decide who opens the file and who may write. If the data changes on a schedule and everyone's on one machine, a read-only file is enough. If several people write, look at Quack or DuckLake. If readers need different rights, or are apps and agents, put an API in front.
+Start with a file that everyone opens read-only and one job that rebuilds it on a schedule. That covers most teams, and it costs nothing to run. Move on when the file can't give you something you need: changes that show up at once, several people writing, or readers who may see only some of the data.
+
+Where you go then depends on who writes and who reads. This page has a pick for each kind of team, what you take on with it, and what the other options do better. We make one of them, Metrics Book, an API and dashboards in front of DuckDB, so weigh our view of that one accordingly.
+
+## Find your team
+
+| Your team | Our pick | Because |
+|---|---|---|
+| Analysts with Python or notebooks on one server, data loaded nightly | A read-only file | Nothing to run, and nobody can lock out the others |
+| Readers on their own laptops, who may see everything | A file on object storage | They need one link, and your server stays out of it |
+| A few trusted people who read and write the same tables in SQL | Quack | They see each other's changes at once, on the file you have |
+| Several jobs writing at the same time, on one or more machines | DuckLake with Postgres | Each job brings its own DuckDB, and nobody waits for a lock |
+| People without SQL, or apps and AI agents, with different rights | An API or a BI platform | You decide what can be asked, and by whom |
+| Nobody wants to run a server | MotherDuck | Somebody else does it |
+
+## Know what you're working around
+
+Most databases are servers. You connect, log in and send a query, and the server decides what you may do. DuckDB is a library. It runs inside your script, your notebook or your BI tool, and reads the file by itself. That makes it quick and simple for one person, and it leaves three questions to you.
+
+**Who may write?** While one process has the file open for writing, every other process is locked out, readers too. The rule is [one writer or many readers](https://duckdb.org/docs/1.5/connect/concurrency).
+
+**Who may see what?** A DuckDB file has no users. Whoever can open it can read all of it. `read_only=True` is something the reader chooses, so it prevents accidents and stops nobody.
+
+**Who runs which version?** This one is easy to miss. DuckDB 1.5.6 can't open a file that 2.0.1 made with default settings. Decide on one version for everybody before you share anything.
 
 <Flow
   caption="Where to start, and when to move on."
@@ -21,115 +45,183 @@ DuckDB runs inside your program, so to share one database with your team you dec
   ]}
 />
 
-We build one of these options, an API in front of DuckDB (Metrics Book), so weigh our view of that one accordingly.
-
 ## Compare the options on one small job
 
-The job we gave each option is small. A table holds three orders worth 60. A colleague reads the total. An analyst adds an order of 40. The colleague, still connected, reads again, and then tries to delete the orders. We ran five options on DuckDB 1.5.6 and 2.0.1, all on one Mac on 29 December 2026. The sixth we only read about.
+A table holds three orders worth 60. A colleague reads the total. An analyst adds an order of 40. The colleague, still connected, reads again, and then tries to delete the orders. We ran five options on DuckDB 1.5.6 and 2.0.1, on one Mac on 29 December 2026. The sixth we only read about.
 
-| Option | Best for | Colleague saw the new order | Colleague could delete | Licence and price |
+| Option | Colleague saw the new order | Colleague could delete | What you run | Licence and price |
 |---|---|---|---|---|
-| One read-only file | Data that changes on a schedule | The analyst couldn't write | Not in read-only mode | DuckDB, MIT, free |
-| File over HTTP or S3 | Publishing to people elsewhere | Only after reconnecting | No | MIT, you pay storage |
-| Quack server | People who write SQL and write data | Yes | Yes | MIT, you run a server |
-| DuckLake with Postgres | Several writers, growing data | Yes | Yes, unless the Postgres role forbids it | MIT, you run Postgres |
-| Your own API | Fixed questions, many kinds of reader | Yes | Not unless you build it | Whatever you build |
-| MotherDuck | No servers to run | Not tested | Not tested | Commercial, free tier |
+| One read-only file | The analyst couldn't write | Not in read-only mode | Nothing | MIT, free |
+| File over HTTP or S3 | After reconnecting | No | Storage | MIT, you pay storage |
+| Quack server | Yes | Yes | One process | MIT, free |
+| DuckLake with Postgres | Yes | Yes, unless the Postgres role forbids it | Postgres and a place for files | MIT, free |
+| Your own API | Yes | Only if you build it | One service | Whatever you build |
+| MotherDuck | Not tested | Not tested | Nothing | Commercial, free tier |
 
-## A read-only file
+## Open one file read-only
 
-**What it is.** A `.duckdb` file on your server or a shared disk, opened with `read_only=True`. **What sets it apart:** you run only the file.
-
-In our job the colleague read 60, and the analyst's write failed with `Could not set lock on file`. DuckDB [allows many reading processes or one writing](https://duckdb.org/docs/1.5/connect/concurrency). To update your data, build a new file under a new name and switch readers to it, as in [replacing a DuckDB file under readers](/blog/swap-duckdb-file-while-reading/). The read-only flag is the reader's own choice, so use file permissions to keep your colleagues from writing. Someone who forgets the flag also takes the write lock, and shuts everybody else out.
-
-**Who it's for:** a team on one machine, with data loaded nightly or hourly. **Who it isn't for:** you, if a change has to show up right away. We didn't test the file on a network share, and DuckDB's page advises care there.
-
-## A file over HTTP or S3
-
-**What it is.** You upload your file, and each person [attaches its URL](https://duckdb.org/docs/1.5/guides/network_cloud_storage/duckdb_over_https_or_s3.html) through the `httpfs` extension. It is always read-only. **What sets it apart:** readers need access to the file alone, and your machine stays yours.
-
-We served the file from a small local web server. The connected colleague still read 60 after the analyst's write, and a new connection read 100. Delete was refused. Don't count on a connected reader keeping the old number: upload each version under a new name.
-
-**Who it's for:** handing a finished data set to people in other places. **Who it isn't for:** frequent updates, or data with different rights for different people. Whoever can fetch the file can read all of it.
-
-## Quack
-
-**What it is.** [Quack](https://duckdb.org/docs/2.0/quack/overview.html), DuckDB's own server, is an extension that lets one DuckDB serve others over HTTP. The DuckDB 1.5 pages call it beta, and the [2.0 pages](https://duckdb.org/docs/2.0/connect/concurrency.html) say 2.0 ships a polished version. **What sets it apart:** it's still plain SQL on a DuckDB file, with many writers.
-
-Run this to see it for yourself. It installs the extension, starts a server and connects twice:
+Put the file on the server where people work, and have everyone connect like this:
 
 ```python
-import subprocess, sys
-import duckdb
-
-server = subprocess.Popen([sys.executable, "-c", """
-import duckdb, sys
-db = duckdb.connect()
-db.execute("create table orders as from (values (1,10),(2,20),(3,30)) t(id, amount)")
-db.execute("install quack; load quack")
-db.execute("call quack_serve('quack:localhost', token='made-up-token-0123456789')")
-print("up", flush=True)
-sys.stdin.read()
-"""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-server.stdout.readline()
-
-def person():
-    db = duckdb.connect()
-    db.execute("load quack; attach 'quack:localhost' as shop (token 'made-up-token-0123456789')")
-    return db
-
-colleague, analyst = person(), person()
-total = "select sum(amount) from shop.orders"
-print("before:", colleague.execute(total).fetchone()[0])
-analyst.execute("insert into shop.orders values (4,40)")
-print("after: ", colleague.execute(total).fetchone()[0])
-try:
-    print("deleted:", colleague.execute("delete from shop.orders").fetchone()[0])
-except Exception as e:
-    print("delete failed:", str(e).splitlines()[0])
-server.stdin.close()
-server.wait()
+db = duckdb.connect("/srv/data/shop.duckdb", read_only=True)
 ```
 
-It prints 60 and 100. Then 2.0.1 deletes all four rows, while 1.5.6 fails with `Can only delete from base table`. That's a limit of the attached table in 1.5 rather than a permission: the same colleague can send `delete from orders` through `quack_query`, and every row goes.
+Then make it hold. Let the nightly job own the file, and give everybody else only the right to read it. We tried that: with `read_only=True` the file opened, and without it DuckDB stopped with `Permission denied`. So a colleague who forgets the flag gets an error, where they would otherwise take the lock and shut everyone out.
 
-A token lets a person in, and by default they may then do anything. So before you hand it out, you can plug in [a function that decides per query](https://duckdb.org/docs/2.0/quack/security.html), or attach the database read-only on the server, for everyone. The function gets the SQL text, so rules per table are yours to build, and the docs call their own read-only example, which looks at how the query starts, illustrative and not a robust filter. They also advise a proxy that handles TLS in front of it for anything beyond your own machine.
+The nightly job can't write while people have the file open. Let it build a new file and switch readers over, as in [replacing a DuckDB file while people read it](/blog/swap-duckdb-file-while-reading/). On DuckDB 1.5, also give each reader its own temp folder, because [two readers with large queries can crash each other](/blog/duckdb-two-databases-temp-directory/).
 
-**Who it's for:** a few trusted people or jobs who all write SQL. **Who it isn't for:** readers who may see only some rows or columns.
+**What others do better:** a change shows up only after the next rebuild, and everyone sees everything.
 
-## DuckLake
+## Put the file on object storage
 
-**What it is.** [DuckLake](https://ducklake.select/faq) keeps data in Parquet files and the list of them in a database, here Postgres. Each person runs their own DuckDB against both. **What sets it apart:** several people write at once, without a DuckDB server in the middle.
+Upload the finished file to S3, or any web server, and people attach it by its address:
 
-The colleague saw 100 and could delete everything, since we gave both the same Postgres user. A second Postgres role with only `select` on the catalog's tables made inserts and deletes fail with `Failed to commit DuckLake transaction`. Our table was so small that DuckLake kept its rows in the catalog. With rows in Parquet files you also have to set rights on the files, because DuckLake [leaves access control](https://ducklake.select/docs/stable/duckdb/guides/access_control) to the catalog database and the file storage. Whoever can read the catalog can read the rows kept in it, for every table.
+```sql
+attach 'https://data.example.com/shop.duckdb' as shop (read_only);
+select sum(amount) from shop.orders;
+```
 
-**Who it's for:** several jobs or people writing to tables that keep growing. **Who it isn't for:** your team, if it has one nightly load, since you would now run Postgres, look after file storage and clean up old files.
+It is [always read-only](https://duckdb.org/docs/1.5/guides/network_cloud_storage/duckdb_over_https_or_s3.html), whatever the reader tries. DuckDB fetches only the parts a query needs. If people ask many questions, it's quicker to download the file once and open the copy.
 
-## Your own API
+Give each version a new name. We replaced a file under a connected reader on 1 January 2027, and the next query failed or, when the server sent no `ETag`, mixed old and new numbers. For rights you have what your storage offers: whoever can fetch the file can read all of it.
 
-**What it is.** One process owns the database, and people ask it questions over HTTP. **What sets it apart:** your readers can only ask what you offer.
+**What others do better:** frequent updates, and different rights for different people.
 
-Our test was a Python server of under 30 lines with one address, `/total`. The colleague read 60, then 100. A `DELETE` got a 501 and another address got a 404. The rights came from what the server left out. The moment you accept SQL from callers, you're back to deciding what that SQL may do, so keep the list of questions fixed or put a layer that understands them in between.
+## Serve it with Quack
 
-Ours is that sort of layer: metrics are defined in files, and a request is written in a query language over those metrics, never in SQL. We left it out of this test.
+[Quack](https://duckdb.org/docs/2.0/quack/overview) turns one DuckDB into a server for the others. It came with 1.5.3 as a beta, and [the 2.0 docs](https://duckdb.org/docs/2.0/connect/concurrency) call the version there polished. On the server, open your file in a program that stays alive, and start it:
 
-**Who it's for:** dashboards, apps and AI agents that need the same numbers, and people who don't write SQL. **Who it isn't for:** an analyst who wants to explore raw tables, or a team with nobody to run a service. Ours in particular wants a server with containers and a repository of definitions, which is a lot for three people and one table.
+```sql
+install quack; load quack;
+call quack_serve('quack:localhost', token = 'made-up-token-0123456789');
+```
 
-## MotherDuck
+Everyone else attaches it:
 
-**What it is.** A commercial, hosted cloud service built on DuckDB. We read its pages and didn't run it. **What sets it apart:** someone else runs it. A [share](https://motherduck.com/docs/key-tasks/sharing-data/sharing-overview/) gives others a read-only copy of a database. It can follow the original by itself, usually within a few minutes. From DuckDB 1.5.4 and older you have to ask for that, with `UPDATE AUTOMATIC`.
+```sql
+install quack; load quack;
+attach 'quack:localhost' as shop (token 'made-up-token-0123456789');
+select sum(amount) from shop.orders;
+```
 
-[Prices](https://motherduck.com/pricing/) read on 29 December 2026: a free Lite plan for up to 3 internal users with 10 GB of storage and 10 hours of compute a month, and Business at $250 a month per organization for up to 10 internal users, plus usage.
+Leave out `token`, and Quack makes a random one. Treat it like a password: never in a notebook or in git. Keep the server on `localhost`, and [never open its port to the internet](https://duckdb.org/docs/2.0/quack/security).
 
-**Who it's for:** a team that would rather pay than run a server. **Who it isn't for:** data that has to stay on your own machines.
+Three things to know before you hand it out:
 
-## Choose one, and combine when you grow
+- **It opens every door.** By default, whoever has the token may read, write and delete. In our test the colleague deleted all four orders. (On 1.5.6 a plain `delete` on the attached table fails, and the same statement sent through `quack_query` works.) If your colleagues only read, open the file read-only in the server. Then inserts and deletes were refused on both versions. That holds for everyone, so the loading job needs another way in.
+- **Finer rights are yours to build.** You can give each person a token, and plug in [a function that decides per query](https://duckdb.org/docs/2.0/quack/security). It gets the SQL as text. The docs call their own read-only example illustrative, and advise against relying on it.
+- **Everyone needs the same generation of DuckDB.** A 1.5.6 client and a 2.0.1 server couldn't talk to each other, in either direction.
 
-- Choose a **read-only file** if the data changes on a schedule and everyone is on one machine.
-- Choose a **file on object storage** if readers are elsewhere and may see all of it.
-- Choose **Quack** if a few trusted people need to read and write the same tables now.
-- Choose **DuckLake** if many processes write and the data will outgrow one file.
-- Choose an **API** if readers need different rights, or are apps and agents.
-- Choose **MotherDuck** if your team wants someone else to run it.
+For other machines, the docs recommend a proxy that handles HTTPS in front of it. We only ran it on one machine.
 
-These combine. We build with DuckLake, then serve each version as a plain DuckDB file behind an API, so writers and readers each have their own file. That's more moving parts than most teams need at the start. Start with a read-only file and a scheduled rebuild, and move on when your team needs changes sooner than a rebuild can give them.
+**What others do better:** all queries run on one server, so a heavy one slows down the rest. DuckLake spreads them out.
+
+## Let several jobs write with DuckLake
+
+[DuckLake](https://ducklake.select/faq) keeps the data in Parquet files, and the list of files in a database. Each person or job runs their own DuckDB against both:
+
+```sql
+install ducklake; install postgres;
+attach 'ducklake:postgres:dbname=lake host=db.example.com user=loader' as shop
+  (data_path 's3://my-bucket/shop/');
+```
+
+Choose the database for that list with care, because it decides who can write at once. We let two processes insert 20 batches each, at the same time, on 1 January 2027:
+
+| Where DuckLake keeps its list | DuckDB 1.5.6 | DuckDB 2.0.1 |
+|---|---|---|
+| Postgres | Both finished | Both finished |
+| A SQLite file | One failed, `database is locked` | Both finished |
+| A DuckDB file | One locked out | One locked out |
+
+With Postgres you also get real users. A role with only `select` on DuckLake's tables could read our orders and couldn't change them. Note the limit: a reader of the list [can see its details for every table](https://ducklake.select/docs/stable/duckdb/guides/access_control), including small changes that are stored there, and the files need rights of their own in the storage.
+
+**What others do better:** you now run Postgres, and someone has to merge small files and expire old versions. For one nightly load, a plain file does the same with less.
+
+## Put an API in front
+
+One process owns the database, and people ask it questions over HTTP. Ours for the test was a Python server of under 30 lines that answered one address, `/total`. The colleague read 60, then 100. A delete got a 501, and any other address a 404.
+
+That's the strength: readers can do only what you offer. It's also the work, since every new question needs code. As soon as you accept SQL from callers, you're back to deciding what that SQL may do.
+
+A BI platform is this idea ready-made. In Metrics Book, which we make, metrics are defined in files, people get dashboards, and agents and apps [ask for a metric by name](/docs/features/api/). [Each request is checked against the person's rights](/docs/features/access/) before any data is read. Raw SQL is refused. It takes a server with containers and a repository of definitions, which is a lot for three people and one table.
+
+**What others do better:** an analyst who wants to explore raw tables in SQL is happier with any of the options above.
+
+## Let MotherDuck run it
+
+MotherDuck is DuckDB as a hosted service. You upload a database and create [a share](https://motherduck.com/docs/key-tasks/sharing-data/sharing-overview/), and others attach a read-only copy. By default it follows the original, [usually within 5 minutes](https://motherduck.com/docs/sql-reference/motherduck-sql-reference/create-share/). Clients on DuckDB 1.5.4 or older have to ask for that, with `UPDATE AUTOMATIC`.
+
+It can do what a plain file can't: a share can leave out tables, filter rows and mask columns. That needs the Business plan.
+
+The [price](https://motherduck.com/pricing/) has one large step, read on 1 January 2027. Lite is free for up to 3 internal users, with 10 GB of storage and 10 hours of compute a month. Business costs $250 a month for up to 10 internal users, plus what you use. So your fourth colleague costs $250.
+
+**What others do better:** your data leaves your own machines, and everything else here is free software.
+
+## Check what your tools can open
+
+| Your readers use | What works |
+|---|---|
+| Python, R or a notebook | All of it. Set the version in the project, such as `duckdb==1.5.6` |
+| A BI tool that runs DuckDB itself, such as Metabase with [its DuckDB driver](https://github.com/motherduckdb/metabase_duckdb_driver) | The file must be on the BI server. That driver also documents DuckLake and Quack |
+| Tableau on a desktop | [A file or a path the desktop can reach](https://duckdb.org/docs/2.0/guides/data_viewers/tableau), through a driver |
+| Containers on one machine | Mount the folder with the file, read-only for readers |
+| Excel, or any tool that only speaks to a database server | Copy the finished tables to Postgres, see below |
+
+We ran Python. The rest comes from the projects' own pages.
+
+If your company already has Postgres, don't overlook it. DuckDB can build your tables and then copy the small, finished ones over:
+
+```sql
+attach 'dbname=mart host=db.example.com user=loader' as pg (type postgres);
+begin;
+drop table if exists pg.orders;
+create table pg.orders as from orders;
+commit;
+```
+
+Run this once as `loader`, or readers lose access at every load, because `drop table` takes their rights with it:
+
+```sql
+alter default privileges in schema public grant select on tables to reader;
+```
+
+A view on the table blocks the `drop`. Nearly every BI tool can connect to Postgres, and it has users and rights per table and per row. You give up DuckDB's speed on large tables, so send the summaries and keep the details.
+
+## Agree on a version before you share
+
+| Shared as | 1.5.6 and 2.0.1 together |
+|---|---|
+| A file made by 1.5.6 | Worked, also after 2.0.1 had written to it |
+| A file made by 2.0.1 | 1.5.6 can't open it, unless you create it with `storage_version 'v1.5.0'` |
+| Quack | Didn't work in either direction |
+| DuckLake in Postgres, started by 1.5.6 | Both read and wrote |
+| DuckLake in Postgres, started by 2.0.1 | 1.5.6 is refused |
+| DuckLake in a DuckDB file, started by 1.5.6 | One write by 2.0.1, and 1.5.6 can't open it again |
+
+We ran each of these on 1 January 2027. The last row is the nasty one, because one colleague who upgrades locks out the rest. [DuckLake's upgrade page](https://ducklake.select/docs/stable/duckdb/migrations/upgrading_to_ducklake_1_1) says so too.
+
+## Weigh the advice you'll find
+
+**"Put it on the shared drive."** Reading may work. DuckDB [asks for extra caution there](https://duckdb.org/docs/2.0/connect/concurrency#troubleshooting), since its lock depends on the file system. Copy the file to each machine instead. We haven't tested a shared drive.
+
+**"DuckDB can't handle several users."** Inside one process it can: many connections read and write at once. The limit is between processes, and every option on this page is a way around it.
+
+**"Add a retry when the file is locked."** That helps when two short jobs meet now and then. A notebook that keeps the file open all day wins every time.
+
+## Try it as your colleague
+
+Before you send the address around, sign in as a reader, with their rights and on their machine, and do four things:
+
+1. Read a total, and compare it with yours.
+2. Try to delete a row from a test table. With a file, leave out `read_only=True`. Only the people you chose should succeed.
+3. Open it twice and keep both open while the nightly job runs. The job has to finish. Then read two tables in the connection that stayed open. Both must be from the same version.
+4. Let the job finish, and see how long it takes until the reader gets the new total.
+
+The second and third step find most surprises: a flag that somebody forgot, a token that opens too much, a notebook that blocks the night's load.
+
+## Combine them when you grow
+
+You don't have to choose one for good. We build with DuckLake in Metrics Book, where many tables change together, and then serve each finished version as a plain DuckDB file behind the API. Writers and readers never share a file that way. It's more moving parts than most teams need at the start.
+
+So begin with the file and the schedule. The day someone asks for a number sooner than your next rebuild, you'll know which row of the first table is yours.

@@ -1,6 +1,6 @@
 ---
 title: "How to build a dry run you can trust"
-description: "For files, copy the folder, run your real code on the copy and show the diff. For a database, roll back. For remote calls, record the writes."
+description: "For files, run your real code on a copy and show the diff. For a database, roll back. For remote calls, record the writes. With a test that compares preview and run."
 headline: "How to build a dry run you can trust"
 lede: "Build a preview from your real code, and know what it can miss."
 topic: Tests and tools
@@ -10,11 +10,120 @@ related: [blog/ai-agent-approval-what-was-approved, blog/cli-hangs-when-an-agent
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You want `--dry-run` to show what the real run will do. For files, copy the folder, run the real code on the copy, and show the diff.
+Your command has a `--dry-run`. It said one file would change, you ran it for real, and two did. That happens when the preview is a second program: an `if dry_run:` branch that describes the work, next to the code that does it. Over time the two drift apart.
 
-Branches made of `if dry_run:` are a second program that only describes the first one, and the two drift apart.
+Build the preview from the real code, and run that code somewhere safe. For files, that's a copy of the folder. For a database, it's a transaction you roll back. For someone else's API, it's a client that writes your calls down instead of sending them.
 
-It matters more now that agents run commands. Your agent reads the dry run, decides it's fine, and runs the command for real. So the preview has to hold everything that will change.
+This matters more now that agents run commands. Your agent reads the dry run, decides it looks fine, and presses on.
+
+## Find out why your dry run was wrong
+
+| What happened | The usual reason | What to do |
+|---|---|---|
+| A file changed that the preview didn't name | The preview has its own rules | Run the real code on a copy |
+| The real run stopped at step two | Step two needed what step one makes, and the preview skipped step one | Use a copy or a transaction, where step one really happens |
+| The real run failed on a foreign key | The database checks some rules only at commit | Ask for the check before you roll back |
+| The server refused the real call | The preview never asked the server | Use the server's own dry run, or say what wasn't checked |
+| The preview was right an hour ago | Something changed in between | Tie the real run to the preview |
+| The dry run itself changed something | An absolute path, a second connection, or a flag that was ignored | Look for all three, as shown below |
+
+## See how two programs drift apart
+
+Here is the common kind of dry run. The function sets `timeout = 30` to 60 in every `.ini` file:
+
+```python
+def double_timeouts(root, dry_run=False):
+    for path in sorted(root.glob("*.ini")):
+        text = path.read_text()
+        if dry_run:
+            if "timeout = 30" in text.splitlines():
+                print("would change", path.name)
+            continue
+        path.write_text(re.sub("timeout = 30", "timeout = 60", text))
+```
+
+Give it a folder where `api.ini` says `timeout = 30` and `worker.ini` says `read_timeout = 300`. The dry run prints:
+
+```text
+would change api.ini
+```
+
+The preview looks for a whole line. The real code replaces the text anywhere, so it also finds `timeout = 30` inside `read_timeout = 300`, and turns it into 600. Each half looks right when you read it alone. A reviewer has to hold both in their head, on every change, for as long as the command lives.
+
+## Run the real code on a copy
+
+Here the work and the preview are apart. `double_timeouts` only does the work. `preview` takes any such function, runs it on a copy, and lets git compare the copy with what was there before. You need Python and git. Save it as `timeouts.py`:
+
+```python
+"""Double the timeouts: python timeouts.py FOLDER [--dry-run | --expect PLAN]"""
+import argparse, hashlib, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+SKIP = shutil.ignore_patterns(".git", "node_modules", ".venv", ".env")
+
+
+def double_timeouts(root):
+    """The real work. It has never heard of a dry run."""
+    for path in sorted(root.glob("*.ini")):
+        path.write_text(re.sub("timeout = 30", "timeout = 60", path.read_text()))
+
+
+def preview(root, work):
+    """Do the work on a copy, and return what changed as a git diff."""
+    with tempfile.TemporaryDirectory() as scratch:
+        before, after = Path(scratch, "before"), Path(scratch, "after")
+        shutil.copytree(root, before, ignore=SKIP)
+        shutil.copytree(before, after)
+        work(after)
+        diff = subprocess.run(
+            ["git", "diff", "--no-index", "--no-prefix", "--no-renames", "--no-color",
+             "--no-ext-diff", "--binary", "before", "after"],
+            cwd=scratch, capture_output=True)
+        if diff.returncode > 1:  # 0 is no change, 1 is a change
+            sys.exit(diff.stderr.decode())
+        return diff.stdout
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("folder", type=Path)
+parser.add_argument("--dry-run", action="store_true")
+parser.add_argument("--expect", metavar="PLAN")
+args = parser.parse_args()
+
+if args.dry_run or args.expect is not None:
+    diff = preview(args.folder, double_timeouts)
+    plan = hashlib.sha256(diff).hexdigest()[:12]
+    if args.dry_run:
+        sys.stdout.buffer.write(diff)
+        print(f"Nothing was changed. To do this: --expect {plan}", file=sys.stderr)
+        sys.exit()
+    if args.expect != plan:
+        sys.exit(f"Refused: the folder has changed, the plan is now {plan}")
+double_timeouts(args.folder)
+```
+
+On the same folder, `--dry-run` now shows both files, and the bug with them:
+
+```text
+diff --git before/api.ini after/api.ini
+index 9c42cb2..368dcad 100644
+--- before/api.ini
++++ after/api.ini
+@@ -1 +1 @@
+-timeout = 30
++timeout = 60
+diff --git before/worker.ini after/worker.ini
+index 66c3b71..94d7c87 100644
+--- before/worker.ini
++++ after/worker.ini
+@@ -1 +1 @@
+-read_timeout = 300
++read_timeout = 600
+```
+
+Why two copies? The first one freezes the folder. If someone saves a file while the work runs, their edit stays out of your diff.
+
+Why git? `git diff --no-index` [compares two folders outside any repository](https://git-scm.com/docs/git-diff). It shows new files, deleted files, changed permissions and pictures, which a few lines of `difflib` tend to forget.
 
 <Flow
   caption="A preview made by the same code, on a copy."
@@ -25,130 +134,82 @@ It matters more now that agents run commands. Your agent reads the dry run, deci
   ]}
 />
 
-## See what an `if` branch leaves out
+### Use it on a command in any language
 
-Try it with this script. It sets `timeout = 30` to 60 in every `.ini` file. It has both kinds of dry run. It needs only Python:
+This works for commands you didn't write, with or without a dry run of their own. Put yours on the third line:
+
+```bash
+scratch=$(mktemp -d)
+cp -a project "$scratch/before" && cp -a "$scratch/before" "$scratch/after"
+(cd "$scratch/after" && npm run codemod)
+(cd "$scratch" && git diff --no-index before after)
+```
+
+If your folder is a git checkout and everything is committed, you can skip the copy. Run the command, read `git diff` and `git status`, and throw the change away if you dislike it. Git only brings back files it tracks, so keep this for source code.
+
+### Know where a copy can fool you
+
+A copy is another folder, with no walls around it.
+
+- **Absolute paths lead out of it.** Code that writes to `/etc/app.ini`, sends mail or calls an API still does. Pass the folder in, as `work(after)` does, and start other programs with the copy as their working directory.
+- **Links lead out of it too.** `cp -a` copies a link as a link, so a write through an absolute one changes the real file, and the diff won't show it. In a git worktree, `git add` in the copy stages in the real one. Look first, with `find project -type l` and `test -f project/.git`.
+- **What you skip can matter.** The sample leaves out dependencies, and `.env` so that no password ends up in a diff. Code that reads a skipped file behaves differently in the preview.
+- **Some tools install as they run.** A package manager may fill the copy with a fresh `node_modules` first. That's slow, and it clutters the diff.
+
+## Tie the real run to the preview
+
+Between your dry run and your real run, someone may edit a file. Then you approved one change and get another.
+
+That's what the line at the end is for. The dry run prints a short digest of its diff, and the real run accepts it: `python timeouts.py demo --expect 2ca1cf09ac0f`. The command works the change out again, and compares. We added one line to `worker.ini` in between, and got `Refused: the folder has changed, the plan is now 4d799e55dbdb`.
+
+Terraform users know this idea. `terraform plan -out=FILE` saves the plan, `terraform apply FILE` does [only what the plan lists](https://developer.hashicorp.com/terraform/tutorials/cli/plan), and it refuses a plan that has gone stale.
+
+It needs a change that comes out the same twice. Keep timestamps and random ids out of the files, or the digest differs every time. And a file can still change in the instant between the comparison and the write. Where that matters, take a lock, or move the copy's files into place instead of doing the work again. If a person has to say yes in between, [an approval needs the same check](/blog/ai-agent-approval-what-was-approved/).
+
+## Roll back a database change
+
+Your database already has a copy you can throw away: an open transaction. Step two sees what step one wrote, which no printed plan can offer. This is for Postgres 13 or later, with psycopg 3:
 
 ```python
-import difflib, re, shutil, sys, tempfile
-from pathlib import Path
-
-
-def double_timeout(root, dry_run=False):
-    """Set "timeout = 30" to 60 in every .ini file."""
-    for path in sorted(root.glob("*.ini")):
-        text = path.read_text()
-        if dry_run:
-            if "timeout = 30" in text.splitlines():
-                print("would change", path.name)
-            continue
-        path.write_text(re.sub("timeout = 30", "timeout = 60", text))
-
-
-def preview(root, apply):
-    with tempfile.TemporaryDirectory() as scratch:
-        copy = Path(scratch) / "project"
-        shutil.copytree(root, copy,
-                        ignore=shutil.ignore_patterns(".git", "node_modules"))
-        apply(copy)
-        names = {p.relative_to(side).as_posix()
-                 for side in (root, copy) for p in side.glob("**/*.ini")
-                 if not {".git", "node_modules"} & set(p.relative_to(side).parts)}
-        for name in sorted(names):
-            old, new = [(side / name).read_text().splitlines(True)
-                        if (side / name).exists() else []
-                        for side in (root, copy)]
-            sys.stdout.writelines(
-                difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"))
-
-
-with tempfile.TemporaryDirectory() as folder:
-    project = Path(folder)
-    (project / "api.ini").write_text("timeout = 30\n")
-    (project / "worker.ini").write_text("read_timeout = 300\n")
-
-    print("--- dry run with an if")
-    double_timeout(project, dry_run=True)
-    print("--- dry run on a copy")
-    preview(project, double_timeout)
+def dry_run(db, work):
+    with db.transaction(force_rollback=True):
+        ours = db.execute("select pg_current_xact_id()").fetchone()
+        work(db)
+        if db.execute("select pg_current_xact_id()").fetchone() != ours:
+            raise RuntimeError("the code committed, and that part is saved")
+        db.execute("set constraints all immediate")
 ```
 
-With Python 3.15.2 it prints:
+The last line catches what a plain rollback hides. A constraint declared `deferrable initially deferred` is [checked at commit](https://www.postgresql.org/docs/18/sql-set-constraints.html), and a dry run never gets there. We inserted a refund for an order that doesn't exist. The plain rollback reported success, and the real run failed with `ForeignKeyViolation`. With this line, the dry run fails too.
 
-```text
---- dry run with an if
-would change api.ini
---- dry run on a copy
---- a/api.ini
-+++ b/api.ini
-@@ -1 +1 @@
--timeout = 30
-+timeout = 60
---- a/worker.ini
-+++ b/worker.ini
-@@ -1 +1 @@
--read_timeout = 300
-+read_timeout = 600
-```
+The two lines with `pg_current_xact_id()` ask whether you're still in the transaction you opened. It's too late to undo a commit then, but you hear about it at once.
 
-The `if` branch compares whole lines. The real branch replaces text anywhere, so it also turns `read_timeout = 300` into 600. The first preview says one file will change. The second shows both, and shows the bug before it reaches anything.
-
-## Know where a copy can fool you
-
-Our open-source data stack, Metrics Book, does this for commands that write project files, such as `mb init` and `mb fmt` ([the decision](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/cli.md), [the code](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/output/dry_run.py)). One part needed its own way. We run Prettier through pnpm, which may reinstall `node_modules` in a copy. So for Prettier alone, the dry run asks it on the real folder to list the files it would change (`--list-different`), and shows their names only.
-
-Check these before you trust your own copy:
-
-- **Treat it as a different folder, not a sandbox.** Code that writes to an absolute path, calls an API or sends mail still does. Code that uses relative paths must run with the copy as its working directory.
-- **Skip what's big or private.** Leave out dependencies and caches. A diff prints file contents, so keep files with passwords out of it. But if your code reads what you skipped, the dry run behaves differently.
-- **The toy diff is small on purpose.** It reads only `.ini` files and misses permission changes. A real one compares every file as bytes, lists the changed names (a new empty file has no diff lines) and copes with a missing last newline.
-
-If the code only builds text in memory and writes at the end, you don't need a copy. Return the new contents and diff those.
-
-## Roll back and check your database constraints
-
-Your database's copy is a transaction you never commit. With psycopg 3 that's:
-
-```python
-with db.transaction(force_rollback=True):
-    apply(db)
-    db.execute("set constraints all immediate")
-```
-
-The last line is easy to forget. A constraint declared `deferrable initially deferred` is [checked at commit](https://www.postgresql.org/docs/18/sql-set-constraints.html), and a dry run never commits. On Postgres 18.6, we inserted a refund for an order that doesn't exist. The plain rollback reported success and the real run failed with `ForeignKeyViolation`. With `set constraints all immediate`, the dry run failed too.
-
-The rest of what we tried, with psycopg 3.3.11:
+We tried the helper on Postgres 18.6 with psycopg 3.3.11:
 
 | In the code you preview | What the dry run does |
 |---|---|
-| `db.commit()` | Fails with `ProgrammingError`, and nothing is kept |
-| `db.execute("commit")` | No error, and the row is saved for good |
-| A second connection the code opens itself | No error, and its writes are saved |
-| `create index concurrently` | Fails: it can't run inside a transaction |
-| `alter table` | Holds its lock until the rollback, so another session's `select` timed out |
-| An insert with a `serial` id | The row goes, but the id is [used up](https://www.postgresql.org/docs/18/functions-sequence.html) |
+| `db.commit()` | psycopg refuses it, and nothing is kept |
+| `db.execute("commit")`, or a migration file that ends in `commit;` | The row is saved, and the helper says so |
+| A second connection that the code opens itself | The row is saved, and **nothing tells you** |
+| `create index concurrently` | Fails, as it can't run inside a transaction |
+| `alter table` | Holds its lock until the rollback, so others wait |
+| An insert with a `serial` id | The row goes, and the id is [used up](https://www.postgresql.org/docs/18/functions-sequence.html) |
 
-Watch the second and third rows: they're the dangerous ones. The rollback covers only the connection you hand over, so check that your code keeps to that one. A string that ends in `commit;`, as some migration files do, saves its work in the same way, so read what you're about to preview. And because locks and the work itself are real, a dry run of a big change on a busy database can hurt as much as the change. Run it on a restored copy instead.
+So look for a second connection before you trust it. And remember that the work and its locks are real. Preview a big change on a restored copy of your database, away from your customers.
 
-## Record the writes for remote calls
+With another stack, check these first:
 
-Another company's API has no rollback for you. What you can do is give your code a client that lets reads through and writes down the writes:
+- **MySQL** commits by itself at `alter table`, `create index` and [other changes to tables](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html), along with every row your code had changed before that line. Preview migrations on a restored copy.
+- **Django** has [`transaction.set_rollback(True)`](https://docs.djangoproject.com/en/6.0/topics/db/transactions/) inside an `atomic()` block. Whatever you put in `on_commit()`, such as mail, never runs in the preview, so say that in its output.
+- **Rails** rolls back when you raise [`ActiveRecord::Rollback`](https://api.rubyonrails.org/classes/ActiveRecord/Transactions/ClassMethods.html). Raise it in the outermost transaction. In a nested one it's swallowed, and the outer one commits.
+
+## Record the calls to a remote API
+
+You can't roll back another company's API. Give your code a client that lets reads through and writes down the writes.
 
 ```python
-class Api:
-    def __init__(self):
-        self.projects = {"web": 7}
-
-    def get(self, name):
-        return self.projects.get(name)
-
-    def post(self, path, body):
-        print("SENT", path, body)
-        return {"id": 8}
-
-
 class Recorder:
-    """Reads go through. Writes are written down, not sent."""
+    """Reads go to the real API. Writes are noted, and not sent."""
 
     def __init__(self, api):
         self.get = api.get
@@ -157,32 +218,94 @@ class Recorder:
     def post(self, path, body):
         self.calls.append((path, body))
         return {"id": "<unknown until it runs>"}
-
-
-def add_alert(api, project, limit):
-    project_id = api.get(project)
-    if project_id is None:
-        project_id = api.post("/projects", {"name": project})["id"]
-    api.post("/alerts", {"project": project_id, "limit": limit})
-
-
-dry = Recorder(Api())
-add_alert(dry, "shop", limit=-5)
-for call in dry.calls:
-    print("would send", *call)
 ```
+
+Hand it to a function that creates a project and then an alert in it, and print `calls`:
 
 ```text
 would send /projects {'name': 'shop'}
 would send /alerts {'project': '<unknown until it runs>', 'limit': -5}
 ```
 
-Nothing was sent, and the limits of the method are on your screen. The second call needs an id that only the first can give, so it gets a placeholder. Whether `-5` is a legal limit, or whether you're allowed to create a project, only the server knows. If it offers its own validate or dry-run mode, use that. Otherwise, say in the output what wasn't checked. Our remote commands do that with a field, `authorization_checked: false`.
+You see the limits at once. The second call needs an id that only the first can give. Whether -5 is a legal limit, and whether you may create projects at all, only the server knows. So print that as well: "not checked: your permissions, and the values".
 
-## Give your agent a result to check
+If the server has a dry run of its own, prefer it, and read what it promises. The same word covers very different things:
 
-Print the result as data: `dry_run: true`, the changed files, the diff and whatever went unchecked.
+| Command | What its dry run does |
+|---|---|
+| `kubectl apply --dry-run=client` | [Prints the object](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/), and sends nothing |
+| `kubectl apply --dry-run=server` | Sends it through the cluster's checks, [without saving it](https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run) |
+| `ansible-playbook --check` | Modules without support for it [report nothing and do nothing](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_checkmode.html) |
+| `aws ec2 ... --dry-run` | Checks [whether you have permission](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_RunInstances.html) |
+| `alembic upgrade --sql` | Writes the SQL down. A migration that reads rows first [won't work in it](https://alembic.sqlalchemy.org/en/latest/offline.html) |
+| `npm publish --dry-run` | Reports what it would do. Commands such as `npm owner` and `npm dist-tag` [don't honour the flag](https://docs.npmjs.com/cli/v11/commands/npm-publish) |
 
-Then tie the real run to what was read. The folder or the data may have changed since the preview, so print a hash of the diff, and let the real run take it, for example as `--expect <hash>`. The command works the change out again and refuses if the hash differs. This needs output that's the same every time, so keep timestamps and random ids out of the diff.
+The last row is the one to remember for your own tool. If a command can't preview, let it refuse `--dry-run` with an error. A flag that's quietly ignored turns a careful person's preview into the real thing.
 
-A dry run costs you a copy of the folder and a second run of the work. When that's more than the command itself, printing the plan is a fair choice, as long as you call it a plan and the real run reads the same plan.
+## Be careful with the popular shell wrapper
+
+The usual advice for scripts is one function that every command goes through:
+
+```bash
+run() { if [ -n "$DRY_RUN" ]; then echo "would run: $*"; else "$@"; fi; }
+run sort names.txt > sorted.txt
+```
+
+One place to decide is better than an `if` at every step. But the shell opens `sorted.txt` before it calls `run`. We ran this with `DRY_RUN=1`. The old content was gone, and the file said `would run: sort names.txt`. Pipes have a similar trap: only the part after `run` is held back.
+
+A wrapper also prints commands, and you wanted to see results. When step two reads the file that step one should have made, there's nothing to read. Use it for a short script, keep redirections inside the wrapped command, and take the copy for anything longer.
+
+## Keep a test that compares the two
+
+A dry run is a promise, so test the promise. This one works for a command that takes a folder and prints a git diff with one folder name before each path, as `timeouts.py` does. It applies the preview to one copy, runs the real thing on another, and compares every byte. It doesn't compare permissions:
+
+```python
+"""Does the dry run tell the truth? python test_dry_run.py python timeouts.py"""
+import shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+FILES = {"api.ini": "timeout = 30\n", "worker.ini": "read_timeout = 300\n",
+         "notes.txt": "timeout = 30\n"}
+
+
+def contents(root):
+    return {p.relative_to(root): p.read_bytes()
+            for p in root.rglob("*") if p.is_file()}
+
+
+with tempfile.TemporaryDirectory() as scratch:
+    real, patched = Path(scratch, "real"), Path(scratch, "patched")
+    real.mkdir()
+    for name, text in FILES.items():
+        (real / name).write_text(text)
+    shutil.copytree(real, patched)
+    before = contents(real)
+
+    dry = subprocess.run([*sys.argv[1:], str(real), "--dry-run"],
+                         stdout=subprocess.PIPE, check=True)
+    assert contents(real) == before, "the dry run changed the folder"
+
+    subprocess.run([*sys.argv[1:], str(real)], check=True)
+    assert contents(real) != before, "the real run did nothing to compare with"
+
+    subprocess.run(["git", "apply"], cwd=patched, input=dry.stdout)
+    assert contents(patched) == contents(real), "the dry run promised something else"
+print("the dry run and the real run agree")
+```
+
+`timeouts.py` passes, and the version with the `if` fails. We broke four more on purpose, and the test caught each one:
+
+- It ignores the flag and does the work.
+- It prints nothing.
+- It works on the original by its absolute path.
+- It shows half of the change.
+
+The test is only as good as `FILES`. With `api.ini` alone, a preview that knows only the easy case looks fine. Put in the files that have surprised you.
+
+## Know what it costs
+
+A preview on a copy costs you the copy and a second run of the work. For a project folder that's little. For 200 GB of data, or a job that takes an hour, it's too much.
+
+Then print a plan, and turn the order around: the command first writes the plan to a file, and the real run carries out that file and decides nothing by itself. There's still one program that decides, which is what made the copy trustworthy.
+
+In Metrics Book, our open-source BI platform, most commands that write project files [run on a copy](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/cli.md) like this. Two things taught us something. The Prettier formatter runs through pnpm, which may reinstall `node_modules` in a copy, so for that one step we ask Prettier which files it would change, and show names without a diff. And our remote commands can't know what the server will allow, so their dry run carries a field that says so, `authorization_checked: false`. An agent reads that line as easily as you do.

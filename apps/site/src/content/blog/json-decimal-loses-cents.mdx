@@ -1,8 +1,8 @@
 ---
 title: "How to keep JSON from changing your decimals"
-description: "Send money and ids as text from the database on, so JSON keeps every digit. See where decimals change in Node, Python and DuckDB."
+description: "Send money and ids as text from the database on, so JSON keeps every digit. See where decimals change in Node, Python, Go, Java, pandas and DuckDB."
 headline: "How to keep JSON from changing your decimals"
-lede: "Get your money and ids through JSON with every digit, in Node, Python and DuckDB."
+lede: "Get your money and ids through JSON with every digit, whatever language reads them."
 topic: Postgres and Node.js
 published: 2027-01-02
 related: [blog/postgres-connection-crashes-node, blog/shorten-large-numbers-in-a-table, blog/llm-wrong-numbers-return-ids]
@@ -10,34 +10,62 @@ related: [blog/postgres-connection-crashes-node, blog/shorten-large-numbers-in-a
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You send money or ids through JSON, and you want the same digits at the far end. Send such values as text, from the database on.
+An id ends in 993 in your database and in 992 in the browser. Or an amount comes back a cent higher than you stored it, and nothing reported an error. The JSON you sent was probably right. The program that read it turned the number into a floating-point value, which has room for about 16 digits, and the last ones changed.
 
-`JSON.parse` turns every number into a 64-bit float, which holds about 15 to 17 significant digits. `90071992547409.93` comes out as `90071992547409.94`, the id `9007199254740993` comes out as `...992`, and you get no error. Your driver may already send text for a column, but not for the same value inside JSON.
+Put such values in quotes. A string passes through every JSON reader unchanged, so cast ids and money to text in the database query, and keep them as text until somebody has to see them.
+
+## Find the step that changed your number
+
+Look at the raw answer first, with `curl` or `psql`, before any program has read it. If the digits are right there, the reader is the one to fix.
+
+| What you see | What happened | What to do |
+|---|---|---|
+| Right in `curl`, off in the browser | `JSON.parse` made a float of it | Send it as a string |
+| Right as a column, off inside `json_agg` or `json_build_object` | Your driver sent the JSON through `JSON.parse` | Cast to text inside the JSON |
+| Right for an order, off for the lines that came with it | Your ORM may have fetched the lines as JSON | Cast there, or fetch the lines with a query of their own |
+| The id ends in `.0` in pandas | One empty value turned the column into floats | In `read_csv`, pass `dtype={"id": "Int64"}`. From SQL, cast it to text in the query. From JSON, have it sent as a string and pass `dtype=False` |
+| The sixteenth digit and all after it are 0 in Excel | Excel keeps 15 digits | Import the column as text |
+| `Do not know how to serialize a BigInt` | `JSON.stringify` refuses to guess | Turn it into a string first |
+| `Object of type Decimal is not JSON serializable` | Python's `json` refuses too | `default=str` |
+| 1998 cents for 19.99 | The arithmetic, and not JSON | See "Know when a float is fine" |
+
+The last errors are the friendly ones. They stop you before a digit is gone.
+
+## See why the last digit moves
+
+JSON itself has no limit. It's text, and `90071992547409.93` in a file is exactly those characters. The change comes when a program reads them and has to pick a type to keep the number in.
+
+JavaScript had only one for a long time, the 64-bit float. You can picture it as a ruler with a fixed number of marks. Near zero, the marks stand very close together. As the numbers grow, they move apart. Around 90 trillion, two marks are 1/64 apart, a little more than a cent and a half. Your amount falls between `…409.921875` and `…409.9375`, so it moves to the nearest mark, which is the second. Printed with as few digits as possible, that reads `90071992547409.94`.
+
+For whole numbers, the marks are 1 apart up to 9,007,199,254,740,992. Above that they're 2 apart or more, and there's no mark for an odd id.
 
 <Flow
-  caption="One amount inside JSON. Cast it to text and your digits arrive."
+  caption="The digits survive until something reads them as a number."
   steps={[
     { icon: "database", name: "Postgres", note: "90071992547409.93" },
-    { icon: "braces", name: "A bare number", note: "inside your JSON" },
+    { icon: "braces", name: "JSON text", note: "still 90071992547409.93" },
     { icon: "circle-x", name: "JSON.parse", note: "90071992547409.94", look: "bad" },
   ]}
 />
 
+The standard knows this. [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259#section-6) lets each reader set its own limits, and says you can only count on whole numbers between plus and minus 2^53 minus 1. That's why services with long ids send strings. Discord's ids are [always strings](https://docs.discord.com/developers/reference), and Google's Protocol Buffers [write every 64-bit integer in quotes](https://protobuf.dev/programming-guides/json/) when they become JSON.
+
+An id that counts up from 1 will never get that far. Ids made from a clock or at random often have 18 or 19 digits from the first day.
+
 ## Cast to text inside your JSON
 
-Point the usual `PG` environment variables at any Postgres and run this with the `pg` package:
+Here is the trap in one query. Point the usual `PG` environment variables at any Postgres, and run it with the `pg` package:
 
 ```js
 import pg from "pg";
 const db = new pg.Client();
 await db.connect();
 const { rows } = await db.query(`
-  select 90071992547409.93::numeric as amount,
-         9007199254740993::bigint as id,
-         json_build_object('amount', 90071992547409.93::numeric,
-                           'id', 9007199254740993::bigint) as as_json,
-         json_build_object('amount', 90071992547409.93::numeric::text,
-                           'id', 9007199254740993::bigint::text) as safe
+  select amount, id,
+         json_build_object('amount', amount, 'id', id) as as_json,
+         json_build_object('amount', amount::text, 'id', id::text) as safe
+  from (select 90071992547409.93::numeric as amount,
+               9007199254740993::bigint as id) as orders
 `);
 console.log(rows[0]);
 await db.end();
@@ -54,89 +82,103 @@ With Postgres 18.6, pg 8.23.1 and Node 24.20 it prints:
 }
 ```
 
-Your `numeric` and `bigint` columns arrive as strings. An array of `numeric` doesn't: `array_agg(amount)` comes back as floats, so cast it with `::text[]`. A `json` value is handed to [`JSON.parse`](https://github.com/brianc/node-pg-types/blob/v2.2.0/lib/textParsers.js#L202-L203), and Postgres writes a decimal into JSON as a bare number with all its digits. So a `json_agg` or `json_build_object` that you added to save a second query can undo the protection. Cast to `::text` inside it.
+As columns, both values are safe. The driver knows that a `numeric` or `bigint` may not fit in a JavaScript number, so it hands you a string. A `json` column carries no such warning. The driver [gives the whole text to `JSON.parse`](https://github.com/brianc/node-pg-types/blob/v2.2.0/lib/textParsers.js#L202-L203), and the types inside it are lost.
 
-You may know a popular way to get numbers instead of strings. It does the same damage to plain columns:
+So a working endpoint can break on the day somebody saves a query by adding `json_agg`. The `postgres` package (3.4.12) gave us the same result. An ORM can do it for you: Drizzle fetched related rows with `json_agg`, and [a user's 17-digit ids came back changed](https://github.com/drizzle-team/drizzle-orm/issues/4380).
 
-```js
-pg.types.setTypeParser(1700, parseFloat); // numeric
-pg.types.setTypeParser(20, Number); // bigint
-```
+An array of `numeric` has the trap too. `array_agg(amount)` arrives as floats, and `array_agg(amount)::text[]` as strings.
 
-With those two lines, the columns read `90071992547409.94` and `9007199254740992`.
+## Read it exactly in your language
 
-## Keep your decimals exact in Python
+If you call an API that sends bare numbers, the digits are still in the text. You can get them out if you say so before the parser has run. We read the same two values in each of these:
 
-Python's integers have no size limit, and psycopg reads `numeric` as `Decimal`. Your digits can go later:
+| Reader | With its defaults | To keep every digit |
+|---|---|---|
+| JavaScript, `JSON.parse` | Both change | The reviver below |
+| Python, `json.loads` | The id is exact, the amount changes | `parse_float=Decimal` |
+| Go 1.27, into a `map[string]any` | Both change | A struct with `int64` and `json.Number`, or `UseNumber()` |
+| Java, Jackson 2.16 into a `Map` | The id is exact, the amount changes | A class with `long` and `BigDecimal` |
+| Java, Gson 2.10 into a `Map` | Both change | The same kind of class |
+| `jq` 1.8 | Both exact, until you calculate | Leave them alone |
 
-| Step (psycopg 3.3.11, pandas 3.1.2) | Amount you get |
-|---|---|
-| psycopg, a `numeric` column | `Decimal('90071992547409.93')` |
-| psycopg, a `json` value | `90071992547409.94` |
-| `json.loads` | `90071992547409.94` |
-| `json.loads(text, parse_float=Decimal)` | `Decimal('90071992547409.93')` |
-| `pd.read_sql` | `float64`, `90071992547409.94` |
-| `pd.read_sql(..., coerce_float=False)` | `Decimal('90071992547409.93')` |
-| `pd.read_json` | `90071992547409.94` |
+The pattern is the same everywhere. When you declare the type, the parser reads the digits into it. When you don't, it picks a float. In Java, a field of type `double` loses the cent as well. We didn't run C#. There, `decimal` and `long` properties are the types to declare, and Newtonsoft's untyped objects [use `double` unless you change a setting](https://www.newtonsoft.com/json/help/html/P_Newtonsoft_Json_JsonSerializerSettings_FloatParseHandling.htm).
 
-`coerce_float` is [on by default](https://pandas.pydata.org/docs/reference/api/pandas.read_sql.html), so reading money with pandas gives you floats unless you say otherwise. The pandas default also turns a `bigint` column with one NULL in it into floats, ids included.
-
-`json.dumps` refuses a `Decimal` with a `TypeError`. The quick fix, `default=float`, rounds it. Use `default=str`.
-
-For `json` values in psycopg you can set the exact parser once:
-
-```python
-import functools, json
-from decimal import Decimal
-from psycopg.types.json import set_json_loads
-
-set_json_loads(functools.partial(json.loads, parse_float=Decimal))
-```
-
-## Ask DuckDB for text
-
-DuckDB keeps decimals exact inside. In Python, `fetchall()` gives `Decimal`, and `to_json` writes every digit, which the next parser may then drop. If you call `.df()`, a decimal becomes `float64`: our value came back as `90071992547409.92`.
-
-In Node, the [`@duckdb/node-api`](https://github.com/duckdb/duckdb-node-neo) package gives a decimal as an object holding a `BigInt`, and `getRowObjectsJson()` gives the strings `'90071992547409.93'` and `'9007199254740993'`. Don't use `getRowObjectsJS()` for money: it turns a decimal into a number. We saw the same on DuckDB 1.5.6 and 2.0.1, in both languages.
-
-## Send text or read the source
-
-The JSON standard warns about this. [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259#section-6) says that whole numbers are only interoperable between plus and minus 2^53 minus 1. So in a new API, or a new version of one, put ids and money in quotes. An id is a name, so it should be a string anyway.
-
-If the API you call sends bare numbers, you can still get the digits. The reviver of `JSON.parse` receives the [original text of each value](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse):
+In JavaScript, newer versions pass [the original text of each value](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/parse) to the function you give `JSON.parse`:
 
 ```js
 const text = '{"amount": 90071992547409.93, "id": 9007199254740993}';
 const exact = new Set(["amount", "id"]);
 console.log(JSON.parse(text, (key, value, context) =>
   typeof value === "number" && exact.has(key) ? context.source : value));
-console.log(JSON.stringify({ id: JSON.rawJSON("9007199254740993") }));
 ```
 
-The `typeof` check matters: without it, a `null` amount becomes the text `"null"`. It prints both values as exact strings, and then `{"id":9007199254740993}`, because `JSON.rawJSON` writes a number without passing through a float. This ran on Node 22.24, 24.20 and 26.15. Check the browsers you support before you rely on it there.
+It prints both values as strings with every digit. The `typeof` check keeps a `null` from becoming the text `"null"`. It only catches values directly under those names. In a list of ids, the key is the position, so test `typeof value === "number"` alone there. MDN lists it from Chrome 114, Firefox 135, Safari 18.4 and Node 21, and we ran it on Node 22.24, 24.20 and 26.15.
 
-Strings have one trap of their own. `"19.99" + "0.01"` is `"19.990.01"`. Add money in the database, or turn it into whole cents first:
+## Watch pandas, DuckDB and Excel
 
-```js
-function cents(text) {
-  const [, sign, whole, part = ""] = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(text);
-  return BigInt(sign + whole + part.padEnd(2, "0"));
-}
-console.log(cents("19.99") + cents("0.01")); // 2000n
-```
+These come last in the chain, so they can undo everything you did before.
 
-It throws on anything with more than two decimals, so you hear about it before a digit is cut off. Our data stack, Metrics Book, keeps metric values [as text](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/metric-values-data.ts), and [refuses a budget sent as a JSON number](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/api/src/services/budget-input.ts).
+**pandas turns your strings back into numbers.** `pd.read_json` looks at a column of strings, sees digits, and converts it. With both values safely in quotes, pandas 3.1.2 still gave us `90071992547409.94`. Pass `dtype=False` and the strings stay.
+
+**`pd.read_sql` makes floats of `numeric` columns,** because [`coerce_float`](https://pandas.pydata.org/docs/reference/api/pandas.read_sql.html) is on by default. With `coerce_float=False` you get `Decimal`. A single NULL in a `bigint` column makes that column float too, ids included, even with `coerce_float=False`.
+
+**psycopg is exact for columns and not for JSON.** A `numeric` column arrives as `Decimal`. The same amount inside a `json` value has gone through `json.loads`. Cast it in SQL, or give psycopg another parser once with `set_json_loads`.
+
+**DuckDB is exact until you ask for a data frame.** `fetchall()` gives `Decimal`. `.df()` gave us `90071992547409.92`, a cent too low this time, which fits dividing a float that is already rounded by 100. In Node, [`@duckdb/node-api`](https://github.com/duckdb/duckdb-node-neo) has `getRowObjectsJson()`, which returns strings. `getRowObjectsJS()` returns a decimal as a plain number. We saw this on DuckDB 1.5.6 and 2.0.1.
+
+**Excel keeps [15 digits](https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3)** and writes zeros after them. Quotes in a CSV don't help. Your reader has to import the file through Data, From Text/CSV, and set the id column to text there.
+
+## Know what strings cost you
+
+Quotes are the right default for ids and money. They aren't free.
+
+- **It breaks the clients you have.** Code that expects a number gets a string. Add a new field beside the old one, as X did with [`id_str` beside `id`](https://docs.x.com/fundamentals/x-ids), and remove the old one in your next version.
+- **Plus glues them together.** `"19.99" + "0.01"` is `"19.990.01"`. Add in the database, or in whole cents: for a column with exactly two decimals, `BigInt(amount.replace(".", ""))` gives `1999n`.
+- **They sort as words.** `"100.00"` comes before `"20.00"`. Sort in the query.
+- **Your typed clients need to be told.** In Go, write `json:"id,string"`. In .NET, allow [numbers in quotes](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/invalid-json). Jackson and Gson read `"90071992547409.93"` into a `BigDecimal` field without any help.
+
+Write it into your API's description as well: `type: string`, with an example that has more digits than a float can hold.
+
+## Weigh the other advice you'll find
+
+**"Make pg return numbers instead of strings."** It's two lines, `pg.types.setTypeParser(1700, parseFloat)` and the same with `20` and `Number`. Your plain columns then lose their digits like the JSON did. That's fine for percentages, but the setting covers every column in the program.
+
+**"Convert the id to BigInt in a reviver."** With the two arguments most examples use, the function gets the value after it was rounded. You receive `9007199254740992n`, a wrong id in an exact type. It has to be `context.source`.
+
+**"Use `json-bigint`."** It does keep the digits. In version 1.0.0, a number written with more than 15 characters becomes an object, and a shorter one stays a plain number. So `19.99` and `90071992547409.93` in the same field arrive as two different types. With its `storeAsString` option you get a string for one and a number for the other.
+
+**"Send whole cents as an integer."** This is good, as long as every amount has two decimals. Yen has none, Kuwaiti dinars have three, and a price per gram or an exchange rate has more. Then the reader has to know how many.
+
+**"Round it with `toFixed(2)`."** Rounding can't bring back a digit that's gone. Here you get `"90071992547409.94"`.
 
 ## Know when a float is fine
 
-A single amount with two decimals survives the trip into a float and back up to about 70 trillion (2^46). Above that, neighbouring floats are more than a cent apart. We tried 200,000 random amounts in each of five ranges: none below that line changed, and many above it did. Your shop will probably never see such an amount.
+An amount with two decimals survives the trip into a float and back up to about 70 trillion (2^46). Above that, the marks are more than a cent apart. We tried 200,000 random amounts in each of five ranges: none below that line changed, and many above it did. Your shop will probably never see such an amount, so you needn't rewrite a working API for its prices alone.
 
-What can bite you at ordinary sizes is different:
+At ordinary sizes, look for these instead:
 
-- **Arithmetic.** `19.99 * 100` is `1998.9999999999998`, so `Math.trunc` gives 1998 cents. Adding 0.10 a million times gives `100000.00000133288`.
-- **Many decimals.** `1234.567890123456789` parses as `1234.567890123457`. Exchange rates and unit costs can be that long.
-- **Big ids.** Above 9,007,199,254,740,992, two different ids can become the same one.
+- **Arithmetic.** `19.99 * 100` is `1998.9999999999998`, and `Math.trunc` makes that 1998 cents. Adding 0.10 a million times gives `100000.00000133288`.
+- **Many decimals.** `1234.567890123456789` parses as `1234.567890123457`.
+- **Long ids.** Two different ids can become the same one, and your page then asks for the wrong order.
 
-Use floats to draw a chart, to show a rounded figure on a tile and for statistics. Use text or decimals for anything you store again, compare for equality, add into a total that must match, or use to find a row.
+Use floats for charts, rounded figures and statistics. Use text or decimals for what you store again, compare, add into a total that must match, or use to find a row.
 
-To check your own API, put `9007199254740993` and `90071992547409.93` into a test row and read them at the far end.
+## Test it with numbers that don't fit
+
+Most test data has an amount like 19.99, which passes through a float unharmed. Put one row with the two long values into your test database, and read it through your real endpoint:
+
+```js
+import test from "node:test";
+import assert from "node:assert/strict";
+
+test("every digit arrives", async () => {
+  const response = await fetch(process.env.ORDER_URL);
+  const order = await response.json(); // or the way your client reads it
+  assert.equal(order.amount, "90071992547409.93");
+  assert.equal(order.id, "9007199254740993");
+});
+```
+
+Save it as `digits.test.mjs` and run `ORDER_URL=http://localhost:3000/orders/1 node --test digits.test.mjs`, with your own address. Use the largest amount your column takes, with all its decimals. If it has 15 digits or fewer, the id is the test that counts. We ran it against six versions of a small endpoint. It passed with plain columns and with the cast to text. It failed with bare numbers in the JSON, with `json_build_object` read by the driver, with the two type parsers, and with a string made from a number that was already rounded.
+
+In our own open-source BI platform, Metrics Book, metric values [travel as text](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/api/src/services/metric-values-data.ts), and the API [refuses a budget sent as a JSON number](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/api/src/services/budget-input.ts) instead of storing one that may already be off. That second half is worth copying. When people send you money, ask for a string, and say so in the error.

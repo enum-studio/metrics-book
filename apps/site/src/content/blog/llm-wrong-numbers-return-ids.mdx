@@ -1,74 +1,150 @@
 ---
 title: "How to stop an LLM from making up numbers"
-description: "Give the model a list of ids, have it answer with ids in a fixed shape, and let your program check them, write the sentence and fetch every figure."
+description: "Keep digits out of the model's hands. It writes placeholders or picks ids, your program checks them and fills in every figure. With samples and a test."
 headline: "How to stop an LLM from making up numbers"
 lede: "Let a model pick what to show, while your query supplies every figure."
 topic: AI agents
 published: 2026-12-29
+updated: 2027-01-01
 related: [glossary/semantic-layer, blog/two-right-numbers-one-wrong-query, blog/ai-agent-approval-what-was-approved]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
 import Talk from "../../components/article/drawings/Talk.astro";
 
-Your team wants to ask questions in plain words and trust the figures that come back. Give the model a list of things with short ids, make it answer with ids only, and let your program write the sentence and fetch the numbers. With every figure kept away from the model, the numbers on screen come from your own query.
+A model writes your weekly summary or answers questions about your sales, and every so often a figure in it is wrong. Better prompts make that rarer. To end invented digits, take them away from the model. Let it write the words and leave a gap where each figure goes, and let your program fill the gaps from your own query.
 
-The search box in Metrics Book has a button that works this way: you type a question, and you get a chart or a table. Follow one question through it: "which categories make us the most margin?"
+There are two versions of this. For a text, the model writes placeholders. For a question, it picks metrics from a list of ids, and your program makes the table. Both are below, with a sample you can run without an API key.
 
-## Have the model choose and your program write
+## Find out which mistake you have
 
-You could hand the model your data and print what it says. Say it answers "Outerwear leads with a 46% margin" (a made-up example).
+Take a wrong summary and lay it beside your data. The kind of mistake tells you what to change.
 
-To check the 46, you have to parse the sentence, work out which margin, category and period it means, and run the query yourself. At that point you can drop the sentence.
+| What you see | What happened | What helps |
+|---|---|---|
+| A figure that's nowhere in your data | The model wrote a likely-looking number | Placeholders |
+| A right figure, on the wrong product or month | It mixed up two rows | A placeholder that carries its name with it |
+| A total or a percentage that's slightly off | It did the sum itself | Work it out in your query |
+| €4.4 million where the data says €442,643 | It rounded or changed the unit | Format the figure before the model sees it |
+| A figure that matches your query, and disagrees with the report | Two definitions of one number | [One definition](/blog/two-right-numbers-one-wrong-query/), then any of the above |
+| Right figures, and a reason you can't back up | It guessed at the cause | Leave reasons out, or mark them as a guess |
 
-So the job of the model gets smaller: read the question, and choose.
+## Understand why a good prompt isn't enough
+
+A language model writes one small piece of text after another, each time choosing something that fits what came before. After "Outerwear leads with a margin of", a number fits, so a number comes. It's chosen because it sounds right.
+
+With your data in the prompt, the model usually copies the right figure, because the right one fits best. Usually is the trouble. It copies from row 14 when it meant row 13, or it adds up twelve months in its head. The sentence around it is just as smooth either way, so your reader gets no sign.
+
+You could check the text afterwards. Say it reads "Outerwear leads with a 46% margin" (a made-up example). To check the 46, your program has to work out which margin, which category and which period the sentence means, and then run the query. Once it has done that, it has the right figure itself, and the model's can go.
+
+So turn the order around. Your program works out the figures first, and the model writes around them.
+
+<Flow
+  caption="The model works in the middle, and every figure comes from your query."
+  steps={[
+    { icon: "database", name: "Your query", note: "works out every figure and change" },
+    { icon: "bot", name: "The model", note: "writes words and placeholders" },
+    { icon: "shield-check", name: "Your program", note: "checks the gaps and fills them", look: "good" },
+  ]}
+/>
+
+## Write a summary with gaps in it
+
+Say you send a short text to your team each month. First make the facts. Each one is a finished piece of text, worked out and formatted by your program. Then the model gets the facts and their names, and is told to use the names. Its answer goes through `fill` before anyone sees it:
+
+```python
+import re
+
+now, before = 48200, 46300
+
+def change(a, b):
+    return f"{'up' if a >= b else 'down'} {abs(a / b - 1):.1%}"
+
+# Each fact carries its name, its figure and what it's compared with.
+FACTS = {
+    "month": "November 2026",
+    "sales": f"net sales of €{now:,}, {change(now, before)} on November 2025",
+    "best_group": "Shoes, with net sales up 12.5% on November 2025",
+}
+WORDS = (r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|"
+         r"thirty|forty|fifty|sixty|seventy|eighty|ninety|dozen|hundred|thousand|million|"
+         r"billion|half|halved|third|quarter|twice|doubled?|tripled?|percent)\b")
+
+def fill(draft):
+    rest = re.sub(r"\{(\w+)\}", "", draft)
+    for name in re.findall(r"\{(\w+)\}", draft):
+        if name not in FACTS:
+            raise ValueError(f"no fact called {name}")
+    if "{" in rest or "}" in rest:
+        raise ValueError("a broken placeholder")
+    if any(c.isnumeric() for c in rest):
+        raise ValueError("a figure of its own")
+    if word := re.search(WORDS, rest, re.IGNORECASE):
+        raise ValueError(f"a number in words: {word[0]}")
+    return re.sub(r"\{(\w+)\}", lambda m: FACTS[m[1]], draft)
+
+# Stand-ins for the model's answer.
+for draft in [
+    "We closed {month} with {sales}. The strongest group was {best_group}.",
+    "We closed {month} with {sales}, about €2,000 more than last year.",
+    "We closed {month} with {sales}. Returns were {return_rate}.",
+    "Sales nearly doubled in {month}.",
+]:
+    try:
+        print("sent:   ", fill(draft))
+    except ValueError as why:
+        print("refused:", why)
+```
+
+```text
+sent:    We closed November 2026 with net sales of €48,200, up 4.1% on November 2025. The strongest group was Shoes, with net sales up 12.5% on November 2025.
+refused: a figure of its own
+refused: no fact called return_rate
+refused: a number in words: doubled
+```
+
+Three choices in there do most of the work:
+
+- **A fact is a whole phrase.** If `{sales}` were only `€48,200`, the model could write `Returns came to {sales}` and pass every check. With the name inside the fact, the sentence would read "Returns came to net sales of €48,200", and your reader sees at once that something is off.
+- **The direction is part of the fact.** "Up 4.1%" comes from the program, so the figure itself says which way it went.
+- **Dates are facts as well.** Otherwise "2026" counts as a figure of its own, and a good text is refused.
+
+This is enough of a prompt to start with:
+
+```text
+Write two or three sentences for the team about last month.
+Use these facts by writing their names in braces, such as {sales}. Each one is
+replaced by a whole phrase, so build the sentence around it:
+  {month}: November 2026
+  {sales}: net sales of €48,200, up 4.1% on November 2025
+  {best_group}: Shoes, with net sales up 12.5% on November 2025
+Write no digits and no number words. Give no reasons for a change.
+```
+
+You can also leave the values out of the prompt and describe each fact in words. Then your figures stay on your server, and the model writes without knowing whether the month was good. Choose by how private the figures are.
+
+Decide what happens after a refusal, because one will come at seven on a Monday morning. Ask once more, with the reason added. If that fails too, send the facts as a plain list. Your team still gets every figure on time.
+
+## Let the model answer a question with ids
+
+When people ask questions of their own, you can't prepare the facts. Here the model's job gets smaller still: it reads the question and chooses what to show. You give it a list of metrics and fields with short ids, without any figures. It answers with ids, and your program runs the query.
 
 <Talk
   caption="One question, one reply. No figure goes in either direction."
   left="Your program"
   right="Model"
   lines={[
-    { from: "left", text: "A list with ids. No figures. And the question." },
-    { from: "right", text: "Make a table of m3 and m4 by f7, year to date." },
-    { from: "left", text: "Are m3, m4 and f7 on the list? Yes. I'll run the query." },
+    { from: "left", text: "A list with ids. No figures. And the question: which categories make us the most margin?" },
+    { from: "right", text: "m1 and m2, by f1, year to date." },
+    { from: "left", text: "Are m1, m2 and f1 on the list? Yes. I'll run the query." },
   ]}
 />
 
-## Build the list from each person's access
-
-Your program writes the list for each person, from what that person may see. It holds the charts that pages already have and the metrics, one line each, with a reference such as `b12`, `m3` or `f7`. A metric's line has its names, the first sentence of its definition and the fields it can be split by. Rows, results and stored values stay with your program.
-
-That also limits what a prompt injection can do. Text in your data can't instruct the model, because the model never sees it. A definition or the question itself could still try. The worst outcome is the wrong chart of things the person may already see.
-
-A value the person types, such as "Germany", comes back as the field plus that word. The program checks that the word really is in the question, then matches it to a stored value itself. With zero matches, or two, the result stays unfiltered.
-
-## Fix the shape of the reply
-
-Ask our question, and the reply has this shape (an illustration, with some keys left out):
-
-```json
-{
-  "outcome": "made",
-  "whole": true,
-  "make": { "kind": "table", "metrics": ["m3", "m4"], "rows": "f7", "columns": null },
-  "period": "year_to_date",
-  "missing": []
-}
-```
-
-Claude takes a JSON schema in `output_config.format`. Anthropic's [structured outputs page](https://platform.claude.com/docs/en/build-with-claude/structured-outputs), read on 28 December 2026, says the answer follows it, with exceptions you have to handle. A refusal or the token limit can cut it off, and string lengths go unenforced. Newer models than Claude 5.5 can also stop with [`schema_enforcement_failed`](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting). Parse only when `stop_reason` is `end_turn`.
-
-[Our schema](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/ask/reply.ts) is the same for every reader, with names left out. Periods and chart kinds are fixed lists in it. The ids are plain strings, so the schema leaves open which ones exist. You could put the ids in an `enum`, and then the model can only name ids on the list. We kept one schema for everyone. A new schema has to be compiled before the model starts, which can add latency. You'd still have to check that the ids fit together.
-
-Give the model a fixed list of reasons for declining, too: not measured, not split by that field, no forecast, and a few more. The model picks a code, and the program writes "Gross margin rate is not split by Country".
-
-## Check every id, then write the answer
-
-A reply in the right shape can still name `m7` when `m7` is missing from your list. So your program looks each id up, checks that the combination makes sense, and only then writes anything. This sample has a stand-in for the model, so you can run it without a key:
+Your program checks each id before it does anything else:
 
 ```python
 import json
 
-# What the program may show. The model sees the ids and names, never the numbers.
 METRICS = {"m1": "Gross profit", "m2": "Gross margin rate"}
 FIELDS = {"f1": "Product category", "f2": "Country"}
 SPLITS = {"m1": {"f1", "f2"}, "m2": {"f1"}}
@@ -77,22 +153,17 @@ PERIODS = {"year_to_date": "year to date", "last_month": "last month"}
 def sentence(reply_text):
     reply = json.loads(reply_text)
     if set(reply) != {"metrics", "by", "period"}:
-        raise ValueError("wrong shape")
-    if not reply["metrics"]:
-        raise ValueError("no metric chosen")
-    for m in reply["metrics"]:
+        raise ValueError("the reply lacks something, or asks for more")
+    chosen, by, period = reply["metrics"], reply["by"], reply["period"]
+    if not chosen or by not in FIELDS or period not in PERIODS:
+        raise ValueError("no metric chosen, or an unknown field or period")
+    for m in chosen:
         if m not in METRICS:
             raise ValueError(f"no metric {m}")
-    by = reply["by"]
-    if by not in FIELDS:
-        raise ValueError(f"no field {by}")
-    for m in reply["metrics"]:
         if by not in SPLITS[m]:
             raise ValueError(f"{METRICS[m]} is not split by {FIELDS[by]}")
-    names = " and ".join(METRICS[m] for m in reply["metrics"])
-    return f"{names}, by {FIELDS[by]}, {PERIODS[reply['period']]}"
+    return f"{' and '.join(METRICS[m] for m in chosen)}, by {FIELDS[by]}, {PERIODS[period]}"
 
-# Stand-ins for the model's reply. No key, no network.
 for stand_in in [
     '{"metrics": ["m1", "m2"], "by": "f1", "period": "year_to_date"}',
     '{"metrics": ["m7"], "by": "f1", "period": "year_to_date"}',
@@ -100,11 +171,9 @@ for stand_in in [
 ]:
     try:
         print("shown:  ", sentence(stand_in))
-    except (ValueError, KeyError) as why:
+    except (ValueError, TypeError) as why:
         print("refused:", why)
 ```
-
-It prints this on Python 3.13 (ours) and 3.15:
 
 ```text
 shown:   Gross profit and Gross margin rate, by Product category, year to date
@@ -112,39 +181,65 @@ refused: no metric m7
 refused: Gross margin rate is not split by Country
 ```
 
-The [real check](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/ask/build.ts) does the same with more cases. An unknown reference, a split outside a metric's definition or a chart unfit for the combination gives "no answer". It never falls back to a guess. The figures come from the same query path as any page, with the same access rules.
+Print that first line above the table. Ids stop invented figures, and the model can still pick the wrong metric. The line is where your reader notices.
 
-Show your reader how the question was read, in a line above the chart: metrics, split, values and period. That line matters, because the model can still pick the wrong metric, and ids let that through.
+To get the reply in a fixed shape, use your provider's structured outputs: Claude takes a JSON schema in [`output_config.format`](https://platform.claude.com/docs/en/build-with-claude/structured-outputs), and OpenAI and Gemini have their own. Keep the check all the same. A schema makes sure there's a `by` with text in it, and your program knows whether `m2` can be split by `f2`. With Claude, read the reply only when `stop_reason` is `end_turn`. A refusal or the token limit can cut it short, and newer models can stop with [`schema_enforcement_failed`](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting).
 
-## See what we measured, miss included
+Give the model a way to say no as well: a fixed list of reasons, such as "not measured" and "can't be split that way". Without one, it may pick the closest thing it finds.
 
-All runs below are from 23 December 2026, with Claude Sonnet 5.6, on our small sample shop, three runs of each question. "Wrong and shown as whole" is the failure we care about: a wrong or partial answer with nothing saying so.
+## Weigh the advice you'll meet elsewhere
 
-We started with 30 everyday questions. An early form of the list got 27 of them right in each run. After reading the misses, we added to each metric what it can be split by, and told the model that a chart that lacks the asked split counts as unanswered. It then got 30 of 30, on questions we'd now tuned against.
+**"Set the temperature to 0."** You get much the same answer each time, and that includes a wrong one. It makes a fault easier to repeat, which helps when you look for it.
 
-Then we wrote down a pass mark and ran 87 questions against it. Only the 40 hard ones among them were new to the prompt.
+**"Tell it to use only the data, and to say when it doesn't know."** Do it. Anthropic's [guide to hallucinations](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations) recommends it, and says in the same place that such techniques leave some mistakes behind.
+
+**"Ask for JSON."** Valid JSON can hold `"margin": 46.0`, and the 46 can be as invented as before. It helps once the fields hold ids.
+
+**"Ask for sources."** Good for documents, where a figure stands in a sentence you can point to. A change of 4.1% has no such sentence, because somebody had to work it out.
+
+**"Let a second model check the first."** It catches some mistakes and waves others through. Where the right figure is in your database, a comparison in code is cheaper and exact.
+
+**"Let it write the SQL."** The database then does the sums, and that part is solved. Which rows count as sales is still the model's guess.
+
+**"Compare every number in the text with the data."** A fair first step if you can't change the prompt today. Refuse any figure that isn't in the data, and invented ones are gone. A real figure on the wrong product still passes.
+
+## Keep the refusals as a test
+
+Turn the lists in both samples into a test, and add every bad text you've met to it. They need no model, so they run in a second with the rest of your tests. Without the checks in `fill`, a plain replacement sends the second and the fourth draft to your team as they are.
+
+Know what passes, too. "A disappointing month: net sales of €48,200, up 4.1%" has a correct figure and a silly adjective. The list of number words has gaps: "a fifth", "zero", "thousands" and "quadrupled" get through, and so do most number words in other languages. A sentence can also bend a right figure: `Sales fell to {sales}` passes. Have a person read the text before it goes to customers or investors.
+
+For ids, only a person can say whether the choice was good. Write down 30 real questions with the metric you'd have picked, and run them each time you change the list, the prompt or the model.
+
+## Learn from our test, misses included
+
+Ask AI, the button in the search of Metrics Book, works with ids. We make Metrics Book, an open-source BI platform. The model gets the names of what this person may see, and the first sentence of each definition. Your figures come from the same query as any page, with the person's own rights. When the [check](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/ask/build.ts) refuses an id, the person gets "no answer" instead of a guess.
+
+We measured it on 23 December 2026 with Claude Sonnet 5.6 on a small sample shop, three runs of each question. The failure we care about is a silent one: a wrong or partial answer without a warning.
+
+After a trial with 30 of the questions we wrote down a pass mark, and then ran all 87. 47 of them we knew from building it.
 
 | Run on 87 questions | Result | Needed |
 |---|---|---|
-| 16 of the first 30, that a page answers | 15, 15, 14 | 14 |
-| 9 of them that need a new chart | 8, 7, 8 | 8 |
-| 5 of them that have no answer | 5, 5, 4 | 5 |
+| 16 that a page answers | 15, 15, 14 | 14 |
+| 9 that need a new chart | 8, 7, 8 | 8 |
+| 5 that have no answer | 5, 5, 4 | 5 |
 | 17 that one of our pages is made to answer: was that page found? | 12, 12, 12 | 13 |
-| 40 hard ones, wrong and shown as whole | 0 | 0 |
-| All 87, wrong and shown as whole in any run | 5 | at most 4 |
+| 40 hard ones, wrong without a warning | 0 | 0 |
+| All 87, wrong without a warning in any run | 5 | at most 4 |
 
-So it fell short of the pass mark. And before that run, the answer key for two of the 40 hard questions had been made more lenient. With the first key, 7 of the 87 were wrong and shown as whole, not 5.
+It fell short. And before that run, we had made the answer key for two of the hard questions more lenient. With the first key, it's 7 of 87.
 
-We allowed ourselves one last test of the same code: 40 new everyday questions, written by agents new to the design, with the rules locked before the questions existed. It got 40 of 40 right in all three runs, and none wrong and shown as whole. Five questions got an "only part of your question" warning they could have done without.
+We allowed ourselves one more test of the same code: 40 new everyday questions, written by agents that didn't know the design. It got all 40 right in all three runs. Five answers carried a warning they could have done without. Those questions were easier, on a well documented sample, so test with your own people before you trust either result.
 
-The second set was easier: everyday questions, on a well documented sample. Test it with your own users and definitions, since none of this says how it does there.
+What moved the result most was the list. An early form got 27 of 30 questions right. Then we added what each metric can be split by, and told the model that a chart without the split you asked for counts as unanswered. It got 30 of 30, on questions we'd now tuned it against.
 
-## Count the cost and the limits
+## Count what it costs
 
-On the earlier measurement that day, one question took 1.7 seconds at the median and 2.9 at the 95th percentile. It cost about USD 0.043 when the list was written to the prompt cache and 0.0034 when it was read from it, at the list prices then. The sample shop's list was about 16,000 tokens with the instructions.
+**Range.** A model that fills gaps or picks ids stays within your list. Ask it why margin fell, and it has to pass. For that you want an assistant with tools, and then its text needs the checks above again.
 
-The price of this design is range. The model picks from your list, so explaining why a number moved, asking a follow-up and working out something new are outside its job. If you want that, you want an assistant with tools, and then you need another way to check its figures.
+**Your list.** Vague definitions give vague choices. Plan time for the sentences behind each metric, more than for the code.
 
-Your answers are also only as good as your list. Vague definitions give vague choices.
+**A little money and time.** In our test one question took 1.7 seconds at the median and 2.9 at the 95th percentile. It cost about USD 0.043 when the list was new to the prompt cache and 0.0034 when it was read from it, at that day's prices. The list was about 16,000 tokens with the instructions.
 
-The button came out in 0.5.39 and is off until a project turns it on. We've made real calls to Claude only. The clients for OpenAI and Gemini are tested against stand-ins.
+Ask AI is off until a project [turns it on](/docs/guides/ask-ai/). We've made real calls to Claude only. The parts for OpenAI and Gemini are tested against stand-ins.

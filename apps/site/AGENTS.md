@@ -141,7 +141,9 @@ stories and the pages under Tools have their parts in
     say is what a dictionary says.
 11. Run every code sample of a post before it goes in, on the newest version of
     the tool too, and write down both versions. Say so when a newer one has
-    fixed the problem.
+    fixed the problem. A long program that readers copy and don't have to read
+    goes in `<CodeFold file="name.py">`, which shows its name and length. Code
+    the text walks through stays open.
 12. Every post has a drawing, a component in `components/article/drawings/`:
     steps with icons (`Flow`), bars, days, lanes or two programs talking. It shows
     one idea and reads without colour. Use one of these before you draw a new kind.

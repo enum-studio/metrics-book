@@ -1,75 +1,53 @@
 ---
 title: "Why two DuckDB scripts crash in the same folder"
-description: "Upgrade to DuckDB 2.0, or give each database its own temp folder. On 1.5, two that spill into one folder overwrite each other and crash."
+description: "Upgrade to DuckDB 2.0, or give each database its own temp folder. How to recognise the crash in cron, pytest, Docker and notebooks, and a test to keep."
 headline: "Why two DuckDB scripts crash in the same folder"
 lede: "Give each DuckDB database its own temp folder, so your scripts can spill side by side."
 topic: DuckDB and dbt
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/duckdb-memory-limit-oom-killed, blog/swap-duckdb-file-while-reading, blog/share-duckdb-with-a-team]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You run two DuckDB scripts from one directory, and they crash. Upgrade to DuckDB 2.0, or give each database its own temp folder.
+Your script runs fine alone. Start two copies at once and they die with a segmentation fault, or with `Could not read enough bytes from file ".tmp/duckdb_temp_storage..."`. Up to version 1.5.6, DuckDB databases that write temporary files into the same folder overwrite each other's files. By default, every in-memory database started in one directory shares the folder `.tmp`.
 
-On 1.5.6, two databases that write temp files into the same folder can crash each other. With default settings, two Python scripts with an in-memory database, started in the same directory, both use `.tmp`.
-
-We found it while stopping a server from running out of memory.
-
-## See how we ran out of memory
-
-In Metrics Book, a query server opens one DuckDB file for each version of the data, and keeps the older ones open for a while. Each got DuckDB's default memory limit, 80% of the container. With one file that's fine. In a process of 1,536 MiB, the second version's 845 MB of tables got the query worker killed.
-
-So we gave every open file its own `memory_limit`, and a `temp_directory` on a real disk to spill into when a query outgrows its memory.
-
-## Watch two databases share a folder
-
-The server could have the same data open twice, as views and as tables. We tried them spilling into one folder. The process crashed in every one of four tries. With a folder each, it survived both of two tries. Today [every open file has its own folder](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py), and every server process has its own parent folder, [which it locks](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/secrets/anfra_render.sh) so a later start can clear what a dead one left.
-
-## Run the crash on your machine
-
-You can see it without our server. This script starts two copies of the same job. Run it in an empty folder, on a disk with a few gigabytes free:
+DuckDB 2.0 fixes it. If you have to stay on 1.5, one line right after you connect is enough:
 
 ```python
-import subprocess, sys
-
-job = """
-import duckdb
-db = duckdb.connect()                      # in memory, temp settings untouched
-db.execute("set memory_limit = '300MB'")   # small, so that it spills
-db.execute("set threads = 2")
-db.execute("set enable_progress_bar = false")
-db.execute('''select md5(i::varchar) || repeat('x', 100) as t
-              from range(6000000) r(i) order by t limit 1 offset 5000000''').fetchall()
-print("done, temp_directory:", db.execute("select current_setting('temp_directory')").fetchone()[0])
-"""
-
-jobs = [subprocess.Popen([sys.executable, "-c", job]) for _ in range(2)]
-print("exit codes:", [j.wait() for j in jobs])
+db.execute(f"set temp_directory = 'spill-{uuid.uuid4().hex}'")   # import uuid
 ```
 
-On 1.5.6, eight runs out of eight failed, each in under 2 seconds on a Mac (28 December 2026). Seven ended with only signals, so your Python code gets no error to catch:
+## Check that this is your crash
 
-```text
-exit codes: [-11, -11]
+The crash needs three things at once: DuckDB before 2.0, two databases open at the same time with the same temp folder, and queries too large for memory. That's why it comes and goes, and why it tends to begin on the day your data grows.
+
+| What you see | Where |
+|---|---|
+| Exit code -11 or -10, or `BrokenProcessPool` | Python's `subprocess` or a process pool |
+| Exit code 139, sometimes 134, 135 or 138 | A shell, cron or Docker |
+| `worker 'gw0' crashed while running` | pytest with `pytest-xdist` |
+| The kernel died | Two notebooks in one folder |
+| `Could not read enough bytes from file` with `duckdb_temp_storage` in the name | Any of them |
+| `Corrupt temporary file` | Any of them |
+| `Could not remove file ... duckdb_temp_storage` | Any of them |
+
+Two that look alike have other causes. Exit code 137 or -9 means the system stopped your process, usually [because memory ran out](/blog/duckdb-memory-limit-oom-killed/). `Could not set lock on file` means [two processes want to write to one database](/blog/share-duckdb-with-a-team/).
+
+Ask a running database which folder it uses. If two of them give the same answer, they can meet:
+
+```sql
+select version(), current_setting('temp_directory');
 ```
 
--11 is a segmentation fault, and one run had a -10, a bus error. The eighth run raised errors you can search for:
+## See how two databases end up in one file
 
-```text
-IO Error: Corrupt temporary file: decompressed block is 0 bytes but expected 262144
-IO Error: Could not read enough bytes from file ".tmp/duckdb_temp_storage_S64K-0.tmp": ...
-```
+A sort or a join can need more memory than you allow. DuckDB then writes part of its work to disk and reads it back later. This is called spilling, and it's why DuckDB can sort more data than your machine has memory.
 
-On 2.0.1, the same script printed `done` twice and `[0, 0]`, eight times out of eight. 2.0.0 passed too.
+The files go to a folder that [DuckDB picks from the database's name](https://github.com/duckdb/duckdb/blob/v1.5.6/src/main/config.cpp#L553-L561). For `shop.duckdb` it is `shop.duckdb.tmp`, next to the database. A database in memory has no name, so it gets `.tmp` in the directory you started from.
 
-A file database uses `<file name>.tmp` by default, so you might think you're safe with files. But two processes that open the **same file read-only** share that folder.
-
-We ran two such readers with a sort that spills: both crashed in three tries of three on 1.5.6, and both finished on 2.0.1. That's worth knowing if your team [shares one read-only file](/blog/share-duckdb-with-a-team/) on a server.
-
-## See why the files collide
-
-In 1.5, DuckDB [names a spill file](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/temporary_file_manager.cpp#L719-L723) after its block size and a counter: `duckdb_temp_storage_S64K-0.tmp`. Each database counts from zero. So two databases in one folder open the same file, and each writes over the other's blocks. One of them can also delete a file the other still needs.
+Inside that folder, DuckDB 1.5 [names a file](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/temporary_file_manager.cpp#L719-L723) after the size of its blocks and a number, such as `duckdb_temp_storage_S64K-0.tmp`. Each database starts counting at 0. Alone, that's harmless. With two databases, both write to `S64K-0.tmp`, each sure that the file is its own.
 
 <Flow
   caption="Two databases in one folder on DuckDB 1.5."
@@ -80,20 +58,129 @@ In 1.5, DuckDB [names a spill file](https://github.com/duckdb/duckdb/blob/v1.5.6
   ]}
 />
 
-The default folder comes from [a few lines](https://github.com/duckdb/duckdb/blob/v1.5.6/src/main/config.cpp#L553-L561): `.tmp` for a database in memory, `<database>.tmp` for a file.
+The first one writes the blocks of its sort. The second writes its own blocks over them. When the first reads its data back, it gets somebody else's bytes. Sometimes DuckDB notices that the block makes no sense and raises an error. More often it follows an address that leads nowhere, and the system ends the process. Your `try` and `except` never run, because Python itself is gone.
 
-The problem is old. It was [reported in December 2024](https://github.com/duckdb/duckdb/issues/15173) on version 1.1.3, and a comment there from October 2026 shows it on 1.5.6. [The fix](https://github.com/duckdb/duckdb/pull/24811) puts the process id and an instance number into every file name, and it is part of 2.0.
+There is a second way to collide. A database that closes cleans up the temp folder, and takes files with it that the other still needs.
 
-## Give each database a folder
+## Find the setups that share a folder
 
-Upgrade to 2.0 if you can. If you have to stay on 1.5, give each database its own folder. In the script above, add `uuid` to the `import duckdb` line and set the folder before the first big query:
+- **Scripts, cron jobs and tasks** that use `duckdb.connect()` without a file, and start in the same directory.
+- **A process pool or parallel tests,** where each worker opens its own database in memory.
+- **Several databases in one program.** Every `duckdb.connect()` without a name is a new one. Two threads that each opened their own crashed in both of our runs.
+- **Web workers that read one file.** They open the same database read-only, and so they share `shop.duckdb.tmp`. Two such readers crashed in three tries out of three on 28 December 2026, and again on 1 January 2027.
+- **Anyone who set one folder for everything.** A `temp_directory` of `/tmp/duckdb` in all your jobs brings together databases that had folders of their own.
+
+You're safe with several connections to one database, such as cursors or the threads of a dbt run. They share one counter. Separate containers are safe too, as long as the folder isn't on a volume they share.
+
+## Upgrade if you can
+
+From version 2.0, each temp file carries the process id and a number for the database, as in `duckdb_temp_51234_0_storage_S64K-0.tmp`. Two databases in one folder keep apart, and a database that closes removes only its own files. The next one to spill there also clears what a dead process left. That's [the fix](https://github.com/duckdb/duckdb/pull/24811), nearly two years after [the first report](https://github.com/duckdb/duckdb/issues/15173) on version 1.1.3. It isn't in 1.5.6.
+
+On 2.0, go back to the default folder, since the cleaning works only for databases that use the same one. Containers are the exception. Each sees only its own processes, and can delete [another's files as left behind](https://github.com/duckdb/duckdb/blob/v2.0.1/src/storage/temporary_file_manager.cpp#L848-L911). Give each container its own folder. Hosts that share a network folder need the same.
+
+## Give each database a folder on 1.5
+
+The line at the top is enough for a script. If you open DuckDB in many places, put it in one function. Save this as `db.py`:
 
 ```python
-db.execute(f"set temp_directory = 'spill-{uuid.uuid4().hex}'")
+import os, uuid
+import duckdb
+
+SPILL = os.environ.get("DUCKDB_SPILL", "spill")      # a folder on a real disk
+
+def connect(database=":memory:", **options):
+    db = duckdb.connect(database, **options)
+    folder = db.execute("select current_setting('temp_directory')").fetchone()[0]
+    if not folder.startswith(os.path.join(SPILL, "duckdb-")):
+        os.makedirs(SPILL, exist_ok=True)
+        db.execute("set temp_directory = '" + os.path.join(SPILL, f"duckdb-{uuid.uuid4().hex}") + "'")
+    return db
 ```
 
-With that line, 1.5.6 passed ten runs out of ten. A process id is a weaker choice: in containers it's often 1 in each of them. Even on 2.0, don't share one temp folder between containers or machines. The [notes on the fix](https://github.com/duckdb/duckdb/pull/24811) list that as a known limit.
+Why does it look at the setting first? The folder belongs to the database, not to the connection. When you connect twice to one file in a process, both connections share a database, and the second should leave the folder alone. Once a database has spilled, DuckDB refuses a change with `Cannot switch temporary directory after the current one has been used`.
 
-A folder for each has two costs. A process that crashes leaves its folder behind for you to clear: 1.5 leaves it there. And each database limits its spill on its own: by default to [90% of the free space](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/temporary_file_manager.cpp#L602-L614), so two of them can together want more disk than there is. Set `max_temp_directory_size` to a share of the disk.
+The same setting works elsewhere:
 
-You only see this when queries spill. So test with data big enough to make yours spill.
+**On the command line,** pass it before your query. We ran this on macOS. On a small Linux image without `uuidgen`, read `/proc/sys/kernel/random/uuid` instead.
+
+```bash
+duckdb -cmd "set temp_directory = '/var/tmp/duckdb-$(uuidgen)'" shop.duckdb
+```
+
+**In dbt,** a project with its own database file already has its own folder. You're at risk if the profile uses `:memory:`, or if several projects set the same `temp_directory`. Under `settings`, write `temp_directory: "{{ env_var('DUCKDB_SPILL') }}"` and give every run another value.
+
+**With gunicorn, Celery or a process pool,** connect inside the worker, after it has started. A folder name that was chosen in the parent is copied into every worker, and they're together again.
+
+**In Docker,** put the folder on a disk the container can write to. If `/tmp` is kept in memory there, as in many setups, your spill files eat the memory they were meant to save.
+
+**In R, Java, Node or Go,** run the same `set temp_directory` statement with a unique name right after connecting. We only ran Python and the command line.
+
+## Plan for the disk it takes
+
+**Folders of crashed jobs stay behind.** DuckDB removes the folder when your database closes. A process that is killed can't, and with a new name every time, no later run finds the old one. Clear them on a schedule, with an age that is longer than your longest job:
+
+```bash
+find spill -mindepth 1 -maxdepth 1 -name 'duckdb-*' -mmin +1440 -exec rm -r {} +
+```
+
+Leave out programs that run for days, such as a web server: their folder can look old while it's in use, and then every large query fails. Give each its own `DUCKDB_SPILL`, and clear that before it starts.
+
+**The limits don't know about each other.** Each database may use [90% of the free space](https://github.com/duckdb/duckdb/blob/v1.5.6/src/storage/temporary_file_manager.cpp#L602-L614) by default. Two large sorts can fill the disk together. Set `max_temp_directory_size`, for example to `'20GB'`, so that all of them fit.
+
+**Two jobs that spill are two jobs short of memory.** If they often run together, it may be quicker to run one after the other, each with all the memory.
+
+## Weigh the other advice
+
+**"Use the process id as the name."** Fine on one machine, and it passed our test. It gives two databases in one process the same folder, and in containers the id is often 1.
+
+**"Turn spilling off with an empty `temp_directory`."** The crash goes away. Every query that is too large now ends with an out of memory error, as both of ours did.
+
+**"Give DuckDB more memory."** Your queries stop spilling, until the data has grown again. Two processes at the default 80% each can also ask for more than the machine has.
+
+**"Use a file instead of `:memory:`."** This helps when every process has a file of its own. Readers of one shared file still meet in its temp folder.
+
+**"Delete `.tmp` before each run."** If another job is using it, you have just caused the crash yourself.
+
+## Keep a test that spills twice
+
+Ordinary tests miss this, because their data fits in memory. This one starts two processes that have to spill at the same moment, through your own `connect`. It needs a few gigabytes of free disk and takes a few seconds.
+
+```python
+import subprocess, sys
+
+job = """
+from db import connect                     # your own way to open DuckDB
+db = connect()
+db.execute("set memory_limit = '300MB'")   # small, so that it has to spill
+db.execute("set threads = 2")
+db.execute("set enable_progress_bar = false")   # it would print into the answer
+print(db.execute('''select md5(i::varchar) || repeat('x', 100) as t
+                    from range(6000000) r(i) order by t limit 1 offset 5000000''').fetchone()[0])
+"""
+
+def test_two_processes_can_spill_at_once():
+    jobs = [subprocess.Popen([sys.executable, "-c", job], stdout=subprocess.PIPE, text=True) for _ in range(2)]
+    answers = [j.communicate()[0] for j in jobs]
+    assert [j.returncode for j in jobs] == [0, 0]
+    assert answers[0] == answers[1] != ""
+```
+
+To see it fail, put `from duckdb import connect` in `db.py`. On a Mac on 1 January 2027, the default folder failed ten runs out of ten on 1.5.6 and none on 2.0.1. Our `connect` passed 20 out of 20 on 1.5.6 and 40 out of 40 on 2.0.1. The other rows we ran twice each:
+
+| How `connect` sets the folder | 1.5.6 | 2.0.1 |
+|---|---|---|
+| Left at the default | Fails, `[-11, -11]` | Passes |
+| One fixed folder for all | Fails | Passes |
+| Spilling turned off | Fails, out of memory | Fails, out of memory |
+| The process id | Passes | Passes |
+| The `connect` above | Passes | Passes |
+
+On 28 December 2026 we had run the same sort as plain scripts. With the default folder, 1.5.6 failed eight runs out of eight, seven of them with signals alone and one with errors you can read. With a folder each, it passed ten out of ten, and 2.0.1 passed eight out of eight with the default. All of it ran on macOS. The code that names the files is the same on every system.
+
+We never saw a run that finished with a wrong answer. The author of the fix [lists silently wrong results](https://github.com/duckdb/duckdb/pull/24811) among the symptoms, which is why the test compares the two answers.
+
+## How we met it
+
+In Metrics Book, our open-source BI platform, one server process keeps several versions of the data open. Each database got DuckDB's default limit of 80% of the memory, and in a process of 1,536 MiB the second version, with 845 MB of tables, got the query worker killed. So we gave each one a smaller limit and a disk folder to spill into, the same folder at first. The process crashed in four tries out of four. With a folder each, it survived both of two tries.
+
+Today [every open database has its own folder](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/warehouses/anfra_limits.py), and every server process [locks a parent folder of its own](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/secrets/anfra_render.sh), so the next start can clear what a dead one left.

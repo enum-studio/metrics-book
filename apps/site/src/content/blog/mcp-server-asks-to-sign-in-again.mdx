@@ -1,26 +1,57 @@
 ---
 title: "Why your MCP server makes Claude sign in again every hour"
-description: "Check that your sign-in server gives Claude a refresh token, so your connection lasts past the first hour. In many servers it takes the offline_access scope."
+description: "Find out why your MCP connection ends after an hour, and fix it for Claude, ChatGPT and Codex: issue a refresh token, let it rotate, and test that it renews."
 headline: "Why your MCP server makes Claude sign in again every hour"
 lede: "Keep Claude connected to your MCP server longer than one access token."
 topic: AI agents
 published: 2026-12-28
+updated: 2027-01-01
 related: [glossary/mcp-server, blog/retry-timeout-duplicate-orders, glossary/headless-bi]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
 import Talk from "../../components/article/drawings/Talk.astro";
 
-You add your MCP server to Claude, sign in, and it works. An hour later Claude wants you to connect again. Your server needs to hand out a refresh token, and in many sign-in servers the client has to ask for the `offline_access` scope to get one.
+You add your MCP server to Claude, sign in, and it works. An hour later a tool call fails, and you're asked to connect again. Most often your sign-in server handed out an access token that lasts an hour, and no refresh token to renew it with. Many sign-in servers give a refresh token only when the client asks for a scope called `offline_access`, and nobody told the client to ask.
 
-Your server's log looks normal: a token ran out, and it was refused, as it should be.
+Claude Code shows it like this:
 
-We had this in our own server until version 0.3.0. The cause was that scope, `offline_access`, which nobody asked for.
+```text
+MCP server "<name>" needs you to sign in again (run /mcp to re-authenticate)
+```
 
-## Give your client a second token
+Before version 2.1.273 it said `requires re-authorization (token expired)`. ChatGPT, Codex and the Claude apps have words of their own for the same thing. Your server's log looks healthy: a token ran out, and it was refused.
 
-A sign-in gives the client an access token. It's short-lived on purpose, an hour in our case, so a stolen one is soon worthless. To carry on, the client needs a second token, the refresh token, which it trades for a new access token without bothering you.
+## Find your case in one log
 
-Your server is free to leave that second token out. If it does, the connection ends with the first token.
+Open the log of your sign-in server, the one that answers at `/token`. Look at the hour after somebody connected. You're looking for requests with `grant_type=refresh_token`.
+
+| What you find at the token endpoint | What it means | What to do |
+|---|---|---|
+| No such request, and the first answer came without a `refresh_token` | The client has nothing to renew with | Issue one, see below |
+| A refresh, answered with `invalid_client` | You ask for a secret, and the client has none | Let public clients refresh without one |
+| A refresh, answered with `invalid_grant`, every second time | The new refresh token never reached the client | Fix your rotation |
+| `invalid_grant` after days or weeks | The refresh token ran out | Working as set. Choose the lifetime you want |
+| The refresh succeeds, and your MCP server answers `401` anyway | The renewed token is made out to another audience, or your server checks it against old keys | Compare the two tokens' `aud` and `iss` |
+| A refresh to Microsoft Entra ID, refused with `AADSTS90009` | [Users report](https://github.com/anthropics/claude-ai-mcp/issues/228) that claude.ai renews without a `scope`, and Entra refuses that when client and API are one app registration | Some put a small token endpoint in front that adds the scope |
+| No request, although a refresh token was issued | The client doesn't use it | Read "When your server is fine" |
+
+If you can't see that log, the metadata gives you a hint. Your MCP server names its sign-in server, and that one describes itself:
+
+```bash
+curl -s https://mcp.example.com/.well-known/oauth-protected-resource/mcp
+curl -s https://auth.example.com/.well-known/oauth-authorization-server
+```
+
+In the second answer, look for `offline_access` in `scopes_supported` and `refresh_token` in `grant_types_supported`. Auth0, Okta, Entra and Keycloak use [`/.well-known/openid-configuration`](https://claude.com/docs/connectors/building/troubleshooting) instead. It's only a hint: a server may leave the scope out of its list, or give refresh tokens without it.
+
+## Understand the two tokens
+
+A sign-in gives the client an access token. The client sends it with every call, so it passes through many hands, and it's short-lived on purpose. If it leaks, it's worthless within the hour.
+
+To carry on after that, the client needs a second token, the refresh token. It goes to one place only, the sign-in server, and is traded there for a new access token. The person notices nothing.
+
+The second token is the powerful one, since it can keep a connection alive for months. So the rules leave it to your sign-in server whether to give one at all. If it keeps that one back, everything still looks fine. The client gets its hour, and then the door closes.
 
 <Talk
   caption="No refresh token was asked for, so none was given, and nobody was told."
@@ -28,65 +59,152 @@ Your server is free to leave that second token out. If it does, the connection e
   right="Your server"
   lines={[
     { from: "left", text: "What may I ask for?" },
-    { from: "right", text: "metrics:read" },
-    { from: "left", text: "Then I'd like metrics:read." },
+    { from: "right", text: "sales:read" },
+    { from: "left", text: "Then I'd like sales:read." },
     { from: "right", text: "Here's a token for one hour." },
     { from: "left", text: "One hour later: this token has expired." },
     { from: "right", text: "401. Please sign in.", loud: true },
   ]}
 />
 
-## Learn why clients skip the scope
+## See why nobody asked
 
-Many sign-in servers give a refresh token only if the client asks for a scope called `offline_access`. It comes from [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).
+Two standards meet here, and each leaves the matter to the other.
 
-The library we use, Better Auth, works like that. In version 1.7.16 the rule is one line, and it needs both things: the client may use refresh tokens, and `offline_access` is among the scopes.
+In plain OAuth, a client has no way to ask for a refresh token. It says at registration that it's able to use one, by listing `refresh_token` among its grant types, and the server decides. [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess), which many sign-in servers also speak, added a way to ask: the scope `offline_access`. Servers built that way wait for it.
 
-An MCP client asks for what the server lists. [The specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) tells it to use the scopes from the server's metadata when it has no others. Ours listed the rights to read and write, and not `offline_access`.
+An MCP client takes its scopes from your MCP server. That list holds the rights to your data, such as `sales:read`, and staying signed in isn't one of them. So the client asks for exactly what it was offered, the sign-in server gives exactly that, and both have followed the rules.
 
-So the client asked for exactly what it was offered, the library gave exactly that, and the person had to sign in every hour.
+The MCP project [wrote the problem down](https://modelcontextprotocol.io/seps/2207-oidc-refresh-token-guidance) in February 2026, and named Cursor, Claude and VS Code among the clients that weren't asking. The answer is now in [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#refresh-tokens), version 2026-07-28. When a sign-in server lists `offline_access` in its own metadata, a client may add it to its request.
 
-Others met this first. The MCP project had [written the problem down](https://modelcontextprotocol.io/seps/2207-oidc-refresh-token-guidance) in February 2026, ten months before we fixed ours. It names Cursor, Claude and VS Code among the clients that weren't asking for refresh tokens, because they couldn't tell whether your server wanted them to.
+The large clients do. This is what their docs say on 1 January 2027:
 
-## Check your own sign-in server
+| Client | What it does about refresh tokens |
+|---|---|
+| [Claude](https://claude.com/docs/connectors/building/authentication) (web, desktop, mobile) | Adds `offline_access` when your sign-in server lists it. Renews after a `401`, and up to five minutes before the token runs out |
+| [Claude Code](https://code.claude.com/docs/en/mcp#sign-in-again-after-a-server-rejects-your-token) | After a `401` it renews once and repeats the call. Without a refresh token it asks you |
+| [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) | Asks you to list `offline_access`, and to create the app again after you change the metadata |
+| [Codex](https://developers.openai.com/codex/mcp) | Can add `offline_access` when the sign-in server supports it |
 
-The sign-in server behind your MCP server describes itself in a public document. The address differs from server to server. This is our demo's:
+## Issue the refresh token
 
-```bash
-curl -s https://demo.metricsbook.io/.well-known/oauth-authorization-server/api/auth
+There are two ways, and it's worth doing both.
+
+**List the scope.** Put `offline_access` into `scopes_supported` of your sign-in server's metadata. Current clients find it and ask. The scope also appears on the approval page, so the person sees that the connection will last.
+
+**Give one to every client that registered for it.** If you control the sign-in server, look at the client's registration. When its grant types include `refresh_token`, issue one, whether it asked for the scope or not. This helps the clients that haven't caught up. Say on the approval page that the connection lasts. A client that didn't register for refresh tokens may have no safe place to keep one, so leave it out.
+
+We tried both with the official Python SDK on 1 January 2027. A small sign-in server of our own gave out tokens that lasted two seconds, and the client made three calls with a pause between them. We counted how often a person would have had to sign in:
+
+| The sign-in server | SDK 1.30.0 | SDK 2.4.1 |
+|---|---|---|
+| Waits for `offline_access`, and doesn't list it | 3 times | 3 times |
+| Waits for `offline_access`, and lists it | 3 times | once |
+| Gives one to clients registered for `refresh_token` | once | once |
+
+The middle row shows why some of your users can still complain after the fix. Their client is older than the guidance.
+
+What to change depends on who runs your sign-in:
+
+| Sign-in server | When it gives a refresh token |
+|---|---|
+| [Auth0](https://auth0.com/docs/secure/tokens/refresh-tokens/get-refresh-tokens) | The client asks for `offline_access`, and **Allow Offline Access** is on for your API |
+| [Okta](https://developer.okta.com/docs/guides/refresh-tokens/main/) | The client asks for `offline_access`, and the app has the **Refresh Token** grant type |
+| [Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#the-offline_access-scope) | The client asks for `offline_access`. It usually lasts 90 days |
+| [Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#offline-access) | By default, and it ends with the person's session. With `offline_access` it outlives the session |
+| [Amazon Cognito](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-refresh-token.html) | Always in the authorization code flow. 30 days by default |
+| [WorkOS AuthKit](https://workos.com/docs/authkit/mcp) | The client asks for `offline_access`, or registered itself and doesn't ask for `openid` |
+| [Better Auth](https://better-auth.com/docs/plugins/oauth-provider/tokens) | The client asks for `offline_access`. 30 days, counted again from each renewal |
+| [Google](https://developers.google.com/identity/protocols/oauth2/web-server) | The request says `access_type=offline`, which the MCP specification doesn't know. Put a sign-in server of your own in front |
+
+We read these pages and ran none of the services.
+
+After the fix, each person has to connect once more. Their old approval came without a refresh token, and nothing adds one later.
+
+## Let it renew more than once
+
+A renewal that works once and then fails is the next trap. MCP clients usually register as public clients, which means they have no secret. For those, OAuth 2.1 wants the refresh token tied to the client or rotated, and [Claude's docs](https://claude.com/docs/connectors/building/authentication#token-refresh) ask you to rotate. Each refresh token then works once, and the answer to a renewal holds the next one.
+
+<Flow
+  caption="Each renewal uses up one refresh token and brings the next."
+  steps={[
+    { icon: "log-in", name: "Sign-in", note: "access token 1, refresh token 1" },
+    { icon: "refresh-cw", name: "First renewal", note: "uses up 1, answers with 2" },
+    { icon: "refresh-cw", name: "Second renewal", note: "uses up 2, answers with 3", look: "good" },
+  ]}
+/>
+
+Three mistakes break the chain:
+
+- **You retire the old token and don't send the new one.** In our test server the client then had to sign in after every other call. Send both in the same answer.
+- **You ask for a client secret at the renewal.** Some servers waive it for the first exchange, because of PKCE, and demand it here. The client gets `invalid_client` every time. Somebody running FusionAuth [found theirs set up that way](https://github.com/anthropics/claude-code/issues/65036), after blaming the client for the hourly sign-ins.
+- **You answer with an error of your own.** When a refresh token is no longer good, say `invalid_grant`. Claude's docs ask for exactly that code, so the client knows that it has to start over.
+
+Two windows can also renew at the same moment with the same token. One of them loses. Some servers, [Okta among them](https://developer.okta.com/docs/guides/refresh-tokens/main/), then end the whole connection, because a used token that comes back can also mean theft. Look for a setting called grace period or leeway, and allow a few seconds.
+
+## Test it in five minutes
+
+Two minutes can stand in for the hour. Set the access token's lifetime to two minutes on a test server, connect your real client and ask it something. Wait three minutes and ask again, then do both once more. The sign-in page should stay away, and the log should show two renewals that worked.
+
+Then keep a test that runs without a person. If your sign-in server has a test that signs in a client, save the answer from `/token` and hand it to this:
+
+```python
+# python3 check_refresh.py <token endpoint> <client id> <mcp address> < answer.json
+import json, sys, urllib.error, urllib.parse, urllib.request
+
+endpoint, client_id, mcp = sys.argv[1:]
+answer = json.load(sys.stdin)
+
+for turn in ("first", "second"):
+    if "refresh_token" not in answer:
+        sys.exit(f"FAILED before the {turn} renewal: no refresh_token in the answer")
+    form = {"grant_type": "refresh_token", "client_id": client_id,
+            "refresh_token": answer["refresh_token"]}
+    try:
+        with urllib.request.urlopen(endpoint, urllib.parse.urlencode(form).encode()) as reply:
+            # A server that doesn't rotate may leave the token out. Then the old one still counts.
+            answer = {"refresh_token": form["refresh_token"], **json.load(reply)}
+    except urllib.error.HTTPError as why:
+        sys.exit(f"FAILED at the {turn} renewal: {why.code} {why.read().decode()[:200]}")
+call = urllib.request.Request(mcp, b"{}", {"Content-Type": "application/json",
+                              "Authorization": f"Bearer {answer.get('access_token')}"})
+try:
+    urllib.request.urlopen(call).close()
+except urllib.error.HTTPError as why:
+    if why.code == 401:
+        sys.exit("FAILED: the MCP server refuses the renewed token")
+print("OK: renewed twice, and the MCP server takes the new token")
 ```
 
-Look for:
+It acts like a public client, without a secret. We ran it against five versions of our small server. It passed the three that work: listing the scope, issuing by registration, and keeping one refresh token without rotation. It failed the other two:
 
-- `offline_access` in `scopes_supported`
-- `refresh_token` in `grant_types_supported`
+```text
+FAILED before the first renewal: no refresh_token in the answer
+FAILED at the second renewal: 400 {"error": "invalid_grant"}
+```
 
-Take these as a hint and no proof. Your server may leave a scope out of the list, or hand out refresh tokens without it.
+Use a test account, and delete `answer.json` afterwards. A refresh token is as good as a password while it lasts.
 
-So test what counts: does the answer to your sign-in hold a `refresh_token`? Claude keeps that answer to itself.
+## Know which popular fixes cost you more
 
-Look in your sign-in server's own log or its table of tokens, or sign in with a client that shows each step, such as the [MCP Inspector](https://github.com/modelcontextprotocol/inspector). If there is none, your connection lives as long as the access token.
+**"Make the access token last a month."** The prompts stop, and so does your control. Many servers check a token by its signature alone, and then a stolen one works until it runs out, also after you've removed the person. A few hours is a fair stopgap while you fix the real thing.
 
-## Add offline_access in the right place
+**"Put `offline_access` into your MCP server's own list of scopes."** It works, older clients included, because clients ask for what that list holds. The specification says servers should leave it out: the list tells a client what a call to your server requires, and a lasting sign-in is something else. Issuing by registration reaches the same older clients.
 
-**1. Say it in your sign-in server's metadata.** List `offline_access` there. A client that follows the new guidance can see it and add it by itself.
+**"Use an API key in a header instead."** The sign-in goes away, and the key never ends by itself. Everyone who shares it is the same person in your log. Keep that for programs that run without a human.
 
-**2. Add it on your server when a client forgets.** Older clients won't ask. When a person approves an MCP client, our server [adds the scope to the request](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/auth/oauth.ts) before it's handled.
+## When your server is fine
 
-It still stands on the approval page, so the person sees that the connection will last. Do it only for clients that registered for refresh tokens. Others may have no safe place to keep one.
+Sometimes the refresh token was issued and the client never uses it. A report about [custom connectors on claude.ai](https://github.com/anthropics/claude-ai-mcp/issues/228) has been open since April 2026. As late as 29 December, one person showed a log with 249 refused calls and no renewal, while Claude Code renewed correctly against the same server.
 
-**Leave it out of the scopes of the MCP server itself.** Listing it there works, because clients ask for what's listed, so it's tempting. But [the specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#refresh-tokens) says a server should not. That list is for rights to your data, and staying signed in isn't one.
+So test with a second client before you rebuild anything. If Claude Code stays connected and the web app doesn't, your server is probably right. Others in that thread blamed the client too, until their own log showed refused renewals. Look at the token endpoint first.
 
 ## Decide how long a connection lasts
 
-A connection that ends every hour is annoying, and it's also safe by accident. When you fix it, you have to choose:
+A connection that ends every hour is annoying, and it's also safe by accident. When you fix it, you take over three decisions:
 
-- **How long at most?** Ours lasts 30 days from the sign-in, however often the token is renewed. Then it asks once.
-- **What ends it early?** Disconnecting, an administrator, a password reset, or losing access. We check at every request, so it doesn't wait for a token to run out.
-- **What about someone who leaves your company?** Their account at Google or Microsoft closes, but unless that service tells your server, it only finds out at the next sign-in. So removing or suspending the person has to end their connections at once, as it does in ours. That is the real price of the fix, so write it down for whoever runs your server.
+- **How long at most?** Count from the sign-in or from the last renewal. Counted from the last renewal, a client that's used every week stays connected for good.
+- **What ends it early?** At least: the person disconnects, an admin ends it, the password is reset, the person loses access.
+- **What about somebody who leaves?** Their account at Google or Microsoft is closed, but your server may only find out at the next sign-in, and you've just made those rare. Removing a person has to end their refresh tokens at once.
 
-## Check these if it still asks
-
-- Look at the client's registration. If it lacks `refresh_token` among its grant types, your server is right to refuse.
-- Look at your old approvals. A client approved before the change may need to be connected once more.
-- Look at rotation. A public client gets a new refresh token each time it uses one. If your server gives the new one and the client keeps the old, it works exactly once.
+We went through this with Metrics Book, our open-source BI platform. Claude, ChatGPT and Claude Code all lost the connection after an hour until version 0.3.0. Now a connection lasts [up to 30 days from the sign-in](/docs/use/your-agent/#staying-connected), however often it's renewed, and then asks once. It ends sooner when the person disconnects, when an admin revokes it, or when they lose their access. The refresh token was a small change. Working out what ends it was most of the thinking, and it's the part to write down for whoever runs your server after you.

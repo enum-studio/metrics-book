@@ -9,21 +9,65 @@ related: [blog/retry-timeout-duplicate-orders, blog/docker-build-cache-fills-dis
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Talk from "../../components/article/drawings/Talk.astro";
 
-You publish 1.0.1, install it, and get `No matching distribution found`. Usually your release is fine, and you're reading a cached copy of the package's version list. Ask for a fresh one:
+You publish 1.0.1, install it, and get `No matching distribution found`. Most of the time your release is fine. Your machine looked at the package a few minutes ago, kept the list of versions, and is reading that old list. Ask for a fresh one:
 
 ```bash
 python -m pip install --refresh-package mypackage "mypackage==1.0.1"
 uv pip install --refresh-package mypackage "mypackage==1.0.1"
 ```
 
-The flag exists in pip from 26.2. If you still get the error, read it. If it names a dependency you released at the same time, add `--refresh-package` for that one too.
+pip has the flag from version 26.2. If the error stays, PyPI may still be handing out an old list itself, and a few minutes cure that. Some causes never go away by waiting, so look at the message first.
 
-Waiting won't fix a wrong Python version or a setting that skips new uploads. If it's neither, PyPI may still be serving an old list, so wait a few minutes.
+## Read what the error tells you
 
-You're most likely to meet this on a laptop that installed the previous version a moment ago, or in a CI job that runs right after the publishing job and shares its cache. A fresh runner with an empty cache only sees PyPI's end.
+| What you see | What it means | What to do |
+|---|---|---|
+| `(from versions: 0.9.0, 1.0.0)`, without your new one | You or PyPI hold an old list | Refresh, then retry for some minutes |
+| uv says `there is no version of mypackage==1.0.1` | The same | The same |
+| The error names another package | You released two together, and the second list is old | `--refresh-package` for that one too |
+| `Ignored the following versions that require a different python version` | Your release needs another Python than this one | Use that Python, or widen `requires-python` |
+| `(from versions: none)` | The name is misspelled, or pip asks another index | Read `python -m pip config list` |
+| It works, and you get the old version | You left the version out | Pin it, `mypackage==1.0.1` |
+| `no such option: --refresh-package` | Your pip is older than 26.2 | Leave the flag out, old pips always ask |
 
-## Know the two caches in between
+To learn which side is late, ask PyPI yourself. This prints the versions it lists right now:
+
+```bash
+curl -s -H 'Accept: application/vnd.pypi.simple.v1+json' https://pypi.org/simple/mypackage/ |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["versions"])'
+```
+
+If 1.0.1 is there, PyPI is ready, so refresh once. If pip still misses it, your release has no file for this platform, or a rule hides it (see below). If 1.0.1 isn't there, check that the upload finished, then wait. The answer comes from a server near you, so your build machine on another continent may see it a little earlier or later.
+
+## Follow the list from PyPI to you
+
+pip has no list of its own to start with. Each time it needs a package, it fetches one page from PyPI that names every file of every version. It picks the best file from that page. Whatever the page leaves out doesn't exist for pip.
+
+PyPI sends a note with the page on how long you may keep it. This is what it sent on 29 December 2026, and again on 1 January 2027:
+
+```text
+$ curl -sSI https://pypi.org/simple/pip/ | grep -i '^cache-control'
+cache-control: max-age=600, public
+```
+
+That's 600 seconds. For ten minutes, a program may read its own copy without asking.
+
+<Talk
+  caption="What pip and PyPI say to each other around your release."
+  left="pip"
+  right="PyPI"
+  lines={[
+    { from: "left", text: "Which versions of mypackage are there?" },
+    { from: "right", text: "1.0.0. You may reuse this for 10 minutes." },
+    { from: "left", text: "(Five minutes and one release later.) I still have my list, and 1.0.1 isn't in it.", loud: true },
+  ]}
+/>
+
+uv has [worked this way](https://github.com/astral-sh/uv/blob/0.14.0/docs/concepts/indexes.md) for a long time. pip used to ask every time whether the page had changed. That cost everyone time on every install, so [from 26.2](https://github.com/pypa/pip/blob/26.3.1/NEWS.rst), released in July 2026, it keeps to the ten minutes too. The release notes say that newly published packages "will no longer be immediately visible to pip". If your release script worked for years and began to fail last summer, this is probably why.
+
+There's a second copy on the way. PyPI hands out its pages through a delivery network with servers all over the world. When you upload, PyPI marks their copies as old instead of deleting them, and [lets them be served for up to 5 more minutes](https://github.com/pypi/warehouse/blob/7dc151045aed016c70239bed93aee5b565e17406/warehouse/api/simple.py#L86-L94) while a new one is fetched. That way everybody gets a page at once. Your flag can't reach that copy, so your deploy needs to retry as well.
 
 <Flow
   caption="Where your new version can be hidden. The flag reaches only your machine's copy."
@@ -34,113 +78,9 @@ You're most likely to meet this on a laptop that installed the previous version 
   ]}
 />
 
-PyPI's answer to "which versions exist" carries a header. This is what it sent on 29 December 2026:
+## See which installs ask again
 
-```text
-$ curl -sSI https://pypi.org/simple/pip/ | grep -i '^cache-control'
-cache-control: max-age=600, public
-```
-
-**Your machine** may reuse that list for those 600 seconds without asking again. uv [does](https://github.com/astral-sh/uv/blob/0.14.0/docs/concepts/indexes.md). pip used to check with the server every time, and [changed that in 26.2](https://github.com/pypa/pip/blob/26.3.1/NEWS.rst), released in July 2026. Its release notes put it plainly: newly published packages "will no longer be immediately visible to pip" if the index uses caching.
-
-**PyPI's delivery network** keeps its own copy. On upload PyPI marks it as stale rather than deleting it, and [allows it to be served for up to 5 more minutes](https://github.com/pypi/warehouse/blob/7dc151045aed016c70239bed93aee5b565e17406/warehouse/api/simple.py#L86-L94) while a new one is fetched. A flag on your side reaches only your own copy. We ran into this in our open-source data stack, Metrics Book: a deploy straight after a release can stop while the new version is [still missing from the list](https://github.com/enum-studio/metrics-book/blob/27f1921d/docs/operations/public-demo.md).
-
-## See it on your own machine
-
-This script runs a tiny package index on 127.0.0.1 that sends PyPI's header. It installs version 1.0.0, "publishes" 1.0.1 and asks for it at once. It needs `openssl`, and `pip install pip==26.3.1 uv==0.14.0` in a fresh virtual environment. Everything stays on your machine once those are installed.
-
-```python
-import hashlib, io, json, os, ssl, subprocess, sys, tempfile, threading, zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-def wheel(version):
-    buf, info = io.BytesIO(), f"hello_demo-{version}.dist-info"
-    with zipfile.ZipFile(buf, "w") as z:
-        z.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: hello-demo\nVersion: {version}\n")
-        z.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
-        z.writestr(f"{info}/RECORD", "")
-    return buf.getvalue()
-
-files = {f"hello_demo-{v}-py3-none-any.whl": wheel(v) for v in ("1.0.0", "1.0.1")}
-published, log = [], []
-
-class Index(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path == "/simple/hello-demo/":
-            log.append(1)
-            listed = [{"filename": n, "url": f"/files/{n}",
-                       "hashes": {"sha256": hashlib.sha256(files[n]).hexdigest()}} for n in published]
-            body = json.dumps({"meta": {"api-version": "1.0"}, "name": "hello-demo", "files": listed}).encode()
-            kind = "application/vnd.pypi.simple.v1+json"
-        else:
-            body, kind = files[self.path.split("/")[-1]], "application/octet-stream"
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        self.send_header("Cache-Control", "max-age=600, public")  # what PyPI sends
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if self.command == "GET":
-            self.wfile.write(body)
-
-    do_HEAD = do_GET
-
-    def log_message(self, *args):
-        pass
-
-# pip caches nothing over plain http, so make a certificate authority for a day.
-tls = tempfile.mkdtemp()
-
-def openssl(*args):
-    subprocess.run(["openssl", *args], cwd=tls, check=True, capture_output=True)
-
-with open(f"{tls}/leaf.ext", "w") as f:
-    f.write("subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
-openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=test CA",
-        "-keyout", "ca.key", "-out", "ca.pem", "-addext", "keyUsage=critical,keyCertSign",
-        "-addext", "basicConstraints=critical,CA:TRUE")
-openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=127.0.0.1",
-        "-keyout", "leaf.key", "-out", "leaf.csr")
-openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
-        "-CAcreateserial", "-days", "1", "-extfile", "leaf.ext", "-out", "leaf.pem")
-
-server = ThreadingHTTPServer(("127.0.0.1", 0), Index)
-context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-context.load_cert_chain(f"{tls}/leaf.pem", f"{tls}/leaf.key")
-server.socket = context.wrap_socket(server.socket, server_side=True)
-server.handle_error = lambda *args: None  # pip hangs up, that's fine
-threading.Thread(target=server.serve_forever, daemon=True).start()
-url = f"https://127.0.0.1:{server.server_port}/simple/"
-env = {**os.environ, "PIP_CONFIG_FILE": os.devnull, "UV_NO_CONFIG": "1",
-       "SSL_CERT_FILE": f"{tls}/ca.pem"}
-
-def trial(tool, *extra):
-    work = tempfile.mkdtemp()
-
-    def install(version, flags):
-        head = ([tool, "pip", "install", "--python", sys.executable, "--default-index", url]
-                if tool == "uv" else
-                [tool, "install", "--index-url", url, "--cert", f"{tls}/ca.pem"])
-        r = subprocess.run([sys.executable, "-m", *head, "--cache-dir", f"{work}/cache",
-                            "--target", f"{work}/{version}", *flags, f"hello-demo=={version}"],
-                           env=env, capture_output=True)
-        return "installed" if r.returncode == 0 else "not found"
-
-    published[:] = ["hello_demo-1.0.0-py3-none-any.whl"]
-    first = install("1.0.0", [])  # somebody looked before the release
-    assert first == "installed", "1.0.0 failed, so this run proves nothing"
-    published.append("hello_demo-1.0.1-py3-none-any.whl")  # now you publish
-    seen = len(log)
-    result = install("1.0.1", extra)
-    asked = "yes" if len(log) > seen else "no"
-    print(f"{' '.join([tool, *extra]):34} {result:10} asked the index: {asked}")
-
-for tool, off in (("pip", "--no-cache-dir"), ("uv", "--no-cache")):
-    trial(tool)
-    trial(tool, "--refresh-package", "hello-demo")
-    trial(tool, off)
-```
-
-With pip 26.3.1 and uv 0.14.0:
+We built a small package index on our own machine that sends PyPI's header. We installed 1.0.0, put 1.0.1 on the index, and asked for it at once, on 29 December 2026 with pip 26.3.1 and uv 0.14.0:
 
 ```text
 pip                                not found  asked the index: no
@@ -151,13 +91,13 @@ uv --refresh-package hello-demo    installed  asked the index: yes
 uv --no-cache                      installed  asked the index: yes
 ```
 
-`asked the index: no` is the whole bug: your installer skipped the question. pip 26.2.2 and uv 0.12.8 printed the same six lines. pip 26.1.2 installed 1.0.1 on the first try.
+`asked the index: no` is the whole story. The version was there, and the installer skipped the question. pip 26.2.2 and uv 0.12.8 gave the same six lines, and pip 26.1.2 installed 1.0.1 at the first try.
 
-It's quieter when you leave the version out. In the same setup, a plain `install hello-demo` with either tool took 1.0.0 and reported success.
+Leave the version out, and it goes wrong more quietly. In the same setup, a plain `install hello-demo` with either tool took 1.0.0 and reported success.
 
 ## Retry the install in your deploys
 
-Retry the real command, and don't poll something else. PyPI's JSON API is a different page with its own cache (`max-age=900`), so it can disagree with the list your installer reads:
+Retry the real command, with the flag in it:
 
 ```bash
 #!/bin/bash
@@ -171,13 +111,74 @@ echo "$package==$version still not installable after 30 tries" >&2
 exit 1
 ```
 
-Keep the last two lines: without them your deploy goes on with whatever was installed before. A single try can run as long as it likes, so set a time limit on your CI job. With pip older than 26.2, take out `--refresh-package`, or every try fails on an unknown option.
+The flag matters most here. Without it, the first try stores an old list, and every later try reads that same list until the ten minutes are over. Your loop then waits for a copy that it made itself.
 
-`--no-cache-dir` for pip and `--no-cache` for uv also work, but then every other package is downloaded again.
+The script needs pip 26.2 or newer, so run `python -m pip install --upgrade pip` first. Keep the last two lines as well. They stop your deploy from going on with whatever was installed before. The pauses add up to ten minutes, so give the job fifteen.
+
+The flag costs one small request for each install. `--no-cache-dir` in pip and `--no-cache` in uv work too, but then you download every other package again.
+
+## Fit it to your setup
+
+**GitHub Actions and GitLab CI.** A fresh runner with an empty cache has no old list, so only PyPI's network can be late. You meet the local copy when the publishing job and the installing job share a pip cache and run within ten minutes of each other. A cache from yesterday is harmless, because pip sees that the list is too old and asks again. Let the installing job depend on the publishing job (`needs:` in both), run `wait.sh` there in a virtual environment or after `actions/setup-python`, and set a time limit (`timeout-minutes: 15` or `timeout: 15m`).
+
+**A Docker build.** `RUN pip install mypackage` has a cache of another kind. Docker [reuses the finished layer](https://docs.docker.com/build/cache/invalidation/) as long as the line is the same, so pip never runs and you get last week's version. Put the version into the line, and a new release makes a new layer:
+
+```dockerfile
+ARG MYPACKAGE_VERSION
+RUN pip install "mypackage==${MYPACKAGE_VERSION}"
+```
+
+Build it with `--build-arg MYPACKAGE_VERSION=1.0.1`. If you mount a cache at `/root/.cache/pip`, builds share the version list too, and you need the flag.
+
+**uv projects.** The flag works with [any uv command](https://github.com/astral-sh/uv/blob/0.14.0/docs/concepts/cache.md). To move a project that already has a lock file, run `uv lock --refresh-package mypackage --upgrade-package mypackage`.
+
+**Poetry.** It caches too, and has [a global `--no-cache`](https://python-poetry.org/docs/cli/) for one command. We haven't tested it against a fresh release.
+
+**A company mirror.** Artifactory, Nexus and the like keep their own copy of PyPI's page, for as long as your admin has set. Ask the mirror with the `curl` line above, at its own address.
+
+## Look for a rule that hides new releases
+
+Many teams now make their tools ignore packages that are only a few days old, because a hijacked release is usually found quickly. That rule hides your own release just as well, and refreshing changes nothing.
+
+| Tool | The setting | To let your own package through |
+|---|---|---|
+| pip | `uploaded-prior-to`, such as `P7D` | Install it in a step of its own, without the setting |
+| uv | `exclude-newer`, such as `7 days` | `exclude-newer-package = { mypackage = false }` |
+| Poetry | `solver.min-release-age` | `solver.min-release-age-exclude` |
+| npm | `min-release-age` | `min-release-age-exclude` |
+
+uv tells you about it in a hint under the error. pip leaves the version out of its list without a word, so check `python -m pip config list`. Keep the rule for everybody else's packages. It protects you.
+
+## Know which popular fixes miss
+
+**"Just wait ten minutes."** Right for both copies, and useless for a wrong Python or a rule like the ones above. It also turns a deploy that takes one minute into one that takes eleven.
+
+**"Run `pip cache remove mypackage`."** In pip 26.3.1 this [deletes only wheels that pip built on your machine](https://github.com/pypa/pip/blob/26.3.1/src/pip/_internal/commands/cache.py#L165-L180). The version list stays. `pip cache purge` does remove it, together with every download you have. uv's `uv cache clean mypackage` clears the one package.
+
+**"Poll the JSON page until it shows the version, then install."** `pypi.org/pypi/mypackage/json` is another page with its own cache, 15 minutes by its header. It can show 1.0.1 while the list your installer reads is still old, or the other way round. Retry the install itself.
+
+**"Add `--upgrade` or `--force-reinstall`."** They change what pip does with the version it picks. It still picks from the old list.
+
+## Check that the new version is really there
+
+This is worth a step at the end of each deploy, because the quiet failure is the expensive one. Save it as `is_installed.py`:
+
+```python
+import sys
+from importlib.metadata import version
+
+package, wanted = sys.argv[1:]
+found = version(package)
+if found != wanted:
+    sys.exit(f"{package} is {found}, expected {wanted}")
+print(f"{package} {found}")
+```
+
+Run `python -P is_installed.py mypackage 1.0.1` in the environment you deploy, inside the container if you have one. `-P` needs Python 3.11 or newer. Without it, Python may read the version from your checkout, and the check passes on the old one. With 1.0.0 there it prints `mypackage is 1.0.0, expected 1.0.1` and the job stops. If your tag is `v1.0.1`, strip the `v` first.
 
 ## Watch npm do the same
 
-The npm registry sent `cache-control: public, max-age=300`. We ran the same experiment against a small registry of our own, with npm 11.19.0 and 12.2.3, each install in a new project with a shared cache:
+The npm registry allows five minutes: `cache-control: public, max-age=300`. We ran the same experiment against a small registry of our own, with npm 11.19.0 and 12.2.3, each install in a new project with a shared cache:
 
 | After publishing 1.0.1, within 5 minutes | Result |
 |---|---|
@@ -186,6 +187,10 @@ The npm registry sent `cache-control: public, max-age=300`. We ran the same expe
 | `npm install hello-demo@^1.0.0` | installs **1.0.0** and succeeds |
 | any of the three with `--prefer-online` | installs 1.0.1 |
 
-The third row is the one to watch. If your deploy installs a range right after a release, it can ship the old version and stay green. Pin the exact version, and pass [`--prefer-online`](https://docs.npmjs.com/cli/v11/using-npm/config#prefer-online) in a loop like the one above, around `npm install --prefer-online "$package@$version"`.
+The third row is the one to watch, since your deploy ships the old version and stays green. Pin the exact version, and put [`--prefer-online`](https://docs.npmjs.com/cli/v11/using-npm/config#prefer-online) into a loop like the one above. We didn't test how quickly npm's own delivery network shows a new version, so keep the loop even with the flag.
 
-We didn't test how quickly npm's own delivery network shows a new version, so keep your loop even with that flag.
+## Plan for it when you release
+
+We make Metrics Book, an open-source BI platform that you install from PyPI, and we ran into this ourselves. Deploying our demo right after a release stopped with `there is no version of metrics-book==<version>`, although the upload had worked. The [instructions we wrote for ourselves](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/operations/public-demo.md#deploy-a-release) now allow ten minutes, and ask PyPI for the list before they try again.
+
+Do the same in your release notes for your team. One line is enough: "The new version can take ten minutes to show up. Use `--refresh-package` if you can't wait."

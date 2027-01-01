@@ -4,12 +4,12 @@
   "made": "2026-12-30",
   "about": "An MCP connection ends after an hour when no refresh token was handed out. The missing scope is offline_access, which nobody asked for.",
   "steps": [
-    "Claude asks your server what it may ask for, and the server answers metrics:read.",
+    "Claude asks your server what it may ask for, and the server answers sales:read.",
     "Claude asks for exactly that and gets a token for one hour, with no refresh token.",
     "An hour later the token has expired, the server answers 401, and you have to sign in again.",
     "List offline_access in the sign-in server's metadata, so a client can ask for it and get a refresh token."
   ],
-  "note": "The exchange is shortened from the post's drawing. Metrics Book had this until version 0.3.0. Many sign-in servers, not all, need offline_access.",
+  "note": "The exchange is shortened from the post's drawing. Many sign-in servers, not all, need offline_access.",
   "still": {
     "hook": "Keep Claude signed in",
     "art": [
@@ -34,12 +34,12 @@
             {
               "dim": "Claude: What may I ask for?"
             },
-            "Server: metrics:read",
+            "Server: sales:read",
             {
-              "dim": "Claude: Then I'd like metrics:read."
+              "dim": "Claude: Then I'd like sales:read."
             }
           ],
-          "mark": ["metrics:read"]
+          "mark": ["sales:read"]
         },
         {
           "cap": "It gets one token, / good for an hour",

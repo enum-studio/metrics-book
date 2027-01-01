@@ -1,51 +1,74 @@
 ---
 title: "How to load nested JSON with dlt"
-description: "Set max_table_nesting=0 to keep lists as JSON columns, or keep the child tables. The same two reports from both shapes, what happens to keys, and what breaks."
+description: "Set max_table_nesting=0 to keep lists as JSON columns, or keep dlt's child tables. The SQL for both, the keys, the sums that go wrong, and a check to run."
 headline: "How to load nested JSON with dlt"
 lede: "Choose child tables or JSON for your nested lists before the first load."
 topic: DuckDB and dbt
 published: 2026-12-31
+updated: 2027-01-01
 related: [blog/dlt-empty-source, blog/dlt-duckdb-memory, glossary/fan-out]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Talk from "../../components/article/drawings/Talk.astro";
 
-You're loading nested JSON with dlt, and you have to choose the shape of your tables. By default every nested list gets a table of its own. Set `max_table_nesting=0` on the source or resource, before the first load, and the list stays in a JSON column. Both give the same reports: take child tables if your team queries the loaded data directly, and JSON if you transform it anyway.
+You load orders with dlt, and each order has a list of lines inside it. dlt gives you two tables, `orders` and `orders__lines`, and a few columns you never asked for. Or you set `max_table_nesting=0`, and the whole list stays as JSON in one column on `orders`.
 
-## Choose where your nested list goes
+Both give you the same reports. Keep the child tables if people query the loaded data directly. Take JSON if you transform the data anyway, in dbt for example, and want to decide the columns yourself. Choose before the first load, because changing later leaves old tables behind.
 
-With the default, `orders` gets an `orders__lines` beside it, and a list inside a line gets `orders__lines__taxes`. Take two fields of an order, a list of `lines` and an `address` with a `city` and a `zip`:
+## Choose by who reads the data
 
-| | Default | `max_table_nesting=0` |
+| Your situation | Take |
+|---|---|
+| Analysts or a BI tool read the loaded tables as they are | Child tables |
+| dbt or other SQL builds clean tables from them | JSON |
+| The source adds and renames fields often | JSON, and the change waits until you want it |
+| Lists inside lists inside lists, as from MongoDB | JSON, or a limit of two or three levels, as [dlt's docs](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/source.md#reduce-the-nesting-level-of-generated-tables) advise |
+| You only want to keep the answer for later | JSON |
+| One odd field, and the rest is simple | Child tables, with that one field as JSON |
+
+You have two settings in between. `max_table_nesting=1` makes child tables one level deep and keeps anything deeper as JSON. And `columns={"address": {"data_type": "json"}}` keeps a single field whole while the rest is split.
+
+## See what dlt does with a nested record
+
+A table has rows and columns, and a list inside a record fits in neither. So dlt takes the record apart. Here's what becomes of an order with a list of `lines` and an `address`:
+
+| | Child tables (the default) | `max_table_nesting=0` |
 |---|---|---|
-| `lines` | table `orders__lines` | one JSON column on `orders` |
-| `address` | columns `address__city`, `address__zip` | one JSON column |
-| A list inside a line | table `orders__lines__taxes` | stays inside the JSON |
-| A child finds its parent by | `_dlt_parent_id` = the parent's `_dlt_id` | no link needed, it stays on the order |
+| `lines`, a list | A table of its own, `orders__lines` | One JSON column on `orders` |
+| `address`, an object | Columns `address__city` and `address__zip` | One JSON column |
+| `taxes`, a list inside a line | A third table, `orders__lines__taxes` | Stays inside the JSON |
+
+Once the lines are in another table, something has to say which order they came from. dlt gives every row an id, `_dlt_id`. Each line gets its order's id in `_dlt_parent_id`, and its place in the list in `_dlt_list_idx`. Those are the extra columns, and you join on them:
+
+```sql
+select o.id, l.sku, l.qty
+from orders o
+left join orders__lines l on l._dlt_parent_id = o._dlt_id
+```
+
+With JSON, there's nothing to link, since the list never left its order. You do the taking apart later, in SQL.
 
 <Flow
-  caption="The same list of lines, in two shapes."
+  caption="The same work at two different times."
   steps={[
     { icon: "braces", name: "Nested JSON", note: "from your source" },
-    { icon: "settings", name: "One setting", note: "max_table_nesting" },
-    { icon: "table-2", name: "Tables", note: "child table or JSON column" },
+    { icon: "table-2", name: "Child tables", note: "split while loading, by dlt" },
+    { icon: "database", name: "JSON column", note: "split while building, by your SQL" },
   ]}
 />
 
-You have two settings in between. `max_table_nesting=1` makes child tables one level deep and keeps anything deeper as JSON. Or keep one column whole and let the rest split: `columns={"address": {"data_type": "json"}}`.
+That's the whole difference. With child tables, dlt decides names and types from the data it meets. With JSON, you write them down.
 
-We chose JSON in our open-source data stack, Metrics Book: [dlt only loads, and dbt does every transformation](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/templates.md#nested-data-loads-as-json-and-dbt-unnests-it).
+## Get the same report from both
 
-## Get the same two reports from both
-
-The first report is revenue by product. The second is units per order, where an order with no lines must show 0. Install with `pip install "dlt[duckdb]==1.34.0" duckdb==2.0.1` and run:
+This script loads three orders in both shapes, asks each for revenue by product, and compares them with the source. Install with `pip install "dlt[duckdb]==1.34.0" duckdb==2.0.1`, and save it as `shapes.py`:
 
 ```python
-import os, tempfile
-os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"
+import tempfile
+from collections import Counter
 import dlt
 
-folder = tempfile.mkdtemp()
 ORDERS = [
     {"id": 1, "lines": [{"sku": "mug", "qty": 2, "price": 10.0},
                         {"sku": "tee", "qty": 1, "price": 20.0}]},
@@ -53,100 +76,132 @@ ORDERS = [
     {"id": 3, "lines": []},
 ]
 
-def load(name, orders, **hints):
+def load(orders, **hints):
     @dlt.resource(name="orders", write_disposition="replace", **hints)
     def resource():
-        yield [dict(order) for order in orders]
+        yield orders
 
-    p = dlt.pipeline(name, pipelines_dir=folder, dataset_name="shop",
-                     destination=dlt.destinations.duckdb(f"{folder}/{name}.duckdb"))
-    p.run(resource())
-    return p
+    folder = tempfile.mkdtemp()
+    pipeline = dlt.pipeline("shapes", pipelines_dir=folder, dataset_name="shop",
+                            destination=dlt.destinations.duckdb(f"{folder}/orders_test.duckdb"))
+    pipeline.run(resource())
+    return pipeline
 
-def ask(p, sql):
-    with p.sql_client() as client:
-        return client.execute_sql(sql)
+CHILD_TABLES = """select sku, sum(qty * price)
+                  from orders__lines
+                  group by 1 order by 1"""
+JSON = """select line->>'sku',
+                 sum((line->>'qty')::int * (line->>'price')::decimal(10, 2))
+          from orders, unnest(from_json(lines, '["JSON"]')) as t(line)
+          group by 1 order by 1"""
 
-tables = load("tables", ORDERS)
-nested = load("nested", ORDERS, max_table_nesting=0)
+def report(pipeline, sql):
+    with pipeline.sql_client() as client:
+        return {sku: round(float(total), 2) for sku, total in client.execute_sql(sql)}
 
-LINES = """from_json(lines, '[{"sku": "VARCHAR", "qty": "BIGINT",
-                             "price": "DECIMAL(10, 2)"}]')"""
+def check(orders):
+    tables = report(load(orders), CHILD_TABLES)
+    nested = report(load(orders, max_table_nesting=0), JSON)
+    source = Counter()
+    for order in orders:
+        for line in order["lines"] or []:
+            source[line["sku"]] += float(line["price"]) * line["qty"]
+    source = {sku: round(total, 2) for sku, total in source.items()}
+    print("child tables:", tables)
+    print("JSON:        ", nested)
+    print("the source:  ", source)
+    assert tables == nested == source
 
-revenue = {
-    "child tables": "select sku, sum(qty * price) from orders__lines group by 1 order by 1",
-    "json": f"""select sku, sum(qty * price)
-                from (select unnest({LINES}, recursive := true) from orders)
-                group by 1 order by 1""",
-}
-units = {
-    "child tables": """select o.id, coalesce(sum(l.qty), 0)
-                       from orders o
-                       left join orders__lines l on l._dlt_parent_id = o._dlt_id
-                       group by 1 order by 1""",
-    "json": f"""select id, coalesce(sum(line.qty), 0)
-                from orders
-                left join lateral (select unnest({LINES}) as line) on true
-                group by 1 order by 1""",
-}
-for shape, p in (("child tables", tables), ("json", nested)):
-    print(shape)
-    print("  revenue by product:", [(s, float(v)) for s, v in ask(p, revenue[shape])])
-    print("  units per order:   ", [(i, int(v)) for i, v in ask(p, units[shape])])
-
-first = ask(tables, "select _dlt_id from orders where id = 1")[0][0]
-again = load("tables", ORDERS)
-second = ask(again, "select _dlt_id from orders where id = 1")[0][0]
-print("order 1 keeps its _dlt_id on the next load:", first == second)
-
-empty = load("empty", [{"id": 3, "lines": []}])
-found = ask(empty, "select table_name from information_schema.tables where table_name like 'orders%'")
-print("no order has a line, tables:", [row[0] for row in found])
+if __name__ == "__main__":
+    check(ORDERS)
 ```
 
 ```text
-child tables
-  revenue by product: [('mug', 30.0), ('tee', 20.0)]
-  units per order:    [(1, 3), (2, 1), (3, 0)]
-json
-  revenue by product: [('mug', 30.0), ('tee', 20.0)]
-  units per order:    [(1, 3), (2, 1), (3, 0)]
-order 1 keeps its _dlt_id on the next load: False
-no order has a line, tables: ['orders']
+child tables: {'mug': 30.0, 'tee': 20.0}
+JSON:         {'mug': 30.0, 'tee': 20.0}
+the source:   {'mug': 30.0, 'tee': 20.0}
 ```
 
-The output was the same with dlt 1.31.0 and DuckDB 1.5.6. We also ran both shapes as dbt models on dbt-duckdb 1.11.0 and 1.12.0, on made-up orders, and each pair of models returned the same rows.
+dlt 1.31.0 with DuckDB 1.5.6 prints the same. We also ran both shapes as dbt models on dbt-duckdb 1.11.0 and 1.12.0, and each pair returned the same rows.
 
-The child tables give you shorter SQL. The JSON queries have to say what's in the list, and in return your team can review the names and types where they're written down. In dbt, write the `from_json` or an `unnest` once, in a staging model, and let everything after it read plain columns. Ours is [a macro](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/assets/project/json_values.sql).
+The child tables need less SQL. With JSON, you write it once, in a staging model, and everything after it reads plain columns.
+
+## Write the JSON query for your warehouse
+
+Each database has its own way to turn a list into rows. Put these into the query above:
+
+| | The list as rows | One field |
+|---|---|---|
+| DuckDB | `unnest(from_json(lines, '["JSON"]')) as t(line)` | `(line->>'price')::decimal(10, 2)` |
+| Postgres | `jsonb_array_elements(lines) as line` | `(line->>'price')::numeric(10, 2)` |
+| BigQuery | `unnest(json_query_array(lines)) as line` | `cast(json_value(line, '$.price') as numeric)` |
+| Snowflake | `lateral flatten(input => lines) as f` | `f.value:price::number(10, 2)` |
+
+We ran the first two, on DuckDB 2.0.1 and Postgres 18.6. The other two come from the docs of [BigQuery](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/json_functions) and [Snowflake](https://docs.snowflake.com/en/sql-reference/functions/flatten). On BigQuery, load nested data as `jsonl`, which is the default there: it [can't load JSON columns from Parquet files](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/dlt-ecosystem/destinations/bigquery.md).
+
+An order without lines drops out of these queries. To count it with 0, use `left join` and `on true` in DuckDB, `left join lateral` and `on true` in Postgres, `left join` in BigQuery, or `outer => true` in Snowflake's `flatten`.
+
+## Declare the price before you sum it
+
+This is the mistake to know about if you take child tables. dlt gives a column its type from the first value it meets. Say the first price is `10`, a whole number. Then `12.5` arrives, which doesn't fit, and dlt puts it in a second column beside the first.
+
+<Talk
+  caption="Two orders, loaded with child tables."
+  left="Your source"
+  right="dlt"
+  lines={[
+    { from: "left", text: "A mug for 10." },
+    { from: "right", text: "A whole number. I'll make price an integer column." },
+    { from: "left", text: "A mug for 12.5." },
+    { from: "right", text: "That doesn't fit. It goes into price__v_double, and price stays empty.", loud: true },
+  ]}
+/>
+
+`sum(price)` now says 10 instead of 22.5, and nothing reports an error. We saw it on DuckDB and on Postgres. If the decimal price comes first, all is well, so it depends on the order of your data. A price sent as the text `"12.50"` after a `10` ends up in `price__v_text` in the same way.
+
+Declare the type before the first load, and every number lands in one decimal column:
+
+```python
+nested_hints={"lines": dlt.mark.make_nested_hints(
+    columns=[{"name": "price", "data_type": "decimal"}])}
+```
+
+Pass it to `@dlt.resource`. In a new table, `10`, `12.5` and `"12.50"` all landed in one decimal column, and the sum was right. Text such as `"N/A"` still goes to `price__v_text`. To find out whether you have the problem already, look for columns with `__v_` in their names.
+
+**If the table exists already, the hint alone makes it worse:** the column stays a whole number, and 12.5 is stored as 13. Run once with `refresh="drop_sources"`, which drops the source's tables and loads them again. If the source no longer has your old records, change the column first:
+
+```sql
+alter table orders__lines alter column price type decimal(38, 9);
+update orders__lines set price = price__v_double where price is null;
+```
+
+Both ways worked. Skip the `update` if there is no `price__v_double`.
+
+The JSON column avoids this, because your SQL names the type. It has a trap of its own. DuckDB's `from_json` also accepts a full list of names and types, which is shorter to write. A price of `"N/A"` then turns into null, and your sum is too low without an error. The cast in our query stops with `Could not convert string "N/A" to DECIMAL`, which is what you want to hear.
+
+## Know what else each shape hides
+
+**A list that's empty in every record makes no child table.** Your model fails because `orders__lines` doesn't exist. Rare things do this, such as discount codes in a new shop.
+
+**An object where you expect a list goes missing in both shapes.** Some APIs send `{"sku": "mug"}` instead of a list when there's only one. With child tables, dlt puts it into columns on `orders`, named `lines__sku` and so on. With JSON on DuckDB, the query above returns no row for it. Postgres stops with an error, and Snowflake makes [a row of each field](https://docs.snowflake.com/en/sql-reference/functions/flatten) by default. In DuckDB, test that `json_type(lines)` is `ARRAY` wherever it isn't null.
+
+**A renamed field turns into nulls in JSON.** With child tables, you get a new column beside the old one. Put a `not null` test on the fields you need.
+
+**A new field stays invisible in JSON until you ask for it.** That's the price of deciding yourself. It isn't lost, and you can read it from the old rows too.
+
+**Two lists on one order multiply each other.** Take an order with two lines and two payments, join both child tables to it, and you get four rows. In our test, 3 units became 6 and 40 in payments became 80. JSON does the same if you unpack two lists in one query. Sum each list by itself first. This is called [fan-out](/glossary/fan-out/), and the result looks perfectly normal.
 
 ## Build line keys that survive a reload
 
-In child tables, the only link to the parent is a dlt id. With `replace` or the default `merge`, `_dlt_id` of an order is [a random string](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/schema.md), and the ids of its lines are hashed from it. We loaded the same data twice and every id changed. The `upsert`, `insert-only` and `scd2` strategies derive the id from your primary key instead, and ours stayed put with `upsert`.
+It's tempting to use `_dlt_id` as a key in your own tables. With `replace` and the default `merge`, an order's `_dlt_id` is [a random string](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/schema.md#nested-references-root-and-nested-tables), and the ids of its lines are made from it. We loaded the same data twice, and every id changed. With `upsert`, `insert-only` and `scd2` they come from your primary key and stay.
 
-So build your line's key from the order's own id and the line's place in the list (`_dlt_list_idx`, or `with ordinality` when you unnest JSON). Leave `_dlt_id` out of it.
+So build a line's key from the order's own id and the line's place in the list. In child tables the place is `_dlt_list_idx`. In JSON, `with ordinality` gives it to you in DuckDB and Postgres, `with offset` in BigQuery, and `index` in Snowflake. If the lines have an id from the source, use that. It also survives when somebody removes the first line, and a place doesn't.
 
-A removed line behaves as you'd hope in both shapes under `merge` with a primary key: the order's lines are replaced, also when the new list is empty, missing or null. Under `append`, the old version stays in both shapes, lines and all, so keep the newest load per order before you sum.
-
-## Test what can change in your data
-
-**In child tables:**
-
-- **A list that's empty in every record makes no table.** Your model then fails because `orders__lines` doesn't exist. It's easy to meet with something rare, like discount codes on a new shop.
-- **A field that changes type grows columns.** We sent `price` as `10`, then `"12.50"`, then a `Decimal`, and got `price`, `price__v_text` and `price__v_decimal`. A sum over `price` leaves out two of the three, with no error.
-
-**In JSON:**
-
-- **An object where you expect a list disappears.** `from_json` returns no rows for `{"sku": "mug"}`, on DuckDB 1.5.6 and 2.0.1. Test `json_type(lines) = 'ARRAY'` wherever it isn't null. Our macro stops the build on anything else. With child tables the object is missing from the report too, because dlt puts it in `lines__sku` columns on `orders`.
-- **A renamed key turns into nulls.** `[{"Sku": "mug"}]` gives one row with an empty `sku`. A `not null` test on the staging column catches it.
-- **A new field stays out of your columns.** `from_json` returns only the keys you list, so a `discount` added next month is in the JSON and in no column. Child tables get a new column by themselves.
-- **A value that doesn't fit turns into null.** `"N/A"` as a price becomes null, and `10.125` as `DECIMAL(10, 2)` becomes `10.13`, with no error. `from_json_strict` fails on the first, and on a missing or renamed key.
-- **A field that's null in every record makes no column.** Declare it, `columns={"lines": {"data_type": "json"}}`, and it's there from the first load.
-
-A `Decimal` inside the JSON is written as a string, such as `"12.50"`. Cast it to a decimal type when you unpack, with as many decimals as your data has.
+Under `merge` with a primary key, a removed line disappears in both shapes, also when the new list is empty. Under `append`, old versions stay with all their lines, so keep the newest load of each order before you sum.
 
 ## Weigh load time against query time
 
-We loaded 100,000 made-up orders with 299,623 lines in both shapes, into DuckDB 2.0.1 with dlt 1.34.0 on a laptop that was doing other work, three times each.
+We loaded 100,000 made-up orders with 299,623 lines in both shapes on 29 December 2026, with dlt 1.34.0 and DuckDB 2.0.1, three times each. The laptop was doing other work, which explains the wide ranges.
 
 | | Child tables | JSON |
 |---|---|---|
@@ -154,10 +209,20 @@ We loaded 100,000 made-up orders with 299,623 lines in both shapes, into DuckDB 
 | Database file | 10.2 MB | 9.4 MB |
 | Revenue by product, median of 7 | 1 to 2 ms | 31 to 41 ms |
 
-The slowest runs of both came when the laptop was busiest. Compared run by run, JSON loaded more than twice as fast and was slower to query, because every query parses the text again. That cost goes away if your staging model is a table: you parse once per build. A view parses on every read.
+JSON loaded more than twice as fast each time. It was slower to query, because every query takes the text apart again. Make your staging model a table, and that happens once per build. As a view, it happens on every read.
 
-## Pick your shape before the first load
+## Check a day of your own data
 
-Take child tables if your team queries the loaded data directly and the source's shape is steady. Take JSON if you have a transformation step anyway and want the shape decided in code you review.
+Before you settle, put your own records through `check()` in the script above. Take a day's answer from your API, and change the two queries and the loop to your fields. It adds up the source in plain Python, and stops if either shape disagrees.
 
-Try both on a day of your own data first, because switching later fails quietly. The old child tables stay, emptied under `replace` and out of date under `append` and `merge`, and your reports go on reading them. Removing the setting later didn't update the old child tables. To switch, load into a new pipeline and dataset, or run once with `refresh="drop_sources"`, which drops the source's tables and state and loads from the start.
+We gave it eight batches. It passed three that are fine: our orders, decimal prices before whole ones, and an order whose list is null. It stopped on the other five: a whole price before a decimal one, a price as text, `"N/A"`, an object instead of a list, and a renamed field. A batch where no order has a line stops it too, because the child table is missing.
+
+Run it again whenever the source gets a new version. The days it stops on are the ones that would have changed your revenue.
+
+## Change the shape later
+
+Setting `max_table_nesting=0` on a pipeline that already has child tables works without a complaint, and that's the trouble. The old child table stays where it is. Under `replace` it's emptied. Under `merge`, it keeps the lines of orders that haven't changed since, and never gets a new one. Your old reports go on reading it.
+
+To switch cleanly, load into a new dataset with a new pipeline name, move your reports, and drop the old one. Or run once with `refresh="drop_sources"`, which [drops the source's tables and state](https://github.com/dlt-hub/dlt/blob/1.34.0/docs/website/docs/general-usage/pipeline.md#refresh-pipeline-data-and-state) and loads everything from the start. Don't do that when the source no longer has your oldest records.
+
+We make Metrics Book, an open-source BI platform, and we chose JSON: [dlt only loads, and dbt does every transformation](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/templates.md#nested-data-loads-as-json-and-dbt-unnests-it). [Our macro](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/cli/src/metrics_book/assets/project/json_values.sql) unpacks a list on DuckDB, BigQuery and Snowflake, and stops the build on anything that isn't a list. You can copy it into your own dbt project.

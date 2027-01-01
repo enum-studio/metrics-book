@@ -8,11 +8,28 @@ published: 2027-01-02
 related: [blog/data-diff-dbt-pull-request, blog/dlt-empty-source, glossary/fan-out]
 ---
 
+import Bars from "../../components/article/drawings/Bars.astro";
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You want your dbt model to stop a bad number before your team reads it. Use all three checks: a data test looks at the rows after the table is built, a unit test runs your SQL on rows you made up before the build, and a contract compares column names and types with a list, also before.
+Every test in your dbt project was green, and someone on your team still found a wrong number. It happens because dbt's three kinds of check look at three different things. A data test reads the rows in the finished table. A unit test runs your SQL on a few rows you made up. A contract compares column names and types with a list.
 
-Plan for two cases: an empty source passes almost every check, and a late row passes all of them.
+You want all three, and two more small checks for what they leave open: one total compared with the source, and a check that the source has rows at all. This page shows which check sees which mistake, and how to stop a bad table before your team reads it.
+
+## Find the check for your problem
+
+| What went wrong | What catches it |
+|---|---|
+| Sales grew after a join, as [rows were doubled](/glossary/fan-out/) | `unique` on the joined table's id, in the source |
+| Rows went missing after a join or a filter | A total compared with the source |
+| The formula or a `case` is wrong | A unit test |
+| A column was renamed, or its type changed | A contract |
+| A new status, country or category turned up | `accepted_values` |
+| The load failed, and the table is empty or old | A has-rows test, and source freshness |
+| Last month's number changed since you reported it | [A comparison with the last build](/blog/data-diff-dbt-pull-request/) |
+
+## Know when each check looks
+
+With `dbt build`, the order around each model is always the same:
 
 <Flow
   caption="When each check looks at your model in a dbt build."
@@ -24,43 +41,95 @@ Plan for two cases: an empty source passes almost every check, and a late row pa
   ]}
 />
 
-To show you what each one sees, we built a small orders model on DuckDB and broke it eight ways. The model joins orders to customers and works out `net = gross - discount`. It had `unique`, `not_null`, `accepted_values` and `relationships` tests, one unit test, an enforced contract and a freshness rule on the source. It also had a SQL test of our own: total `gross` must match the source. The model only copies that column.
+### A data test looks for bad rows
+
+A data test is a query that selects the rows you don't want. If it finds any, it fails. dbt brings four: `unique`, `not_null`, `accepted_values` and `relationships`. You can write your own as a SQL file in `tests/`.
+
+Because it reads the real table, it sees what your real data does. For the same reason it comes last: the table has to exist first.
+
+Three of the four step over empty values. `unique` and `relationships` leave nulls out on purpose, and `accepted_values` compares with a list, which a null neither matches nor fails. We put two orders without an id into a table, and `unique` passed. So give every id a `not_null` next to its `unique`.
+
+### A unit test looks at your SQL
+
+You write a few input rows and the rows you expect back. dbt swaps your real tables for the made-up ones, runs the model's SQL, and compares. Real data plays no part, so it runs before the table is built, and it gives the same answer every day until you change the model.
+
+It knows only the cases you thought of. And it compares only the columns you list in the [first expected row](https://github.com/dbt-labs/dbt-adapters/blob/f312a3377d17926ddfccdd15d351fe3a990c3d5a/dbt-adapters/src/dbt/include/global_project/macros/materializations/tests/unit.sql), so a column you leave out can hold anything. Unit tests came with dbt 1.8.
+
+### A contract looks at the shape
+
+With `contract: {enforced: true}` you list every column and its `data_type`. Before dbt builds the table, it asks the database which columns your query would return, and stops if the two lists differ. It never looks at a value.
 
 ## See which check caught each case
 
-"Data" means the four built-in tests. "Sum" is the comparison with the source.
+We built a small orders model on DuckDB and broke it eight ways. The model joins orders to customers and works out `net = gross - discount`. It had the four built-in tests, one unit test with a single order, an enforced contract and a freshness rule on the source. It also had a SQL test of our own: total `gross` must match the source.
+
+"Data" means the four built-in tests, and "Sum" is the comparison with the source.
 
 | What broke | Data | Sum | Unit | Contract | Fresh |
 |---|---|---|---|---|---|
-| A customer listed twice | **yes** | **yes** | no | no | no |
-| Left join changed to inner | no | **yes** | no | no | no |
-| Plus instead of minus | no | no | **yes** | no | no |
-| Column renamed | **yes** | no | **yes** | **yes** | no |
-| Decimal cast to integer | no | no | no | **yes** | no |
-| New status, `refunded` | **yes** | no | no | no | no |
-| Late order for October | no | no | no | no | no |
-| Source is empty | no | no | no | no | **yes** |
+| A customer listed twice | **caught** | **caught** | passes | passes | passes |
+| Left join changed to inner | passes | **caught** | passes | passes | passes |
+| Plus instead of minus | passes | passes | **caught** | passes | passes |
+| Column renamed | **caught** | passes | **caught** | **caught** | passes |
+| Decimal cast to integer | passes | passes | passes | **caught** | passes |
+| New status, `refunded` | **caught** | passes | passes | passes | passes |
+| Late order for October | passes | passes | passes | passes | passes |
+| Source is empty | passes | passes | passes | passes | **caught** |
 
 We ran each check on its own, with the contract off for the others. In one `dbt build`, a failed unit test or contract stops the data tests from running.
 
-The column you sum matters in your test too. Compare `net` with the source's `gross - discount`, and your test also catches the wrong formula, the rename and the integer cast.
+Three rows deserve a closer look, since they're where green projects go wrong.
 
-The inner join dropped a guest order, one with no `customer_id`. `relationships` let it through: it skips nulls, and after the join the guest order was gone from the table anyway. Only the sum test saw money go missing.
+**The inner join** dropped a guest order, one without a `customer_id`. People expect `relationships` to notice. It asks whether every customer id in your table exists in the customer list, and after the join every id that was left did. The lost order had no id, and it was gone.
 
-The late order is a correct row, and your code handles it correctly. It changes a month you may already have reported. These checks all look at one build, so [compare with what you had before](/blog/data-diff-dbt-pull-request/).
+**The unit test** missed that join too, because our made-up order had a customer. Add a guest order to the made-up rows, and the inner join no longer gives the rows you expect. We checked that with the same SQL in DuckDB. Each "passes" in the Unit column says something about our rows, and little about unit tests.
+
+**The late order** is a correct row, handled correctly. It changes a month you may already have reported. All of these checks look at one build, so you need the last one next to it.
+
+## Compare one total with the source
+
+Nothing in dbt's box asks whether any money went missing. This query does:
+
+```sql
+with source as (select coalesce(sum(gross - discount), 0) as total from raw.orders),
+model as (select coalesce(sum(net), 0) as total from fct_orders)
+select source.total as source_total, model.total as model_total
+from source, model
+where source.total <> model.total
+```
+
+Save it in `tests/`, and write the two tables as `{{ source('raw', 'orders') }}` and `{{ ref('fct_orders') }}`.
+
+Choose the column your team reads. We first summed `gross`, which the model only copies, and that caught two of the eight breaks. Summing `net` against `gross - discount` catches five: the double customer, the inner join, the plus, the rename and the integer cast. We checked that with the same SQL in DuckDB. Your data needs an order without a customer and one with a discount, or the inner join and the plus change nothing.
+
+Three things can make it cry wolf. If the model filters rows on purpose, put the same filter on the source's side. If it rounds each row, round the source's rows the same way. And if new orders land while the build runs, the source is ahead by a few rows, so compare only rows loaded before the build began.
 
 ## Keep bad rows away from your readers
 
-`dbt build` runs a model's data tests after it has written the table. When the duplicate customer arrived, `unique` failed, the command exited with 1, and `fct_orders` held 6 rows where it had 4. The sales in it were 420.75 instead of 270.75. Whatever reads that table now reads the wrong number.
+A failed test sounds like a closed door. For a data test, the door closes after the table has changed.
 
+When the duplicate customer arrived, `unique` failed and `dbt build` exited with 1. By then `fct_orders` had been replaced. It held 6 rows where it had 4.
 
-A failed unit test or contract is different. Both run first, so your old table stays.
+<Bars
+  caption="Net sales in the table your dashboard reads, before the build and after its unique test failed."
+  unit="in sales"
+  bars={[
+    { name: "Before", value: 270.75 },
+    { name: "After the failed test", value: 420.75, loud: true },
+  ]}
+/>
 
-For data tests you have two ways out. Put the test on your source: we added `unique` to the customer id in the source, and `dbt build` skipped the model and every test after it, as [its docs say](https://docs.getdbt.com/reference/commands/build). Or build somewhere your readers don't look, and switch only when the whole build passed. Our open-source data stack, Metrics Book, [serves a run's marts only when its `dbt build` passed](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/jobs/publish.py).
+What dbt does stop is everything built on top: models further down are [skipped](https://docs.getdbt.com/reference/commands/build). That gives you three ways to protect the table people read.
+
+1. **Test the source.** We moved `unique` to the customer id in the source. `dbt build` then ran it first, skipped the model, and the old table stayed. This is the cheapest way, and it covers bad input.
+2. **Put a model in front.** Build and test `fct_orders_checked`, and let `fct_orders` be a table that selects from it. When a test fails, dbt skips `fct_orders` and your readers keep yesterday's numbers. There's one exception: a `relationships` test to another model, such as `dim_customers`, stops `fct_orders` only if `fct_orders` depends on that model too. Add `-- depends_on: {{ ref('dim_customers') }}` to it. Make the last one a table: a view shows the bad rows at once. You pay by storing the table twice.
+3. **Publish after the whole build.** Build into a schema no one reads, and switch over when everything has passed. This also keeps your tables in step with each other. You need a switch outside dbt, such as renamed schemas or repointed views. Our open-source BI platform, Metrics Book, works this way: it [serves a run's tables only when its `dbt build` passed](https://github.com/enum-studio/metrics-book/blob/v0.10.0/stack/runner/src/metrics_book_runner/jobs/publish.py).
+
+Incremental models need more care. Bad rows that were added stay there after you fix the cause, until you delete them or run with `--full-refresh`.
 
 ## Check how your unit test rounds
 
-You can see this yourself. Run this in an empty folder. It needs [uv](https://docs.astral.sh/uv/).
+Here is a surprise you can run yourself, in an empty folder. It needs [uv](https://docs.astral.sh/uv/).
 
 ```bash
 mkdir dbt-checks && cd dbt-checks && mkdir models seeds
@@ -97,9 +166,11 @@ dbt show --inline "select * from main.sales"
 
 The unit test expects 90.25. The model returns 90. The test passes.
 
-dbt [makes an empty table from your model's query, reads its column types](https://github.com/dbt-labs/dbt-adapters/blob/f312a3377d17926ddfccdd15d351fe3a990c3d5a/dbt-adapters/src/dbt/include/global_project/macros/materializations/tests/unit.sql), and casts your expected values to them. The column is an integer, so your 90.25 becomes 90 before the comparison. A unit test checks values within the types your model already has. Use a contract to check the types.
+The reason is a helpful step that goes too far. Your expected row is text in a YAML file, and the database needs types for it. So dbt makes an empty table from your model's query, reads its column types, and casts your expected values to those. The column is an integer, so your 90.25 becomes 90 before the comparison.
 
-Now add a duplicate row, and look at your table:
+A unit test can therefore tell you that a value is wrong, and not that a type is. Leave types to the contract, which was the only one of our five checks to see the integer cast.
+
+To see the order of things from the section above, add a duplicate row and look at your table again:
 
 ```bash
 printf '1,100.50,10.25\n' >> seeds/raw_sales.csv
@@ -109,21 +180,15 @@ dbt show --inline "select * from main.sales"
 
 `unique` flags it, and the table has both rows.
 
-## Add a contract for names and types
-
-With `contract: {enforced: true}` you list every column and its `data_type`, and dbt builds only a model that matches. Of our five checks, only the contract caught the integer cast.
-
-dbt's docs say a contract [doesn't compare size, precision or scale](https://docs.getdbt.com/reference/resource-configs/contract#size-precision-and-scale). On dbt-duckdb ours did: a `decimal(12,0)` under a `decimal(12,2)` contract failed with "data type mismatch". Try it on your warehouse before you rely on either behaviour.
-
-A contract checks types and leaves values to your other checks. A formula with a mistake and the right type passes.
-
 ## Guard your sources against empty loads
 
-With zero orders, there are zero duplicate ids, nulls or bad statuses. The sum test compared 0 with 0. The unit test uses its own rows. The contract saw the right columns. The model was rebuilt empty.
+With zero orders there are zero duplicates, zero nulls and zero bad statuses. The sum test compared 0 with 0. The unit test used its own rows, the contract saw the right columns, and dbt rebuilt the model empty.
 
-Source freshness caught it, with `ERROR STALE`. It reads a load time from the rows (`loaded_at_field`), and there were none. Without that field, dbt goes by [when the warehouse says the table last changed](https://docs.getdbt.com/reference/resource-configs/freshness), and a load that empties a table may count as a change. 
+Freshness caught it with `ERROR STALE`. It reads the newest load time from your rows (`loaded_at_field`), and there were none. Leave that field out, and on Snowflake, Redshift, BigQuery and Databricks dbt goes by [when the warehouse says the table last changed](https://docs.getdbt.com/reference/resource-configs/freshness). Elsewhere you need the field. A load that empties a table may count as a change.
 
-Also, [`dbt build` leaves freshness out](https://docs.getdbt.com/docs/deploy/source-freshness). Run `dbt source freshness` as its own step and stop there if it fails. Or add a test that your source has rows, in `tests/orders_has_rows.sql`:
+Freshness has to be asked for. [`dbt build` leaves it out](https://docs.getdbt.com/docs/deploy/source-freshness), so run `dbt source freshness` as its own step before the build. In dbt's own platform, add it as a step: the checkbox with the same name lets the job carry on after a failure.
+
+Or write a test that your source has rows, in `tests/orders_has_rows.sql`:
 
 ```sql
 select 1 as problem
@@ -131,17 +196,29 @@ from (select count(*) as n from {{ source('raw', 'orders') }}) t
 where n = 0
 ```
 
-Because it reads only the source, `dbt build` ran it first, skipped the model and kept the old rows. That holds only when your build selects the source's tests. `dbt build` and `--select +fct_orders` do. `--select fct_orders` doesn't: it built the empty table and exited 0.
+It reads only the source, so `dbt build` ran it first, skipped the model and kept the old rows. That holds when your selection includes the source's tests, as a plain `dbt build` and `--select +fct_orders` do. `--select fct_orders` leaves the test out, builds the empty table and exits 0.
 
-Half a load still passes this test. For that, compare your row count or a total with the last run.
+Half a load still passes, since half is more than zero. For that, [compare each load with the one before](/blog/dlt-empty-source/).
+
+## Skip the advice that only looks safe
+
+- **"Put `unique` and `not_null` on every model."** It's a fine start, and in our table those tests missed the lost order, the wrong formula and the empty source. A hundred of them test the same two things a hundred times.
+- **"Declare the primary key in the contract."** On Snowflake, BigQuery and Redshift a primary key is [a note to the reader](https://docs.getdbt.com/reference/resource-properties/constraints), and duplicates get in. Keep the `unique` test there. `not null` is enforced on most warehouses.
+- **"Set the noisy test to `warn`."** dbt then carries on and exits 0. If some bad rows are normal, set a limit instead, such as [`error_if: ">50"`](https://docs.getdbt.com/reference/resource-configs/severity), and the day it gets worse still stops you.
+- **"Turn on `store_failures`."** It saves a copy of the failing rows so you can look at them. The same rows are still in your table.
+- **"Contracts ignore precision."** dbt's docs say a contract [doesn't compare size, precision or scale](https://docs.getdbt.com/reference/resource-configs/contract#size-precision-and-scale). On DuckDB ours did: a `decimal(12,0)` under a `decimal(12,2)` contract failed with "data type mismatch". Try it on your warehouse.
 
 ## Add your checks in this order
 
-Start on the sources: `unique` on the ids you join on, and the has-rows test on tables that should always hold rows. Then one total compared between source and model, on the figure your team reads. That needs care when the model filters rows on purpose.
+Each step covers the most expensive mistake that's still open.
 
-Then contracts on the tables other people read, at the price of keeping a column list up to date. Write unit tests for the formulas and `case` expressions you'd be embarrassed to get wrong, with cents in the made-up rows. Cents catch rounding inside a formula. The output type is the contract's job.
+1. **On the sources:** `unique` and `not_null` on the ids you join on, and the has-rows test on tables that should always hold rows.
+2. **On the total your team reads:** the comparison with the source.
+3. **On the tables other people read:** a contract. You pay by writing each new column twice, in the model and in the list.
+4. **On formulas and `case` expressions:** unit tests, with cents in the made-up rows, one row with an empty id, and one for each branch.
 
-dbt [recommends leaving unit tests out of production builds](https://docs.getdbt.com/docs/build/unit-tests). That saves time. It also means they only protect you if they run in development or CI, on every change.
+dbt [recommends leaving unit tests out of production builds](https://docs.getdbt.com/docs/build/unit-tests), since their answer changes only when the code does. Then make sure CI runs them on every change.
 
+Last, test your tests. On a branch, turn a minus into a plus, change a `left join` into a `join`, and empty a source table in your development database. Run `dbt build` after each. If a build stays green, you've found the next check to write, before a colleague finds it in a report.
 
-We ran the eight breaks on dbt-core 1.12.6 with dbt-duckdb 1.11.0 and DuckDB 1.5.6, and on 1.12.8 with 1.12.0 and 2.0.1. The results were the same. We didn't test dbt 2.0.
+We ran the eight breaks on dbt-core 1.12.6 with dbt-duckdb 1.11.0 and DuckDB 1.5.6, and on 1.12.8 with 1.12.0 and 2.0.1. The results were the same. We didn't test dbt 2.0 or another warehouse.

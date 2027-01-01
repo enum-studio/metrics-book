@@ -1,16 +1,20 @@
 ---
 title: "DuckDB tables vs Parquet files for dashboards on 70 million rows"
-description: "Copy Parquet into DuckDB tables when your team opens dashboards all day: 13 queries over 70 million rows took 71 ms in place of 195. With the price of the copy."
+description: "Copy Parquet into DuckDB tables when your team opens dashboards all day: 13 queries took 71 ms in place of 195. How to copy safely, what it costs, how to test yours."
 headline: "DuckDB tables vs Parquet files for dashboards on 70 million rows"
 lede: "Decide whether your dashboards are worth a copy into DuckDB tables, and what it costs."
 topic: DuckDB and dbt
 published: 2026-12-28
+updated: 2027-01-01
 related: [blog/duckdb-one-parquet-file-one-thread, blog/duckdb-memory-limit-oom-killed, compare/data-stack]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
 
-You have Parquet files and a team that wants dashboards on them. DuckDB can query the files where they lie, or you can copy them into a DuckDB file first. If people will open dashboards on the data all day, make the copy: our 13 test queries ran about three times faster.
+You have Parquet files and a team that wants dashboards on them. DuckDB can query the files where they lie, or you can copy them into a DuckDB file first. If people will open dashboards on the data all day, make the copy. Our 13 test queries ran about three times faster on it.
+
+If a few people look now and then, or the data changes every few minutes, stay on the files. Both are fast, and the copy is one more thing to keep up to date.
 
 <Bars
   caption="13 dashboard-like queries, one after another, warm, best of four. 70 million made-up rows in three files, DuckDB 1.5.6 with 4 threads on a Mac, 28 December 2026."
@@ -21,13 +25,26 @@ You have Parquet files and a team that wants dashboards on them. DuckDB can quer
   ]}
 />
 
-The rows are made up. We had DuckDB make them with `range()`: order lines, events and stock, with 12 columns each.
+## Pick the one that fits you
 
-DuckDB 2.0.1 gave almost the same: 192 and 62 ms. So did Parquet files packed tighter with zstd, 212 against 72.
+| Your situation | Choose | Why |
+|---|---|---|
+| Many people, tens of millions of rows, new data a few times a day | Tables | Every page gets faster, and you pay for the copy once per load |
+| A few million rows, and pages feel quick already | Parquet | You'd save milliseconds nobody notices |
+| Data changes every few minutes | Parquet | The copy would be old before it's read |
+| Spark, Polars or another team reads the same files | Parquet, and tables beside it if your dashboards need them | Other tools can read the files as they are |
+| Writing the tables takes longer than your team wants to wait | Both: files first, tables when they're ready | See below |
+| One query over everything, once a night | Parquet | The copy costs more than it saves |
 
-Both are fast. You feel the difference when twenty people open a page with nine charts on it.
+195 milliseconds for 13 queries sounds fast enough, and for one person it is. You feel the difference when twenty people open a page with nine charts on it. Then 180 queries share the same processor, and each of them costs about a third as much on tables.
 
-## See which queries get faster
+## Know what DuckDB does with each
+
+A Parquet file is made for storage and for many tools. For each query DuckDB reads the file's footer, which says what lies where. It finds the blocks it needs, unpacks them, and turns the values into its own form. Then the work on your question begins.
+
+A DuckDB table has been through that already. The values lie in DuckDB's own form, packed lightly enough to read almost directly. DuckDB also keeps the blocks it has read in memory, so the next query may not touch the disk at all. And a table knows [roughly how many different values](https://duckdb.org/docs/1.5/guides/performance/file_formats) each column has, which Parquet files don't, and which helps DuckDB plan a join.
+
+That's why some queries gain far more than others:
 
 | Query | Parquet | Table |
 |---|---|---|
@@ -38,40 +55,126 @@ Both are fast. You feel the difference when twenty people open a page with nine 
 | Different customers in two months | 15 ms | 11 ms |
 | Top 50 customers in half a year | 49 ms | 34 ms |
 
-A Parquet file is made for storage and for many tools. DuckDB has to read its footer, find the pages it needs, unpack them and turn them into its own form. A DuckDB table is in that form already.
+The first four mostly read and add up, so they save what the unpacking cost. In the last two, most of the time goes into keeping track of customers, and no file format helps much with that. If your dashboards are full of distinct counts and top lists, expect less than three times.
 
-That's why reading and adding up gain the most. In the last two rows, most of the time goes into keeping track of customers, and you get little help there from any file format.
+DuckDB 2.0.1 gave almost the same: 192 ms and 62. So did files packed tighter with zstd, 212 against 72. DuckDB's own docs found [1.1 to 5 times slower](https://duckdb.org/docs/1.5/guides/performance/file_formats) on Parquet in a standard benchmark, which fits.
+
+## Put your rows in order first
+
+This helps both kinds, and it costs you one `order by`. DuckDB stores a table in blocks of 122,880 rows and notes the smallest and largest value of each column in each block. A question about May skips every block whose dates lie outside May, as long as May's rows lie together.
+
+We asked a table of 4 million orders for one month on DuckDB 1.5.6, once with the rows in date order and once shuffled. The month has 113,274 orders:
+
+| Order of the rows | Rows DuckDB read |
+|---|---|
+| By date | 245,760, two blocks |
+| Shuffled | 4,000,000, all of them |
+
+Order by the column your dashboards filter on most, usually the date. Parquet files written in that order get the same help, since their row groups carry the same notes.
+
+## Copy the data without stopping your dashboards
+
+A DuckDB file can be open for writing in one program, or for reading in several. While your dashboard tool has the file open, a second program that wants to write gets `Could not set lock on file`. So write a new file, and swap it in when it's whole:
+
+```sql
+attach 'shop.new.duckdb' as fresh;
+create or replace table fresh.orders as
+  select * from read_parquet('orders.parquet') order by order_date;
+detach fresh;
+```
+
+```bash
+mv shop.new.duckdb shop.duckdb
+```
+
+Keep both files in the same folder, so that the move is a rename and happens at once. If the copy stops halfway, the old file is untouched, and you run it again.
+
+A program that has the old file open keeps reading it until it closes it. We tried it on a Mac with 1.5.6 and 2.0.1: a new program got the new numbers, and the old one didn't, even when it connected a second time. So have your dashboard tool reconnect after the swap, or restart it. This is for macOS and Linux. Windows usually refuses to replace a file that's open.
 
 ## Count the price of a copy
 
-- **Disk.** You keep both. Our 4.0 GB of Parquet became 2.2 GB of tables. With zstd the files were 1.7 GB, so then the tables were the larger half. A narrow test table shrank, and one with 80 columns grew from 50 MB to 233.
-- **Memory.** On our server, in a test with 2.9 GB of made-up Parquet, tables used 646 MB and files 319.
+- **Disk.** You keep both. Our 4.0 GB of Parquet became 2.2 GB of tables. With zstd the files were 1.7 GB, so then the tables were the larger half. It depends on your columns: a narrow test table shrank, and one with 80 columns grew from 50 MB to 233. While you swap, you have the old tables and the new ones.
+- **Memory.** On our server, in a test with 2.9 GB of made-up Parquet, tables used 646 MB and files 319. DuckDB keeps what it has read, so give it [a limit that leaves room](/blog/duckdb-memory-limit-oom-killed/) for the rest of your container.
 - **Time before new numbers show.** Somebody has to write the tables. In a test with 81 made-up tables, 5.8 GB of Parquet, new data waited 170 seconds.
+- **A second truth.** Your files can have today's numbers while the tables have yesterday's. The script below catches that.
 
-The last one hurt most. So a large build now goes live from its Parquet files at once, in 32 to 37 seconds, and the tables are written behind it. For about two minutes your dashboards are slower, and then the tables take over. Nine queries at once took 626 to 688 ms in that time, and 305 to 407 on tables.
+## Go live on the files first
 
-## Know what these Parquet fixes gain
+The wait hurt us most, so we stopped choosing. A large build now goes live from its Parquet files at once, in 32 to 37 seconds, and the tables are written behind it.
 
-You may hope to make Parquet fast enough to skip the copy. We tried. DuckDB's cache for Parquet footers, other row group sizes and snappy compression each changed the CPU time by about 10% or less. Files without any compression did more: in a later test, six light queries at once took 164 ms instead of 238 with zstd. Tables took 36.
+<Flow
+  caption="How new data reaches your dashboards when you do both. Times from 81 made-up tables, December 2026."
+  steps={[
+    { icon: "file-check", name: "Files are written", note: "checked and complete" },
+    { icon: "file-text", name: "Live from the files", note: "after 32 to 37 s" },
+    { icon: "hourglass", name: "Tables are written", note: "about two minutes" },
+    { icon: "table-2", name: "Tables take over", note: "pages get faster", look: "good" },
+  ]}
+/>
 
-Loading everything into memory was slower than tables. In the server test it took 2,894 ms where tables on disk took 1,187. It also needed 14 GB of memory and over 30 seconds to start.
+For about two minutes your dashboards are slower, and then the tables take over. Nine queries at once took 626 to 688 ms in that time, and 305 to 407 on tables.
+
+To do this yourself, let your dashboards ask for a name that never changes, such as `orders`. First make it a view: `create view orders as select * from read_parquet('/data/orders.parquet')`. Give the whole path, or the view fails for a program that starts in another folder. Write the tables into a new file under the same name, and swap the files. Your dashboards don't notice which of the two answers.
+
+## Weigh the other ways to get faster
+
+You may hope to make Parquet fast enough to skip the copy. We hoped so too, and tested the usual advice:
+
+- **Cache the footers, change the row group size or use snappy.** Each changed the processor time by about 10% or less.
+- **Leave out compression.** This did more. In a later test, six light queries at once took 164 ms instead of 238 with zstd. Tables took 36.
+- **Load everything into memory.** That sounds fastest, and it was slower than tables: 2,894 ms in the server test, where tables on disk took 1,187. It also needed 14 GB of memory and over 30 seconds to start. DuckDB [doesn't compress tables in memory](https://duckdb.org/docs/1.5/guides/performance/how_to_tune_workloads) unless you ask, so it has far more bytes to go through.
+
+Check one thing before you blame Parquet, though. If your tool passes a list of columns to `read_parquet` as a `schema`, DuckDB 1.5 may be reading [on one thread](/blog/duckdb-one-parquet-file-one-thread/).
 
 ## Test with your own queries
 
-**Our first test said four times.** On 14 December we ran 13 queries over made-up data on a server and got 4,931 ms for Parquet and 1,187 for tables. The numbers were right, but it wasn't plain Parquet we tested. Our views pass a column list to `read_parquet`, and in DuckDB 1.5 that can put a single file [on one thread](/blog/duckdb-one-parquet-file-one-thread/). In today's test such a view took 536 ms, almost three times as long as the plain one.
+We got this wrong twice, so don't take our three times for yours.
 
-We can't say how much of the old gap came from that. In CPU time the tables needed about a third, 4,137 ms against 12,112, and that is close to what we see today.
+**Our first test said four times.** On 14 December we ran 13 queries over made-up data on a server and got 4,931 ms for Parquet and 1,187 for tables. The numbers were right, but it wasn't plain Parquet we tested. Our views pass such a `schema`, and a single file then gets one thread. On the Mac, two weeks later, a view like that took 536 ms, almost three times as long as the plain one. We can't say how much of the old gap came from it. In processor time the tables needed about a third, 4,137 ms against 12,112, and that is close to the chart above.
 
-**Our second said a fifth.** For this post we first wrote eight other queries over 4 million rows, with the dates in no order. Parquet took 101 ms and tables 80. If we had stopped there, we'd be telling you to skip the copy.
+**Our second said a fifth.** We then wrote eight other queries over 4 million rows, with the dates in no order. Parquet took 101 ms and tables 80. If we had stopped there, we'd be telling you to skip the copy. Size wasn't the main reason: our 13 queries over 4 million rows in date order took 26 ms on Parquet and 12 on tables.
 
-Size wasn't the main reason. Our 13 queries over 4 million rows, in order of date, took 26 ms on Parquet and 12 on tables. The queries and the order of the rows decide a lot. So test with your own, and with a plain `read_parquet` beside whatever your tool builds.
+So the queries and the order of the rows decide a lot. Made-up rows are also regular, and regular rows pack well. Take five or ten queries that your dashboards really send, and run them on both:
 
-Made-up rows are regular, and regular rows pack well. Your rows will give another number than three.
+```python
+import duckdb, sys, time
 
-## Pick the one that fits you
+sources = {"files": "read_parquet('orders.parquet')", "tables": "orders"}
+queries = [
+    "select date_trunc('month', order_date) m, sum(amount) from {} group by 1 order by 1",
+    "select count(*), sum(amount) from {} where order_date >= date '2025-12-01'",
+    "select * from {} where id = 123456",
+    "select count(*), bit_xor(hash(id, order_date, amount)) from {}",
+]
 
-**Stay on Parquet** if you have a few million rows and it's fast enough for you, if other tools read the same files, or if your data changes every few minutes.
+db = duckdb.connect("shop.duckdb", read_only=True)
+answers = {}
+for name, source in sources.items():
+    total = 0
+    for query in queries:
+        times = []
+        for _ in range(4):
+            start = time.perf_counter()
+            rows = db.execute(query.format(source)).fetchall()
+            times.append(time.perf_counter() - start)
+        total += min(times)
+        answers.setdefault(query, set()).add(str(rows))
+    print(f"{name}: {total * 1000:.0f} ms")
+sys.exit("files and tables disagree" if any(len(a) > 1 for a in answers.values()) else 0)
+```
 
-**Copy into tables** if many people ask narrow questions of tens of millions of rows, and your data changes a few times a day.
+Without data at hand, make some first:
 
-**Do both** if writing the tables takes longer than your team wants to wait: files first, tables when they're ready.
+```sql
+copy (select range as id, date '2023-01-01' + (range // 3654)::int as order_date,
+        ((range * 37) % 20000 / 100)::decimal(18, 2) as amount
+      from range(4000000)) to 'orders.parquet' (format parquet);
+```
+
+The script also compares the answers, and ends with an error when they differ. The last query compares every row. Leave it out when you time. Run it after each copy, and it tells you when your tables are behind the files. We added one order to the Parquet file without copying again, and it failed. Keep amounts as `decimal`, because sums of `double` values can differ in their last digit from one run to the next.
+
+## See what Metrics Book does here
+
+In Metrics Book, the open-source BI platform we make, you don't choose. Your data is kept as Parquet, and your reports read DuckDB tables made from it. A build with 256 MB of Parquet or more goes live from its files first, as above, and a smaller one gets its tables right away.
+
+The price is the same as yours. Each version of your data that's kept has tables of its own on the disk, and there's no switch to leave them out.

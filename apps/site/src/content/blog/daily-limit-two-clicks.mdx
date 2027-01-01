@@ -1,48 +1,70 @@
 ---
 title: "How to enforce a daily limit when two people click at once"
-description: "Reserve the amount first, ask, then settle. Your daily limit holds when two people click at once. Four designs in one Python file you can run."
+description: "Keep a daily limit in Postgres when two requests arrive together. One safe statement for plain limits, and reserve, ask, settle when another service decides."
 headline: "How to enforce a daily limit when two people click at once"
 lede: "Keep your limit when two people click together, even while another service decides."
 topic: Postgres and Node.js
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/retry-timeout-duplicate-orders, blog/ai-agent-approval-what-was-approved, blog/postgres-has-anything-changed]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
 import Talk from "../../components/article/drawings/Talk.astro";
 
-You have a rule like "refunds up to 1,000 a day", and two people can click at the same moment. Write the amount down first, then decide, and take it back if the answer is no. Without that, both clicks see room and both get through.
+Your app allows refunds up to 1,000 a day. It adds up today's refunds, sees there is room, and pays. One day the log shows two refunds in the same second and a total of 1,200. Both requests looked before either had written, so both saw room.
 
-Below, the same two made-up clicks are played four times: Ana and Ben each refund 600 against a limit of 1,000. It's one Python file with SQLite, so Python is all you need. Put the Python blocks into `limit.py` in order and run it.
+The cure is to make the second request see the first. If your limit is a plain number, one SQL statement can check and write in a single step. If another service has to say yes, write the amount down first, ask, and take it back when the answer is no.
 
-```python
-import sqlite3, threading, time
+Many people reach for a transaction first. On its own it lets both through as well, and you'll see why below.
 
-LIMIT = 1000
+## Find the kind of limit you have
 
-def connect():
-    return sqlite3.connect("limit.db", isolation_level=None, timeout=10)
+The same mistake hides behind seats, stock, coupons and credits. Each has a simplest thing that holds.
 
-def used(db):
-    return db.execute("select coalesce(sum(amount), 0) from spend"
-                      " where settled or expires > ?", (time.time(),)).fetchone()[0]
+| Your rule | For example | What holds |
+|---|---|---|
+| One running number with a ceiling or a floor | 1,000 a day, stock, a balance, uses of a coupon | One statement that checks and writes |
+| A sum or a count over many rows | 1,000 in the last 24 hours, five seats in a team | A lock, then add up, then insert |
+| Once for each | One refund per order, one vote per person | A unique index |
+| No overlap | One booking per room and hour | An [exclusion constraint](https://www.postgresql.org/docs/18/ddl-constraints.html#DDL-CONSTRAINTS-EXCLUSION) |
+| Somebody else decides | A policy service, a fraud check | Reserve, ask, settle |
 
-def add(db, amount, settled, expires=0):
-    return db.execute("insert into spend values (null, ?, ?, ?)",
-                      (amount, settled, expires)).lastrowid
+The last two kinds of work in Postgres itself. This page covers the first two rows and the last, where you write the check yourself.
 
-def ask(total):
-    time.sleep(0.5)  # A slow service that makes the decision.
-    return total <= LIMIT
+To see them behave, we play the same two clicks against four designs. Ana and Ben each refund 600, at the same moment, against a limit of 1,000. Put the JavaScript blocks into `limit.mjs` in order, run `npm install pg@8.23.1`, and point `PGHOST`, `PGUSER` and `PGDATABASE` at a test database. It makes two tables of its own, `demo_spend` and `demo_total`.
+
+```js
+import pg from "pg";
+
+const LIMIT = 1000;
+const TODAY = "date_trunc('day', clock_timestamp(), 'Europe/Copenhagen')"; // name your time zone
+const pool = new pg.Pool();
+
+// What was spent today, and what is being asked about right now.
+async function used(db) {
+  const { rows } = await db.query(`select coalesce(sum(amount), 0) as used from demo_spend
+    where at >= ${TODAY} and (settled or expires > clock_timestamp())`);
+  return Number(rows[0].used);
+}
+
+// Stands for a slow service that makes the decision.
+async function ask(total) {
+  await new Promise((done) => setTimeout(done, 500));
+  return total <= LIMIT;
+}
 ```
 
-## Watch check-then-act let both through
+## Watch the check let both through
 
-```python
-def check_then_act(db, amount):
-    if not ask(used(db) + amount):
-        return "refused"
-    add(db, amount, settled=True)
-    return "paid"
+This is how the limit is usually written first:
+
+```js
+async function checkThenAct(amount, db = pool) {
+  if (!(await ask((await used(db)) + amount))) return "refused";
+  await db.query("insert into demo_spend (amount, settled) values ($1, true)", [amount]);
+  return "paid";
+}
 ```
 
 <Talk
@@ -57,135 +79,196 @@ def check_then_act(db, amount):
   ]}
 />
 
-## Use one UPDATE for plain limits
+There is a gap between reading the total and writing the refund, and anything can happen in it. The slow service makes the gap half a second wide here. Without it the gap is a few milliseconds, so you never see the fault on your own machine, and your busiest customers do.
 
-```python
-def one_update(db, amount):
-    done = db.execute("update total set used = used + ? where used + ? <= ?",
-                      (amount, amount, LIMIT)).rowcount
-    return "paid" if done else "refused"  # No question to anybody else.
+**Why a transaction doesn't help.** Put the same lines between `begin` and `commit`, and both are still paid. A transaction promises that your writes land together or not at all. Other people keep working meanwhile. At Postgres' default level, a statement [sees what was committed before it began](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED), and Ana's refund is still uncommitted when Ben adds up.
+
+We tried it with Prisma 7.10.1 (`$transaction`), Drizzle ORM 0.45.4 and Kysely 0.29.10: add up, then insert, in a transaction. All three paid twice.
+
+## Let one statement check and write
+
+For a plain number, keep the day's total in one row and change it with one statement:
+
+```js
+async function oneStatement(amount) {
+  const { rowCount } = await pool.query(`insert into demo_total (day, used)
+    select ${TODAY}, $1::numeric where $1::numeric <= $2
+    on conflict (day) do update set used = demo_total.used + excluded.used
+    where demo_total.used + excluded.used <= $2`, [amount, LIMIT]);
+  return rowCount === 1 ? "paid" : "refused";
+}
 ```
 
-The check and the write are one statement, so your second click sees the first. If your rule is a number compared with a number, stop here and use this.
+Here is why it holds. Two statements can't change the same row at once. Ben's waits until Ana's is committed, and then Postgres [checks his condition again](https://www.postgresql.org/docs/18/transaction-iso.html#XACT-READ-COMMITTED) on the row as Ana left it. By then `used` is 600, so another 600 is too much, and the statement changes 0 rows. That's your "refused".
 
-You'll need more when something else has to say yes: a policy service, a fraud check, a second system. That call has to happen outside your `where` clause.
+The statement guards two places that a shorter one forgets, and both are about the first refund of the day:
 
-## Keep your lock off slow calls
+- **A plain `update` finds no row in the morning,** so it refuses everybody. That's why this one starts as an `insert`.
+- **The condition after `on conflict` is only checked when there is a conflict.** On an empty day, a refund of 1,200 would go straight in. So the `insert` needs a condition of its own, `where $1::numeric <= $2`.
 
-Your first idea may be to take a lock, then ask:
+If you make the day's row ahead of time, the `update` is enough, and your ORM can write it. In Prisma it's `updateMany` with `used: { lte: 1000 - amount }` in the `where` and `increment` in the `data`. Look at the `count` it returns.
 
-```python
-def lock_and_ask(db, amount):
-    db.execute("begin immediate")  # One writer at a time.
-    result = check_then_act(db, amount)
-    db.execute("commit")
-    return result
+If this covers your rule, stop here. It's the simplest of the four.
+
+## Take a lock when you add up rows
+
+"1,000 in the last 24 hours" has no single row to change. You have to add up, and everyone else has to wait with their insert until you're done. Postgres has a tool for that: an advisory lock, a lock on a name you make up. Whoever asks for the same name waits until the first is done.
+
+```js
+async function locked(work) {
+  const db = await pool.connect();
+  try {
+    await db.query("begin isolation level read committed");
+    await db.query("select pg_advisory_xact_lock(hashtextextended('refunds', 0))");
+    const result = await work(db);
+    await db.query("commit");
+    return result;
+  } catch (error) {
+    await db.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+function lockAndAsk(amount) {
+  return locked((db) => checkThenAct(amount, db));
+}
 ```
 
-The limit holds. But your second click waits for the whole call. A call that hangs for a minute holds everyone behind it, each with an open connection. SQLite's [`begin immediate`](https://www.sqlite.org/lang_transaction.html) lets one writer in at a time for the whole file. A Postgres advisory lock can be narrower, one per limit, but the queue behind a slow call is the same.
+It's the same check as before, run one at a time. The lock goes away by itself at `commit` or `rollback`, or when the connection dies. It also works behind PgBouncer in transaction mode, where the longer-lived `pg_advisory_lock` [isn't supported](https://www.pgbouncer.org/features.html).
+
+Three details decide whether it holds:
+
+- **Everyone has to take it.** The lock protects a name, and the table stays open. One script that inserts without asking gets past.
+- **Keep the level at `read committed`.** In `repeatable read`, a transaction sees the database as it was at its first statement. Here that's the one that waits for the lock, so Ben gets the lock and still sees a total of 0. We changed that one word, and both were paid.
+- **Choose the name as narrow as the rule.** For a limit per person, lock `'refunds:' || user_id`, so people wait only for themselves.
+
+In Drizzle and Kysely you run the lock as the first statement of the transaction. In Prisma use `$executeRaw`, since `$queryRaw` fails on a function that returns nothing.
+
+The weak spot is the slow service. Everybody waits for the whole call, each with an open connection. We sent ten clicks at once through a pool of ten: an unrelated `select 1` had to wait until the first decision came back, and the last click took five seconds. If that service hangs for a minute, so does your app.
 
 ## Reserve first, then ask and settle
 
-Hold your lock only long enough to write the amount down as pending. Then ask with a total that includes it.
+So hold the lock only while you write the amount down as pending. Then let go, and ask with a total that already includes it.
 
-```python
-def reserve(db, amount, seconds):
-    db.execute("begin immediate")
-    mine = add(db, amount, settled=False, expires=time.time() + seconds)
-    total = used(db)
-    db.execute("commit")
-    return mine, total
+<Flow
+  caption="The lock is held twice for a moment, and never while you ask."
+  steps={[
+    { icon: "pencil", name: "Reserve", note: "write 600 as pending, under the lock" },
+    { icon: "message-square", name: "Ask", note: "with a total that includes it, no lock" },
+    { icon: "circle-check", name: "Settle", note: "keep it or take it back", look: "good" },
+  ]}
+/>
 
-def reserve_ask_settle(db, amount, seconds=300):
-    mine, total = reserve(db, amount, seconds)
-    if not ask(total):
-        db.execute("delete from spend where id = ?", (mine,))
-        return "refused"
-    db.execute("begin immediate")  # Read the clock once you hold the lock.
-    kept = db.execute("update spend set settled = true where id = ? and expires > ?",
-                      (mine, time.time())).rowcount
-    db.execute("commit")
-    return "paid" if kept else "too late, nothing done"
+```js
+async function reserveAskSettle(amount) {
+  const mine = await locked(async (db) => {
+    const { rows } = await db.query(`insert into demo_spend (amount, expires)
+      values ($1, clock_timestamp() + interval '5 minutes') returning id`, [amount]);
+    return { id: rows[0].id, total: await used(db) };
+  });
+  if (!(await ask(mine.total))) {
+    await pool.query("delete from demo_spend where id = $1", [mine.id]);
+    return "refused";
+  }
+  const { rowCount } = await locked((db) => db.query(`update demo_spend set settled = true
+    where id = $1 and expires > clock_timestamp()`, [mine.id]));
+  return rowCount === 1 ? "paid" : "too late, nothing done";
+}
 ```
+
+Ana's total is 600. Ben's is 1,200, because Ana's pending 600 is already in it, whatever the service thinks of her.
+
+Your process can die between the steps, so a reservation has an end. After five minutes it stops counting, and a late settle is refused. Otherwise every crash would eat a piece of the day's limit.
+
+Two choices in the code matter more than they look:
+
+- **Settle under the same lock.** We left it out and let a settle start just before the reservation ran out, with a slow commit. Ben added up in between, missed Ana's 600, and 1,200 went out.
+- **Use `clock_timestamp()`, the time right now.** `now()` in Postgres is the time the transaction began, which is before you waited for the lock.
 
 Then the part that plays the clicks:
 
-```python
-def reset():
-    db = connect()
-    db.execute("drop table if exists spend")
-    db.execute("create table spend (id integer primary key, amount, settled, expires)")
-    db.execute("drop table if exists total")
-    db.execute("create table total (used)")
-    db.execute("insert into total values (0)")
-    return db
+```js
+await pool.query(`drop table if exists demo_spend, demo_total;
+  create table demo_total (day timestamptz primary key, used numeric not null);
+  create table demo_spend (id bigint generated always as identity primary key,
+    amount numeric not null check (amount > 0), at timestamptz not null default clock_timestamp(),
+    settled boolean not null default false, expires timestamptz)`);
 
-def two_clicks(design):
-    db, started, lines = reset(), time.time(), []
-    def click(name):
-        result = design(connect(), 600)
-        lines.append(f"  {name}: {result} after {time.time() - started:.1f} s")
-    threads = [threading.Thread(target=click, args=(n,)) for n in ("Ana", "Ben")]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    spent = db.execute("select used from total").fetchone()[0] + used(db)
-    print(design.__name__, *sorted(lines), f"  spent: {spent} of {LIMIT}", sep="\n")
-
-for design in (check_then_act, one_update, lock_and_ask, reserve_ask_settle):
-    two_clicks(design)
-
-db = reset()
-reserve(db, 600, seconds=1)  # The process dies before it can settle.
-print("after a crash:", used(db), "held")
-time.sleep(1.1)
-print("a second later:", used(db), "held")
+for (const design of [checkThenAct, oneStatement, lockAndAsk, reserveAskSettle]) {
+  await pool.query("truncate demo_spend, demo_total");
+  const start = Date.now();
+  async function click(name) {
+    const answer = await design(600);
+    return `${name} ${answer} after ${((Date.now() - start) / 1000).toFixed(1)} s`;
+  }
+  const clicks = await Promise.all([click("Ana"), click("Ben")]);
+  const { rows } = await pool.query("select coalesce(sum(used), 0) as used from demo_total");
+  console.log(design.name, "|", ...clicks, "| spent", (await used(pool)) + Number(rows[0].used));
+}
+await pool.end();
 ```
 
-One run on Python 3.14.7 with SQLite 3.53.4 (who wins can differ):
+`node limit.mjs` gave us this on Node 24, with Postgres 18.6 and 19.0. Who wins can change from run to run.
 
 | Design | Ana | Ben | Spent |
 |---|---|---|---|
 | Check, then act | paid, 0.5 s | paid, 0.5 s | 1,200 |
-| One UPDATE | paid, 0.0 s | refused, 0.0 s | 600 |
-| Lock and ask | refused, 1.1 s | paid, 0.5 s | 600 |
+| One statement | paid, 0.0 s | refused, 0.0 s | 600 |
+| Lock and ask | paid, 0.5 s | refused, 1.0 s | 600 |
 | Reserve, ask, settle | paid, 0.5 s | refused, 0.5 s | 600 |
-
-The last two lines say `600 held` after the crash and `0 held` a second later.
-
-This file counts everything as one day. In yours, store when each amount was reserved. Then add up only today's in a time zone you name, or the last 24 hours.
-
-## Take a lock in read committed
-
-Your reserve step needs a lock in Postgres too, because `select ... for update` only locks rows that already exist. An advisory lock works in `read committed`, if you take it in one statement and add up in the next.
-
-In `repeatable read` it lets both clicks through. Try it in two `psql` windows:
-
-```sql
--- window A
-create table spend (amount numeric);
-begin isolation level repeatable read;
-select pg_advisory_xact_lock(hashtextextended('refunds', 0));
-insert into spend values (600);
--- window B: this waits
-begin isolation level repeatable read;
-select pg_advisory_xact_lock(hashtextextended('refunds', 0));
-select coalesce(sum(amount), 0) as used from spend;
-rollback;
--- window A
-commit;
-```
-
-B waits for A, gets the lock and reads `used = 0`. Its [snapshot was taken](https://www.postgresql.org/docs/18/transaction-iso.html) when its first statement began, before the wait.
-
-In `read committed` every statement takes a new one, and B reads 600. In `serializable` one of the two fails with an error, and you have to try again. We got the same on Postgres 18.6 and 19.0. Our [reserve function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0162_action_totals.sql) raises an error if the isolation level is anything else.
 
 ## Plan for what reservations cost
 
-- **A click can be refused because of one that fails a moment later.** Ana's 600 is counted while the service thinks. If it then turns Ana down for another reason, Ben has already been told no. Ben's second try works.
-- **Every reservation has to expire.** Ours stops counting after five minutes, and a later settle is refused. Settle under the same lock as the reserve, and hold it until the commit. Otherwise a settle that starts just in time can commit after somebody else has stopped counting it: when we tried that, 1,200 got through.
-- **Give back only what surely did nothing.** Settle before you make the refund call. If it then times out, the money may have moved, so leave the amount counted. A [timeout isn't a no](/blog/retry-timeout-duplicate-orders/).
-- **One sum for each currency.** 1,000 EUR and 1,000 DKK are different money, so ours are separate totals.
-- **Refuse amounts below zero,** or a negative one makes room.
-- **Give each click an id** that's unique in the table, so a repeat finds its own reservation and is counted once.
+- **A click can be refused because of one that fails a moment later.** Ana's 600 counts while the service thinks. If it then turns her down, Ben has already been told no. His second try works, so say "try again in a moment" when other amounts are pending.
+- **Settle before you move the money.** If the payment call then times out, the money may have moved, so leave the amount counted until you know. A [timeout isn't a no](/blog/retry-timeout-duplicate-orders/).
+- **Count each click once.** Give it an id that's unique in the table. A double click or a retry then finds its own reservation.
+- **Keep one sum for each currency.** 1,000 EUR and 1,000 DKK are different money.
+- **Refuse amounts below zero.** A negative one makes room for the next.
+
+## Check the other advice you'll find
+
+**"Use `select ... for update`."** It locks the rows that are there, and the trouble is a row that's still to come. On an empty day both clicks were paid. Postgres also refuses it together with `sum()`. It does work if you lock one row that's always there, such as the customer or the team, before you add up.
+
+**"Use `serializable`."** This one is right. Postgres notices that the two clash, and one of them fails with code `40001`. You have to catch that and run the whole transaction again, each time. Keep slow services outside it, for the same reason as with the lock.
+
+**"Disable the button."** Good against one person's double click. Ana and Ben have two buttons.
+
+**"Use a lock in your Node code."** That holds until you run a second copy of your app, which then has a lock of its own.
+
+## Keep a test that holds the gap open
+
+Two requests in a test rarely collide. When we fired 20 at once, the version in a plain transaction passed five times out of five, although it's broken. So make the collision happen. This test stops all writes to the tables while everyone can still read them. Both clicks add up, both want to write, and then the test lets them go.
+
+```js
+// daily-limit.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { pool, refund, spentToday, startEmpty } from "./refunds.mjs"; // yours
+
+test("two clicks at once stay under the limit", async () => {
+  await startEmpty();
+  assert.equal(await refund(1200), "refused"); // too much, on a day with no refunds yet
+
+  const door = await pool.connect();
+  await door.query("begin");
+  await door.query("lock table demo_spend, demo_total in share mode"); // reads pass, writes wait
+  const clicks = [refund(600), refund(600)];
+  await new Promise((done) => setTimeout(done, 1000)); // longer than your check takes
+  await door.query("commit");
+  door.release();
+
+  assert.deepEqual((await Promise.all(clicks)).sort(), ["paid", "refused"]);
+  assert.equal(await spentToday(), 600);
+});
+test.after(() => pool.end());
+```
+
+We ran it against the versions below. It fails for the plain check, the transaction, `for update`, the lock in `repeatable read`, and both shortcuts for the first refund of the day. It passes for the one statement, the lock, `serializable` with retries, and the reservation. It can't catch two mistakes: settling without the lock, and a lock inside one Node process.
+
+## What we do in Metrics Book
+
+Metrics Book lets you put buttons on a page that change something in another system, with a rule such as "up to 5,000 a day". The rule is decided by a policy service, so we reserve, ask and settle, the way this page does. Every transaction is closed again before the policy service is asked.
+
+Our [reserve function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0162_action_totals.sql) raises an error if somebody calls it at another level than `read committed`, so the mistake above can't come back quietly. It looks back at most 31 days. And everyone who presses the same button waits a moment for the same lock, which would start to matter with very many at once.

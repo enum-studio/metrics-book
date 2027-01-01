@@ -1,18 +1,20 @@
 ---
 title: "Why a tiny WebAssembly parser uses 627 MB in Node.js"
-description: "In our test with one SQL parser, two V8 flags cut Node's peak memory from 627 MB to 31. Here's the test, the fix and how to keep it."
+description: "Node killed with exit code 137 soon after a WebAssembly feature runs? Find the function V8 compiles, and cut the peak from 627 MB to 31 with two flags."
 headline: "Why a tiny WebAssembly parser uses 627 MB in Node.js"
 lede: "Find out why your Node process gets killed, and keep its memory low."
 topic: Postgres and Node.js
 published: 2026-12-28
+updated: 2027-01-01
 related: [blog/duckdb-memory-limit-oom-killed, blog/full-join-loses-total, glossary/semantic-layer]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
 
-Your Node process gets killed for memory shortly after a small WebAssembly feature runs. Two V8 flags keep its peak low.
+Your Node process runs in a small container. Somebody uses a feature that has WebAssembly in it, such as a parser, and a second later the process is gone. The log has no error, and the container says exit code 137. Your code may be innocent. Node's engine, V8, was compiling that WebAssembly a second time in the background, and on Node 24 this can take more than 600 MB for a moment.
 
-Our API runs in a container with 512 MB. A few dozen queries that needed one extra check were enough to get it killed by the kernel. The check parses a few hundred characters of SQL in a fraction of a millisecond. A second or so later, the process is at more than 600 MB.
+Two V8 flags switch the second round off. In our test they cut the peak from 627 MB to 31. Moving to Node 26 helps as well, though less.
 
 <Bars
   caption="Peak memory of a Node process that parses one short query 300 times. Node 24.20.0 on a Mac, 28 December 2026."
@@ -24,9 +26,138 @@ Our API runs in a container with 512 MB. A few dozen queries that needed one ext
   ]}
 />
 
-## Run fifteen lines that show it
+## Find your case
 
-You can see it yourself. The parser is `libpg-query`, which is Postgres' own parser compiled to WebAssembly. Run `npm install libpg-query@18.2.5` and save this as `probe.mjs`:
+| What you see | What it means | What to do |
+|---|---|---|
+| Exit code 137, `OOMKilled`, and no message from Node | The container went over its memory limit | Read on if it happens shortly after WebAssembly runs |
+| The same, since you moved from Node 22 to 24 | The second round got much hungrier | The two flags, or Node 26 |
+| `JavaScript heap out of memory`, exit code 134 | Your JavaScript objects are too many | Another problem: raise `--max-old-space-size` or find the leak |
+| `could not allocate memory` or `Cannot allocate Wasm memory` | The host limits address space, as some shared hosting does | [`--disable-wasm-trap-handler`](https://nodejs.org/docs/latest-v24.x/api/cli.html#--disable-wasm-trap-handler). From 24.19, Node turns it on by itself when it starts with too little |
+| Memory climbs for hours and never drops | A leak, in your code or in the module | Look for objects you have to free yourself |
+
+`docker inspect --format '{{.State.OOMKilled}}' <container>` tells you whether it was the memory limit. In Kubernetes, `kubectl describe pod` shows the reason `OOMKilled`.
+
+To see whether WebAssembly is behind it, start your app with one more flag and use the feature:
+
+```bash
+node --trace-wasm-compilation-times app.js | grep TurboFan
+```
+
+V8 then prints a line for each function it compiles the second time. This is the largest one from our parser, shortened:
+
+```text
+Compiled function #141 using TurboFan, took 111 ms and 611577448 / 663912272 max/total bytes; bodysize 102160
+```
+
+The first long number is the one that hurts. Compiling function 141 took 612 MB at its worst. If your lines show a few megabytes each, this page isn't about your problem.
+
+## See what V8 does after your code is done
+
+WebAssembly is a compact form of machine code that no machine can run as it is. V8 has to translate it for your processor first, and it has [two compilers for that](https://v8.dev/docs/wasm-compilation-pipeline).
+
+The first, Liftoff, is there so you don't have to wait. It reads a function once and writes machine code as it goes. That's fast and takes little memory. The code it writes is decent, and no more.
+
+V8 then counts how much each function works. When one has done enough, V8 takes it for a function that matters and gives it to the second compiler, TurboFan. That one writes better code. To find out what can be improved, it builds a model of the whole function in memory, changes it step by step, and builds the next. All this happens on a background thread, so your own code isn't held up.
+
+<Flow
+  caption="What happens around your 300 parses. The last step is the one that gets you killed."
+  steps={[
+    { icon: "file-code", name: "First call", note: "Liftoff compiles, quickly" },
+    { icon: "zap", name: "Many calls", note: "V8 sees a busy function" },
+    { icon: "cpu", name: "Your app waits", note: "TurboFan starts behind it" },
+    { icon: "circle-x", name: "Memory jumps", note: "over 600 MB for one function", look: "bad" },
+  ]}
+/>
+
+For an ordinary function those models are small. But programs compiled to WebAssembly sometimes have one giant in them. In a parser it's often the grammar, with thousands of cases in a single function. Ours has 102,160 bytes of code in function 141. Size alone doesn't decide it, though. The parser's second largest function is almost as long, and it took 39 MB.
+
+That explains what makes this so confusing from outside. It doesn't happen at startup, because V8 waits until a function is busy. It doesn't happen under heavy load, because a few dozen calls are enough. And your JavaScript heap stays small, so a heap snapshot looks healthy.
+
+### The Node version matters
+
+We ran the same 300 parses on four versions on 1 January 2027, on the same Mac:
+
+| Node | Peak by default | Peak with the flags | Memory to compile function 141 |
+|---|---|---|---|
+| 22.24.0 | 156 MB | 67 MB | 39 MB |
+| 24.20.0 | 626 MB | 31 MB | 612 MB |
+| 24.24.0 | 665 MB | 69 MB | 612 MB |
+| 26.8.1 | 107 MB | 29 MB | 36 MB |
+
+The same function needs about sixteen times as much on 24 as on 22 or 26. We don't know which change in V8 did it. Two of these builds come from npm instead of Homebrew and start some 35 MB higher, so compare within a row. On Linux your totals will differ a little.
+
+## Set two flags before the module runs
+
+Make a small file, `wasm-flags.mjs`:
+
+```js
+import { setFlagsFromString } from "node:v8";
+setFlagsFromString("--no-wasm-tier-up --no-wasm-dynamic-tiering");
+```
+
+It tells V8 to stay with the first compiler. You need both flags: with either one alone, the peak was still over 600 MB on Node 24. Then pick the way that fits how you start your app.
+
+**You can change the code.** Let one file own the parser, and import the flags first in it. Everything else imports that file:
+
+```js
+import "./wasm-flags.mjs";
+export { parse } from "libpg-query";
+```
+
+**You'd rather set it from outside.** This works for any framework, and in a container you only add a line:
+
+```bash
+NODE_OPTIONS="--import=/app/wasm-flags.mjs"
+```
+
+Every Node program in the container reads this, `npm` too, and stops if the file isn't there. Set it after the file is copied, and add it to any `NODE_OPTIONS` you already have.
+
+You can't put the flags themselves there. Node answers `--no-wasm-tier-up is not allowed in NODE_OPTIONS` and stops with exit code 9. Loading a file that sets them is allowed, and we ran it on Node 22, 24 and 26.
+
+**You start Node yourself,** in a `package.json` script, a systemd unit or a Dockerfile's `CMD`. Then this is the safest, since the flags are there from the start:
+
+```bash
+node --no-wasm-tier-up --no-wasm-dynamic-tiering app.js
+```
+
+The Node docs warn that [changing V8's flags in a running process](https://nodejs.org/docs/latest-v24.x/api/v8.html#v8setflagsfromstringflags) can do harm or nothing at all. Nothing is what happens when you're late. After a single parse, the flags changed nothing in our test. So they have to run before the module's first use, and importing them first is the way to be sure.
+
+## Weigh what the flags cost
+
+The second compiler exists for a reason. In our test on 28 December, a warm parse took 0.018 ms with it and about 0.025 without. We parse a query once and then spend many milliseconds running it, so that's a good trade.
+
+It's a bad trade if WebAssembly does your heavy work, such as resizing images, running a model or a database. Then leave the flags off, and choose one of these:
+
+- **Move to Node 26.** The second compiler stays on, and our parser peaked at 107 MB.
+- **Give the container room.** Take your app's normal memory and add the largest number from the trace. Several large functions can be compiled at the same time, so add some more.
+- **Put the module in a process of its own,** with its own memory limit. A worker thread isn't enough. It shares the process, and our peak in a worker was 644 MB. The flags also count for the whole process, so this is the way out when one module needs them and another must be fast.
+
+Not every module has a giant in it. We gave three others 300 small jobs on Node 24.20.0:
+
+| Package | Default | With the flags |
+|---|---|---|
+| `sql.js` 1.17.0, SQLite | 66 MB | 27 MB |
+| `@resvg/resvg-wasm` 2.6.2, draws SVG | 110 MB | 35 MB |
+| `@electric-sql/pglite` 0.6.4, Postgres | 1,198 MB | 535 MB |
+
+The first two would fit in most containers either way. PGlite is large by itself, and more than twice as large with the second round.
+
+## Know how far the usual advice goes
+
+**"Raise `--max-old-space-size`."** That limit covers JavaScript objects only. We set it to 64 MB, and the process still went to 627. In a container, a higher value makes things worse if it lets the heap grow into the same memory.
+
+**"Take a heap snapshot."** It shows a healthy heap, because the compiler's memory isn't in it. Look at `rss` in `process.memoryUsage()` instead.
+
+**"Limit the compiler to one thread."** With `--wasm-num-compilation-tasks=1` we still reached 606 MB. A single function is the problem, and it's compiled in one piece.
+
+**"Warm it up at startup."** You then meet the peak at every start, for every copy of your app. That's honest, and it still needs the memory.
+
+**"Use `--liftoff-only`."** One flag with the same effect, 31 MB here. V8 describes it as a flag for testing, so we use the other two.
+
+## Run the experiment yourself
+
+The parser is `libpg-query`, which is Postgres' own parser compiled to WebAssembly. Run `npm install libpg-query@18.2.5` and save this as `probe.mjs`:
 
 ```js
 import { setFlagsFromString } from "node:v8";
@@ -50,54 +181,29 @@ for (let i = 0; i < 40; i++) {
 console.log(`before ${before} MB, peak ${peak} MB`);
 ```
 
-Run `node probe.mjs`, then `node probe.mjs small`.
+Run `node probe.mjs`, then `node probe.mjs small`. Notice the loop at the end. It only waits for two seconds, and that's when your memory goes.
 
-Notice the loop at the end. It only waits for two seconds, and that's when your memory goes. The parsing is already over.
+## Keep the fix with a test
 
-## Look past the JavaScript heap
-
-Your JavaScript heap stays small the whole time, so this isn't a leak. A heap snapshot looks normal too, because this memory belongs to V8's own compiler.
-
-V8, the engine inside Node, [compiles WebAssembly twice](https://v8.dev/docs/wasm-compilation-pipeline). The first compiler, Liftoff, is quick and simple. It makes code you can run at once. If a function is called often, V8 decides it's worth more effort and gives it to the second one, TurboFan, on a background thread.
-
-TurboFan builds several models of a function in memory and improves them step by step. For an ordinary function that's cheap. But this parser has one very large function at its heart. Compiling that one function took 0.6 to 1 GB in our tests.
-
-A few dozen parses were enough to set it off. So our container died a second after a few dozen queries, long after startup and without heavy load.
-
-## Set two flags before the parser loads
+A flag like this gets lost. Someone tidies the imports, and three months later the container dies again. Save this beside your parser as `memory-check.mjs`, and run it in your build:
 
 ```js
-import { setFlagsFromString } from "node:v8";
-setFlagsFromString("--no-wasm-tier-up --no-wasm-dynamic-tiering");
+import { parse } from "./sql-parser.mjs"; // the file your app imports too
+
+const LIMIT_MB = 120;
+for (let i = 0; i < 300; i++) await parse("select a, sum(b) from t where c > 1 group by a");
+await new Promise((done) => setTimeout(done, 2000)); // V8 compiles now
+const peak = Math.round(process.resourceUsage().maxRSS / 1024);
+console.log(`peak ${peak} MB, limit ${LIMIT_MB}`);
+if (peak > LIMIT_MB) process.exit(1);
 ```
 
-This tells V8 to stay with the first compiler. You need both flags. With only one of them, the peak was still over 600 MB. Watch two other things:
+Node asks the system for the highest memory the process ever had, so you don't have to measure at the right moment. The number includes Node's own start, which is why it's above the 31 from before. On Node 22, 24 and 26 we got between 58 and 66 MB with the flags. Without them it was about 156, 659 and 140, and the check failed each time. Set the limit to about twice what you see.
 
-**Run it before the module is compiled.** With `import` at the top of a file, the parser may be compiled before your line runs. Put the two lines in a [file of their own](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/api/src/semantic/wasm-tiering.ts) and import that file first, everywhere the parser is used.
+It has to be a process of its own. Inside a test runner, other tests' memory would hide it.
 
-**Keep it out of `NODE_OPTIONS`.** We tried, since that's where container settings usually live. Node answers `--no-wasm-tier-up is not allowed in NODE_OPTIONS` and stops. On the command line it's allowed: `node --no-wasm-tier-up --no-wasm-dynamic-tiering app.js`.
+## Learn from our container
 
-## Weigh what the flags cost you
+We make Metrics Book, an open-source BI platform. Its API has 512 MB, and some queries need an extra check that parses their SQL. A few dozen of those were enough to get the whole API killed, each parse taking a fraction of a millisecond. Nothing pointed at the parser, since it had finished long before. The fix is [one short file](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/api/src/semantic/wasm-tiering.ts) that everything with the parser imports first.
 
-The second compiler exists for a reason. In our test a warm parse took 0.018 ms with it and about 0.025 without. We parse a query once and then spend many milliseconds running it, so we can live with that.
-
-If WebAssembly does your heavy work, such as resizing images or running a model, leave both flags off. You'd slow down the thing you use it for. Give your container more memory instead, about 1 GB on top of what it needs.
-
-The flags also count for the whole process. If you have two WebAssembly modules and one of them must be fast, move the parser to a process of its own.
-
-## Keep your fix with a test
-
-A flag like this gets lost. Someone on your team tidies the imports, and three months later the container dies again.
-
-So we have a test that starts a new Node process, parses 300 queries, waits, and reads the peak. If it grows past what we allow, the test flags it. It has to be a process of its own, since memory used by other tests would hide it.
-
-## Check whether this is your problem
-
-It may be, if these are true of your process:
-
-- It's killed from outside, without a JavaScript error about the heap.
-- `process.memoryUsage()` shows `rss` far above `heapTotal`.
-- It happens a second or so after a feature is first used, not at startup.
-- Somewhere in `node_modules` there's a `.wasm` file. Parsers, image tools, PDF tools and embedded databases often have one.
-
-Other things look the same from outside, such as large buffers or a native add-on. So let the flags decide: start Node with both and use the feature again. If the peak is gone, you've found it.
+If you run DuckDB or another native library beside Node, its memory is outside the heap too. That has [other causes and other limits](/blog/duckdb-memory-limit-oom-killed/).
