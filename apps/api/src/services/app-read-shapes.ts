@@ -75,7 +75,16 @@ export const appReadAnswer = z.object({
   }),
   /** The days the numbers cover, or null where no metric of the read has a date. */
   period: z
-    .object({ name: z.string(), from: z.string(), to: z.string() })
+    .object({
+      name: z.string(),
+      from: z.string(),
+      to: z.string(),
+      /**
+       * There where a period to date holds no complete day yet, so the days are
+       * those of the one before it: why, as a sentence for the reader.
+       */
+      stepped_back: z.string().optional(),
+    })
     .nullable(),
   columns: z.array(column),
   /** One object a row, by column name. A read without `rows` has one. */

@@ -1617,9 +1617,16 @@ today's orders beside it.
   that opens on it looked broken to every reader until the next load. Week, month, quarter
   and year to date now cover the whole week, month, quarter or year before, compared as
   `last_month` is, until the page's last complete day lies in the period. The chip keeps
-  the name the reader chose and shows the dates covered. Its tooltip, and the `Period:`
-  line of Markdown and `get_page`, say why: "January has no complete day yet, so this is
-  December." `steppedBack` on the page's filters holds those words.
+  the name the reader chose and shows the dates covered. Its tooltip, the filters a PDF,
+  slide or picture names, and the `Period:` line of Markdown and `get_page` say why:
+  "January has no complete day yet, so this is December." Below 1280 px the chip has no
+  room for its dates, so the line under the page's title says it, whatever the page
+  compares with. `steppedBack` on the page's filters holds those words, in English on
+  every project, as the rest of the app is.
+  - Under `prior_year` a whole week meets the week 52 weeks earlier, so the tile, its
+    sparkline and its chart set the same days against it.
+  - An app's declared read goes by the same days, those its datasets are loaded to, and
+    its answer's `period.stepped_back` holds the sentence.
   - The page's own day (`days.through`) decides, once, so every block covers the same
     period. A source that is later than the page's ends its own changes early inside that
     period, as on any other day, and never moves one tile to another month.
@@ -1976,7 +1983,13 @@ waited without a word. Nobody could tell that from a broken page.
   8 seconds." stands on the outline, or on the drawing when it shows something.
   When the last try is refused the failure box takes the outline's place, with
   Try again. A drawing that stands stays, with a line that some numbers did not
-  arrive and the same button.
+  arrive and the same button. Both lines go to a screen reader through a region
+  that is there before its words.
+- **A drawing's own words come first.** When its questions fail and it shows
+  nothing within half a second, the page says that it could not read its numbers.
+  Those words stand over the frame, which stays drawn and unseen: a hidden frame runs
+  no animation frames and counts nothing in it as visible. So a script that says why
+  later, or asks again and draws, takes the page's words away.
 - **A drawing that closes asks nothing more.** Its questions are cancelled, and
   so are those that wait for their next try.
 

@@ -6,6 +6,8 @@ const NUMBER = /^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/u;
 export const day = (date: Date) => date.toISOString().slice(0, 10);
 export const addDays = (date: string, days: number) =>
   day(new Date(Date.parse(date) + days * 86_400_000));
+const daysBetween = (from: string, to: string) =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000;
 /** A day the target month does not have is that month's last day. */
 export function addMonths(date: string, months: number) {
   const at = new Date(date);
@@ -32,19 +34,21 @@ export function bucketOf(date: string, grain: Grain, weekStart: number) {
  * each week would then be there twice. Last year is 52 weeks back, as on a page
  * (`yearEarlier` in page-filters.ts), and so is a previous period of whole
  * years, 52 weeks for each, so 12 months draw one line for both. Any other
- * previous period is the fewest whole weeks that hold it, so its weeks never
- * reach into the view's own.
+ * previous period is the fewest whole weeks that hold both it and the view's
+ * own days: February is shorter than the March it stands before, and moved by
+ * its 28 days the line would end inside the view.
  */
-const weekShiftDays = (
+function weekShiftDays(
   years: number | null,
   start: string,
+  end: string,
   previousStart: string,
-) =>
-  years === null
-    ? Math.ceil(
-        (Date.parse(start) - Date.parse(previousStart)) / (7 * 86_400_000),
-      ) * 7
-    : 364 * years;
+) {
+  if (years !== null) return 364 * years;
+  const before = daysBetween(previousStart, start);
+  const own = daysBetween(start, end) + 1;
+  return Math.ceil(Math.max(before, own) / 7) * 7;
+}
 
 /**
  * The fewest whole months back that leave no day in both periods. Moved by
@@ -80,7 +84,7 @@ export function pointShift(view: {
         : months !== null && months % 12 === 0
           ? months / 12
           : null;
-    const days = weekShiftDays(years, start, view.previousStart);
+    const days = weekShiftDays(years, start, end, view.previousStart);
     return {
       interval: `-${String(days)} day`,
       move: (date) => addDays(date, -days),

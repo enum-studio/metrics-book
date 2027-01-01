@@ -265,17 +265,17 @@ const weekDay = (weekStarts: string) =>
   WEEK_DAYS.findIndex((day) => day === weekStarts);
 
 /** How a period to date names the one that holds a day; a week has no name. */
-const NAMES: Partial<Record<Period, (day: string, locale: string) => string>> =
-  {
-    month_to_date: (day, locale) =>
-      new Intl.DateTimeFormat(locale, {
-        month: "long",
-        timeZone: "UTC",
-      }).format(date(day)),
-    quarter_to_date: (day) =>
-      `Q${String(Math.ceil(Number(day.slice(5, 7)) / 3))}`,
-    year_to_date: (day) => day.slice(0, 4),
-  };
+const NAMES: Partial<Record<Period, (day: string) => string>> = {
+  // In English whatever the brand's locale, as the sentence around it is.
+  month_to_date: (day) =>
+    new Intl.DateTimeFormat("en-GB", {
+      month: "long",
+      timeZone: "UTC",
+    }).format(date(day)),
+  quarter_to_date: (day) =>
+    `Q${String(Math.ceil(Number(day.slice(5, 7)) / 3))}`,
+  year_to_date: (day) => day.slice(0, 4),
+};
 
 /**
  * Why a page on a period to date covers the one before it: none of the page's
@@ -285,7 +285,6 @@ function steppedBackWords(
   period: Period,
   days: DataDays,
   weekStarts: string,
-  locale = "en-GB",
 ): string | undefined {
   const name = NAMES[period];
   if (name === undefined && period !== "week_to_date") return undefined;
@@ -294,7 +293,7 @@ function steppedBackWords(
   const [asked, shown] =
     name === undefined
       ? ["This week", "last week"]
-      : [name(start, locale), name(addDays(start, -1), locale)];
+      : [name(start), name(addDays(start, -1))];
   return `${asked} has no complete day yet, so this is ${shown}.`;
 }
 
@@ -308,7 +307,8 @@ function steppedBackWords(
  *   that is over is cut the same way while a source has not brought its last
  *   days.
  * - A week, month, quarter or year to date without a complete day, as on its
- *   first day, is the whole one before it, compared as `last_month` is. The
+ *   first day, is the whole one before it, compared as `last_month` is, and
+ *   a whole week with the week 52 weeks earlier, as its chart is. The
  *   page's own day decides that, once for every block (`steppedBackWords`), so
  *   a late source never puts one number in another month than its neighbours.
  *   It steps back once: loads that are later still cut it as any past period.
@@ -345,7 +345,14 @@ function periodRanges(
           step:
             "months" in base.step ? { ...base.step, full: false } : base.step,
         };
-  const comparison = compare === "none" ? null : shifted(cut, compare);
+  const comparison =
+    compare === "none"
+      ? null
+      : compare === "prior_year" &&
+          period === "week_to_date" &&
+          steppedBack !== undefined
+        ? yearEarlier(cut, "week")
+        : shifted(cut, compare);
   return {
     range,
     comparison,
@@ -629,8 +636,6 @@ export function pageFilters(
   search: FilterSearch,
   context: DataDays & {
     weekStarts: string;
-    /** The language `steppedBack` names a month in. */
-    locale?: string;
     /**
      * The page's `filters` list: a filter it leaves out reads its default,
      * whatever the URL says, and a dimension it leaves out filters nothing.
@@ -689,9 +694,9 @@ export function pageFilters(
     if (values.length > 0)
       input.filters.push({ field: filter.dimension, operator: "is", values });
   }
-  const { today, through, late, weekStarts, locale } = context;
+  const { today, through, late, weekStarts } = context;
   const days: DataDays = { today, through, late };
-  const steppedBack = steppedBackWords(period, days, weekStarts, locale);
+  const steppedBack = steppedBackWords(period, days, weekStarts);
   return {
     period,
     compare,

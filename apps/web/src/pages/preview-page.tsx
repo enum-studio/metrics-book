@@ -109,7 +109,6 @@ export function PagePreview({
     {
       ...page.days,
       weekStarts: WEEK_DAYS.find((day) => day === brand.weekStarts) ?? "monday",
-      locale: brand.locale,
       shown: page.filters,
     },
   );

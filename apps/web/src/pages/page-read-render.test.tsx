@@ -1195,6 +1195,41 @@ it("says under the title that a period has no complete day yet, only while it co
   expect(said()).toBeUndefined();
 });
 
+it("says under the title why Month to date is the month before, whatever the page compares with, and in its files", async () => {
+  const said = () => document.querySelector("[data-nothing-yet]");
+  const words = () =>
+    document.querySelector("[data-export-filters]")?.textContent;
+  const why = "January has no complete day yet, so this is December.";
+  const days = { days: { today: "2027-01-01", through: "2026-12-31" } };
+  for (const compare of ["prior_period", "prior_year", "none"]) {
+    await openPage({
+      at: `/pages/sales/overview?period=month_to_date&compare=${compare}`,
+      page: days,
+    });
+    expect(said()?.textContent).toBe(why);
+    // Only where the chips have no room for their dates.
+    expect(said()?.classList).toContain("xl:hidden");
+    expect(words()).toMatch(
+      /^Month to date: 1\D+31 Dec 2026; January has no complete day yet, so this is December; /u,
+    );
+    close();
+  }
+  // Loads so late that December has no complete day either.
+  await openPage({
+    at: "/pages/sales/overview?period=month_to_date",
+    page: { days: { today: "2027-01-01", through: "2026-11-30" } },
+  });
+  expect(said()?.textContent).toBe(`${why} No complete day to compare yet.`);
+  close();
+  // The day after, it is January.
+  await openPage({
+    at: "/pages/sales/overview?period=month_to_date",
+    page: { days: { today: "2027-01-02", through: "2027-01-01" } },
+  });
+  expect(said()).toBeNull();
+  expect(words()).not.toContain("no complete day");
+});
+
 it("asks the page and its read again once where they end on different days", async () => {
   const client = new QueryClient();
   const options = pageReadQuery("sales/overview", {}, null, "person:p-1");

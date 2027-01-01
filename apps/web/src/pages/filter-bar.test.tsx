@@ -165,10 +165,9 @@ it("keeps the chosen period's name on its first day, with the dates it covers an
   });
   expect(popover()?.querySelector(".pop-note")?.textContent).toContain(why);
   close();
+  // The sentence is English, so the months in it are too.
   await onFirst("month_to_date", "fr-FR");
-  expect(chip("period").title).toBe(
-    "janvier has no complete day yet, so this is décembre.",
-  );
+  expect(chip("period").title).toBe(why);
   close();
   await onFirst("today");
   expect(chip("period").hasAttribute("title")).toBe(false);

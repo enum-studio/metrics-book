@@ -1637,7 +1637,7 @@ The view now has two shifts (`pointShift` and `valuesAql` in
 
 | What compares | Against last year | Against the previous period |
 |---|---|---|
-| A point by week | 364 days back | 364 days back for each year of 12 or 24 months; else the fewest whole weeks that hold the period: 91 days for 90 |
+| A point by week | 364 days back | 364 days back for each year of 12 or 24 months; else the fewest whole weeks that hold both the view's days and the period before: 91 days for 90, 35 for 1 to 31 March against February |
 | A point by month | 1 year back | the fewest whole months that share no day with a period in days: 3 months for 90 days; a period in months, its own length |
 | A point by day | 1 year back | the period's own length back |
 | The headline, and a member's total in the breakdown | 1 year back | the period's own length back |
@@ -1650,6 +1650,9 @@ The view now has two shifts (`pointShift` and `valuesAql` in
   comparisons draw one line under one headline. The fewest whole weeks that hold 12
   months are 53, which drew another line. Twelve months are a day or two longer than
   52 weeks, so the line's last days can be the view's first. Each point is still one week.
+- **The longer of the two decides.** Periods in months differ in length. Moved by the 28
+  days of February, 1 to 31 March would meet weeks that end on 3 March, inside the view.
+  So three months to 31 July go 98 days back, and six to 31 December 189.
 - **A month in days keeps its days.** In the 90 days to 31 December 2026, 3 to 31
   October meets 3 to 31 July, and December meets September. Where the view ends on the
   last day of a short month, the month it meets ends on that day of the month too: 1 to

@@ -943,6 +943,10 @@ function PageBody({
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
+      // A file has no chip to ask why Month to date is last month.
+      ...(filters.steppedBack === undefined
+        ? []
+        : [filters.steppedBack.replace(/\.$/u, "")]),
       filters.comparison === null
         ? filters.soFar === true
           ? NOTHING_COMPLETE
@@ -952,6 +956,14 @@ function PageBody({
     ...(whole ? wholeWords(filters, parameter) : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
+  // What a narrow screen says of the period, where the chips drop their dates.
+  const nothingYet = filters.soFar === true && filters.compare !== "none";
+  const underTitle =
+    filters.steppedBack === undefined || dates !== undefined
+      ? nothingYet
+        ? NOTHING_COMPLETE
+        : undefined
+      : `${filters.steppedBack}${nothingYet ? ` ${NOTHING_COMPLETE}.` : ""}`;
   const picture =
     pictureWidth === undefined
       ? undefined
@@ -1143,13 +1155,12 @@ function PageBody({
                         // The filter bar says it beside its dates, which it
                         // leaves out below 1280 px (.filter-dates).
                         live &&
-                        filters.soFar === true &&
-                        filters.compare !== "none" && (
+                        underTitle !== undefined && (
                           <p
                             data-nothing-yet
                             className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
                           >
-                            {NOTHING_COMPLETE}
+                            {underTitle}
                           </p>
                         )
                       }

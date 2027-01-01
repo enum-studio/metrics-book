@@ -711,6 +711,42 @@ describe("a week compares with a week, and a month with a month", () => {
     },
   );
 
+  // The period before a longer one: its days alone would leave the line's last
+  // week in the view.
+  it.each([
+    ["1m", "2027-04-01T09:00:00Z", "2027-03-01", "2027-03-31", 35],
+    ["3m", "2027-08-01T09:00:00Z", "2027-05-01", "2027-07-31", 98],
+    ["6m", "2027-01-01T09:00:00Z", "2026-07-01", "2026-12-31", 189],
+    // The period before is the longer one: 1 January to 31 March, then 90 days.
+    ["3m", "2027-07-01T09:00:00Z", "2027-04-01", "2027-06-30", 91],
+    // A month that has only begun is held by the whole one before it.
+    ["1m", "2027-04-04T09:00:00Z", "2027-04-01", "2027-04-03", 35],
+  ])(
+    "ends the weeks before %s as of %s before the view begins",
+    async (period, now, start, end, days) => {
+      const { read, asked } = serviceWith(
+        totals("1", "1"),
+        { values: { ...VALUES, periods: ["1m", "3m", "6m"], period: "1m" } },
+        now,
+        "monday",
+        end,
+      );
+      const { from, to, series } = await read({
+        period,
+        grain: "week",
+        compare: "previous_period",
+      });
+      expect([from, to]).toEqual([start, end]);
+      expect(shifts(asked.at(-1)?.aql).comparison).toBe(`-${String(days)} day`);
+      // No day stands in both lines.
+      const last = Date.parse(end) - days * 86_400_000;
+      expect(last).toBeLessThan(Date.parse(start));
+      expect(
+        Date.parse(series[1]?.points[0]?.start ?? "") + days * 86_400_000,
+      ).toBe(Date.parse(series[0]?.points[0]?.start ?? ""));
+    },
+  );
+
   it("names the months it reads before the 90 days to 31 December", async () => {
     const { read, asked } = serviceWith(
       totals("1", "1"),

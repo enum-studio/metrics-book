@@ -189,7 +189,8 @@ describe("the days of a period and of its change", () => {
       "2026-12-07",
       ["2026-11-30", "2026-12-06"],
       ["2026-11-23", "2026-11-29"],
-      ["2025-11-30", "2025-12-06"],
+      // 52 weeks earlier, so it is a Monday to a Sunday too.
+      ["2025-12-01", "2025-12-07"],
       "This week has no complete day yet, so this is last week.",
     ],
     [
@@ -296,15 +297,24 @@ describe("the days of a period and of its change", () => {
       }
   });
 
-  it("names the months in the language it is given", () => {
-    expect(
-      pageFilters(
-        SHELL,
-        { period: "month_to_date" },
-        { today: "2027-01-01", weekStarts: "monday", locale: "de-DE" },
-      ).steppedBack,
-    ).toBe("Januar has no complete day yet, so this is Dezember.");
-  });
+  it.each(["2026-12-06", "2026-12-04"])(
+    "sets the week before against the same days of last year in the tile, its sparkline and its charts, loaded to %s",
+    (through) => {
+      const filters = on(
+        "2026-12-07",
+        { period: "week_to_date", compare: "prior_year" },
+        { through },
+      );
+      const { comparison } = filters;
+      expect(comparison?.start).toBe("2025-12-01");
+      expect(Date.parse(through) - Date.parse(comparison?.end ?? "")).toBe(
+        364 * 86_400_000,
+      );
+      expect(sparkRanges(filters).comparison).toEqual(comparison);
+      for (const grain of ["day", "week"])
+        expect(trendRanges({ grain }, filters).comparison).toEqual(comparison);
+    },
+  );
 
   it("steps back while the loads are days late, to the complete days of the month before", () => {
     // 2 January, loaded to 30 December.

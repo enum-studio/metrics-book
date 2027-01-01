@@ -64,7 +64,7 @@
     "feature": null,
     "order": 4,
     "section": "read",
-    "digest": "cfd4c0aa9facfd7a",
+    "digest": "705926168e1bf29f",
     "jobs": [
       {
         "title": "Change a data app's period",
@@ -85,7 +85,7 @@
     "feature": null,
     "order": 5,
     "section": "read",
-    "digest": "453976fa0ce27dcc",
+    "digest": "e3b2ac2cff388e78",
     "jobs": [
       {
         "title": "Find a metric",

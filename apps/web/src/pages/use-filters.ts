@@ -77,7 +77,6 @@ export function usePageFilters(
         // end on the same day; elsewhere the shell's.
         ...(daysOverride ?? page?.days ?? shell.data.days),
         weekStarts,
-        locale: brand.data.locale,
         shown: shownOverride ?? page?.filters,
       },
     );
