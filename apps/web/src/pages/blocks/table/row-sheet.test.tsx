@@ -1,0 +1,326 @@
+import { act } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { datasetQuery } from "../../../catalog/dataset/queries";
+import { useDialogs } from "../../../shell/dialog-test";
+import { pageQuery, shellQuery, type Shell } from "../../data";
+import { pageFilters } from "../../filters";
+import { close, openAt, OVER, PAGE, SHELL, TODAY } from "../../test-open";
+import { tableQuery, type TableAnswer } from "./data";
+
+type Asked = {
+  aql: string;
+  dataset: string;
+  input: { filters: { field: string; values: unknown[] }[] };
+};
+const served = vi.hoisted(() => ({
+  paths: [] as string[],
+  asked: [] as Asked[],
+  grain: "auto",
+  warnings: [] as unknown[],
+  refused: false,
+  empty: false,
+}));
+vi.mock("../../../api/client", async (importOriginal) => {
+  type ClientModule = typeof import("../../../api/client");
+  const original = await importOriginal<ClientModule>();
+  return {
+    ...original,
+    api: original.createApi({
+      baseUrl: "http://api.test",
+      fetch: async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/api/v1/me/recents")
+          return new Response(null, { status: 204 });
+        served.paths.push(path);
+        if (path.startsWith("/api/v1/metrics/"))
+          return Response.json({
+            label: path.endsWith("orders") ? "Orders" : "Sales",
+            format: "#,##0",
+            tags: [],
+            values: { date: "orders.ordered_on", grain: served.grain },
+          });
+        if (path.startsWith("/api/v1/datasets/")) return Response.json(SHOP);
+        if (path !== "/api/v1/query")
+          return new Response(null, { status: 404 });
+        const asked = (await request.json()) as Asked;
+        served.asked.push(asked);
+        if (served.refused)
+          return Response.json(
+            {
+              error: "masked_field_use",
+              message: "You may not see this number.",
+            },
+            { status: 403 },
+          );
+        const series = asked.aql.includes("bucket");
+        const fields = series
+          ? ["bucket", "value"]
+          : ["channel", /(sales|orders): /u.exec(asked.aql)?.[1] ?? "sales"];
+        return Response.json({
+          columns: fields.map((name) => ({ name, semantic_type: null })),
+          result: {
+            fields,
+            records: served.empty
+              ? []
+              : series
+                ? [
+                    ["2026-11-02", 4],
+                    ["2026-11-03", 6],
+                    ["2026-11-04", 5],
+                  ]
+                : [
+                    ["Web", 18],
+                    ["Store", 12],
+                  ],
+          },
+          result_id: "result",
+          next_cursor: null,
+          has_more: false,
+          total_rows: 3,
+          warnings: served.warnings,
+        });
+      },
+    }),
+  };
+});
+vi.mock("../../../charts/line", () => ({
+  LineView: (props: { categories: string[]; dateGrain?: string }) => (
+    <div
+      data-line
+      data-grain={props.dateGrain}
+      data-points={props.categories.join("|")}
+    />
+  ),
+}));
+useDialogs();
+
+const SHOP = {
+  name: "shop",
+  dimensions: [],
+  metrics: [{ name: "sales" }, { name: "orders" }],
+  truncated: false,
+  models: [
+    { name: "orders", fields: [{ name: "channel" }] },
+    { name: "partners", fields: [{ name: "country" }] },
+  ],
+};
+const WITH_CHANNEL: Shell = {
+  ...SHELL,
+  filters: [
+    ...SHELL.filters,
+    { name: "channel", kind: "dimension", dimension: "orders.channel" },
+    { name: "region", kind: "dimension", dimension: "partners.region" },
+  ],
+};
+const FILTERS = [...PAGE.filters, "channel", "region"];
+const INPUTS = {
+  rows: "partners.country",
+  columns: [
+    { metric: "sales", dataset: "shop" },
+    { metric: "orders", dataset: "shop" },
+  ],
+};
+const ANSWER: TableAnswer = {
+  rows: [
+    { "partners.country": "DK", sales: 30, orders: 3 },
+    { "partners.country": "SE", sales: 20, orders: 2 },
+  ],
+  key: "partners.country",
+  types: {},
+  data: { columns: [], rows: [] },
+  formats: {},
+  csv: "/api/v1/query-results/result.csv",
+  capped: false,
+  behind: {
+    dataset: "shop",
+    dates: { shop: "orders.ordered_on" },
+    groups: ["partners.country"],
+    blank: [],
+  },
+};
+
+afterEach(() => {
+  close();
+  Object.assign(served, {
+    paths: [],
+    asked: [],
+    grain: "auto",
+    warnings: [],
+    refused: false,
+    empty: false,
+  });
+});
+
+const settle = () =>
+  act(async () => {
+    for (let turn = 0; turn < 12; turn += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+/** The page on last month and one region, its first row's menu open, and one item chosen. */
+const choose = async (label: string, answer = ANSWER) => {
+  await openAt(
+    "/pages/sales/overview?period=last_month&region=North",
+    (client) => {
+      client.setQueryData(shellQuery.queryKey, WITH_CHANNEL);
+      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+        ...PAGE,
+        days: OVER,
+        filters: FILTERS,
+        sections: [{ blocks: [{ table: INPUTS }] }],
+      });
+      client.setQueryData(datasetQuery("shop").queryKey, SHOP as never);
+      client.setQueryData(
+        tableQuery(
+          INPUTS,
+          pageFilters(
+            WITH_CHANNEL.filters,
+            { period: "last_month", region: "North" },
+            {
+              today: TODAY,
+              weekStarts: "monday",
+              shown: FILTERS,
+              through: OVER.through,
+            },
+          ),
+          null,
+          undefined,
+          "person:viewer",
+        ).queryKey,
+        answer,
+      );
+      for (const key of [
+        ["pages", "trend"],
+        ["pages", "table"],
+        ["catalog", "metric"],
+      ])
+        client.setQueryDefaults(key, { enabled: true });
+    },
+  );
+  const row = document.querySelector("[data-block=table] tbody tr.data-row");
+  act(() => {
+    row?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  });
+  act(() => {
+    row?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    );
+  });
+  act(() => {
+    [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]
+      .find((each) => each.textContent === label)
+      ?.click();
+  });
+  // The sheet's own code comes with the first press.
+  await vi.waitFor(async () => {
+    await settle();
+    expect(document.querySelector("[data-row-sheet]")).not.toBeNull();
+  });
+  await settle();
+};
+const sheet = () =>
+  document.querySelector<HTMLElement>("[data-row-sheet]") ?? document.body;
+/** What each query is held to, by field. */
+const held = () =>
+  served.asked.map(({ input }) =>
+    Object.fromEntries(
+      input.filters.map(({ field, values }) => [field, values]),
+    ),
+  );
+
+it("draws the row's line with the page's filters and comparison, and the row's value added", async () => {
+  await choose("Show over time");
+  expect(sheet().querySelector("h2")?.textContent).toBe("DK");
+  expect(sheet().querySelector("[data-line]")?.getAttribute("data-grain")).toBe(
+    "day",
+  );
+  // The period and the one it is compared with, and both as the page holds them.
+  expect(served.asked).toHaveLength(2);
+  expect(served.asked[0]?.aql).toContain("2026-10-01");
+  for (const each of held())
+    expect(each).toEqual({
+      "partners.region": ["North"],
+      "partners.country": ["DK"],
+    });
+  expect(sheet().querySelector("[data-download], [data-add-note]")).toBeNull();
+  // The reader's own route: no page read is asked for what its file does not declare.
+  expect(served.paths.filter((path) => path.includes("/pages/"))).toEqual([]);
+});
+
+it("reads another of the table's metrics when its button is pressed", async () => {
+  await choose("Show over time");
+  served.asked.length = 0;
+  await act(async () => {
+    [...sheet().querySelectorAll<HTMLElement>("[role=tab]")]
+      .find((each) => each.textContent === "Orders")
+      ?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(served.asked).toHaveLength(2);
+  expect(served.asked.every(({ aql }) => aql.includes("orders"))).toBe(true);
+});
+
+it("reads a metric kept by month no finer than that", async () => {
+  served.grain = "month";
+  await choose("Show over time");
+  expect(sheet().querySelector("[data-line]")?.getAttribute("data-grain")).toBe(
+    "month",
+  );
+});
+
+it("lists the row's parts by a dimension the page names, and refuses one that does not split the metric", async () => {
+  await choose("Split by channel");
+  const cells = [...sheet().querySelectorAll("tbody tr")].map(
+    (row) => row.querySelector("th")?.textContent,
+  );
+  expect(cells).toEqual(["Web", "Store"]);
+  expect(served.asked[0]?.aql).toContain("orders.channel");
+  for (const each of held())
+    expect(each).toEqual({
+      "partners.region": ["North"],
+      "partners.country": ["DK"],
+    });
+  close();
+  served.warnings = [
+    {
+      code: "breakdown_not_applied",
+      metric: "sales",
+      field: "orders.channel",
+      suggestion: "",
+    },
+  ];
+  await choose("Split by channel");
+  expect(sheet().querySelector("[data-refusal]")?.textContent).toBe(
+    "The table cannot group sales by orders.channel.",
+  );
+  expect(sheet().querySelector("tbody")).toBeNull();
+});
+
+it("says a refusal and an empty answer in the blocks' own words", async () => {
+  served.refused = true;
+  await choose("Show over time");
+  expect(sheet().textContent).toContain("You may not see this number.");
+  close();
+  served.refused = false;
+  served.empty = true;
+  await choose("Split by channel");
+  expect(sheet().querySelector("[data-empty-state]")?.textContent).toContain(
+    "No data for these filters",
+  );
+});
+
+it("offers no number that is withheld from the reader or the same in every row", async () => {
+  await choose("Show over time", {
+    ...ANSWER,
+    dataset: "shop",
+    withheld: [
+      {
+        dataset: "shop",
+        name: "orders",
+        error: { status: 403, code: "masked_field_use", message: "Masked" },
+      },
+    ],
+  });
+  expect(sheet().querySelector("[role=tab]")).toBeNull();
+  expect(sheet().textContent).not.toContain("Orders");
+});
