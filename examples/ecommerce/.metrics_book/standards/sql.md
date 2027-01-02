@@ -294,6 +294,9 @@ out `shipping_country_code` rather than shortening it to `shipping_cc`.
   Replace it before the project builds in another warehouse.
 - Do not use `dbt.safe_cast` as a replacement for `try_cast`. It expands to
   an ordinary `cast` on DuckDB.
+- An average or a ratio is never averaged or summed again, in SQL or AQL: a
+  mart keeps the top and the bottom, and the metric divides their totals
+  (`semantic.average_of_averages`).
 
 ### Personal data
 

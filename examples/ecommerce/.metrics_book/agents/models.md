@@ -22,6 +22,8 @@ No AML field points at a list or JSON column. `.metrics_book/standards/modeling.
 
 For models:
 
+- A mart keeps the top and the bottom of a ratio as columns, never the quotient alone: the metric
+  divides their totals, and `mb check` refuses an average or a sum of quotients.
 - A model goes in `transform/models/<package>/<layer>/` (`staging`,
   `intermediate`, `marts`). Its schema is the layer's name, from
   `transform/macros/generate_schema_name.sql`. Its materialization is set in

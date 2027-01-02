@@ -104,6 +104,7 @@ only in the top-level `off` list. Setting a value for a rule that is also in
 | `metrics.ratio_suffix` | `_ratio` | one suffix | yes | `semantic_rules` |
 | `metrics.required_tags` | none | tag keys every project metric must carry once | no | `semantic_rules` |
 | `metrics.importance` | on | off | yes | Require importance unless role:building_block (pages phase, 24 November). |
+| `semantic.average_of_averages` | on | nothing; required, with named exceptions (2 January 2027) | no | `semantic_rules` |
 | `semantic.label_matches_name` | on | nothing, only off | yes | `semantic_rules` |
 | `semantic.look_alike_links` | on | nothing, only off | yes | `semantic_rules` |
 | `semantic.label_folds` | none | a map from a letter to its ASCII spelling | no | `semantic_rules`, term file check |
@@ -349,6 +350,7 @@ a `rule`, a `reason`, and one exact target. There are no wildcards.
 | `columns.*` on a dbt model | `name`: `<model>.<column>` |
 | `columns.*` on a semantic dimension | `name`: `<model>.<dimension>` |
 | `metrics.*`, `semantic.look_alike_links` | `name`: `<dataset>.<metric>` |
+| `semantic.average_of_averages` | `name`: `<dataset>.<metric>`, `<model>.<measure>` or `<model>.<dimension>` |
 | `semantic.label_matches_name` | `name`: `<model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*`, except `sql.line_length` | `path`: the source file |
 | `pages.block_title_missing` | `path`: the page's file |

@@ -23,6 +23,8 @@ definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
 
 Create a new metric when a business question needs a different calculation, such as sales before refunds. For a period comparison, query the same metric for two periods. For a breakdown, such as orders by channel, query the same metric with the field. Its definition stays the same, and neither is a metric of its own. `mb check` warns with `semantic.breakdown_metric` when a metric repeats another one for a single value of a field.
 
+A ratio divides the total of the top by the total of the bottom, `safe_divide(sum(a), sum(b))`. The average of several ratios weighs a small group as much as a large one, so `mb check` refuses a metric that averages or sums a ratio, an average or a median (`semantic.average_of_averages`). An average of totals, such as the average day, is fine.
+
 ## Describe how to use the number
 
 A metric description starts with three non-empty sections, each once and in this order.

@@ -83,8 +83,10 @@ def test_house_style_survives_formatting_and_template_removal(
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
     loaded = load_conventions(root)
     assert loaded is not None
+    # A required rule that has no value can be neither off nor changed here.
     assert all(
         rule.id in loaded.off
+        or (rule.kind == "off_only" and not rule.can_be_off)
         or (
             rule.kind != "off_only"
             and getattr(loaded.conventions, rule.attribute) != rule.default
