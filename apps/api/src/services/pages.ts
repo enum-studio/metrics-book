@@ -1864,6 +1864,7 @@ export function createPageService({
                 : catalogService.pageMetricDescriptors(
                     principal,
                     nativeMetrics,
+                    { row: true },
                   ),
               shownNames.metrics.length + shownNames.dimensions.length === 0
                 ? undefined

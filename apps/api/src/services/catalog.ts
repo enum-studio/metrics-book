@@ -101,6 +101,8 @@ import {
   type CatalogVisibility,
 } from "./visibility.js";
 import type { ReportVisibility } from "./reports.js";
+import { planRows, rowFacts, type RowPlan } from "./metric-rows-plan.js";
+import type { ShowDataset } from "../semantic/types.js";
 import { cutToSummary } from "./metric-links.js";
 import {
   definitionTexts,
@@ -433,6 +435,15 @@ export type CatalogDeps = {
   /** The deployed commit, which an alert rule's source is checked against. */
   commit: string;
   /**
+   * A dataset as anfra shows it, kept while one catalog sync is in force: what
+   * tells a page which of its numbers a row's menu may lead on from
+   * (`rowFacts`). Without it no metric says so.
+   */
+  definitionOf?: (
+    dataset: string,
+    signal: AbortSignal,
+  ) => Promise<ShowDataset | undefined>;
+  /**
    * The roles people and service accounts hold now, which a policy tag's page
    * asks Cerbos about. Without it only the roles the shipped policy reads are.
    */
@@ -449,6 +460,9 @@ export type CatalogDeps = {
     requestId?: string,
   ) => Promise<ModelTestsAnswer>;
 };
+
+/** A page waits this long for definitions nobody has read yet; its row menus offer less without them. */
+const ROW_FACTS_MS = 500;
 
 /** A metric-tree term as one caller may see it: a hidden term carries nothing but that fact. */
 export type MetricEdgeTerm =
@@ -548,6 +562,8 @@ export interface CatalogService {
   pageMetricDescriptors(
     principal: Principal,
     names: readonly string[],
+    /** `row`: also what a table's row menu may lead to, which reads the definitions. */
+    options?: { row?: boolean },
   ): Promise<Record<string, PageMetricDescriptor>>;
   /**
    * What the named metrics and dimensions mean, a sentence each, for a page to
@@ -1016,6 +1032,60 @@ function catalogService(
     dataset === null || id.startsWith("template:")
       ? null
       : deps.catalog.metricDocumentation?.(dataset, name);
+
+  /** Which of these metrics, `dataset.metric`, have a definition that names what this reader may not see, or are not theirs to find. */
+  async function hiddenDefinitions(
+    db: Queryable,
+    allowed: CatalogVisibility,
+    metrics: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    if (metrics.length === 0) return new Set();
+    const text = await metricText(db, allowed);
+    const found = await resolveMany(db, allowed, metrics, "metric");
+    return new Set(
+      [...found].flatMap(([name, one]) => {
+        // An alias or a like name is another metric, not this one.
+        if (!("row" in one) || one.row.id !== `metric:${name}`) return [name];
+        const { row } = one;
+        const { formula, aql } = metricNodeAttrs.parse(row.attrs);
+        return definitionTexts(
+          text,
+          row.id,
+          formula,
+          aql,
+          generatedOf(row)?.documentation,
+        ).definition_hidden === true
+          ? [name]
+          : [];
+      }),
+    );
+  }
+
+  /**
+   * How each of these metrics, `dataset.metric`, is worked out (`planRows`), for
+   * those whose definition anfra gives in time. Read before a snapshot takes its
+   * connection.
+   */
+  async function rowPlans(names: readonly string[]) {
+    const plans = new Map<string, RowPlan>();
+    const signal = AbortSignal.timeout(ROW_FACTS_MS);
+    await Promise.all(
+      [...Map.groupBy(names, (name) => name.slice(0, name.indexOf(".")))].map(
+        async ([dataset, own]) => {
+          const definition = await deps
+            .definitionOf?.(dataset, signal)
+            .catch(() => undefined);
+          if (definition === undefined) return;
+          for (const name of own)
+            plans.set(
+              name,
+              planRows(definition, name.slice(dataset.length + 1), new Map()),
+            );
+        },
+      ),
+    );
+    return plans;
+  }
 
   /** A metric's Values block as this caller may use it: a breakdown not offered cannot be asked for. */
   async function offeredValues(
@@ -1742,20 +1812,40 @@ function catalogService(
       deps.reports === reports
         ? service
         : catalogService({ ...deps, reports }, undefined, snapshots),
-    pageMetricDescriptors(principal, names) {
+    pageMetricDescriptors(principal, names, options = {}) {
       return serve(
         principal,
         "page-metrics",
-        async ([allowed]) => {
+        async (visible) => {
+          const [allowed] = visible;
           const queryable = new Set(
             await visibleDatasets(authorizer, catalog, principal, "query"),
           );
           const shared = allowed.filter((name) => queryable.has(name));
+          const plans = await rowPlans(
+            options.row === true
+              ? names.filter((name) =>
+                  shared.includes(name.slice(0, name.indexOf("."))),
+                )
+              : [],
+          );
           return snapshot(async (db) => {
             const policies = await publishedRowPolicies(db, catalog, shared);
             const ordinary = new Set(
               shared.filter((name) => policies.get(name)?.protected === false),
             );
+            // A definition withheld from this reader tells them nothing here
+            // either, nor does one on the way to it: as its rows do.
+            const hidden = await hiddenDefinitions(db, visible, [
+              ...new Set(
+                [...plans].flatMap(([name, { metrics }]) => [
+                  name,
+                  ...metrics.map(
+                    (each) => `${name.slice(0, name.indexOf("."))}.${each}`,
+                  ),
+                ]),
+              ),
+            ]);
             const { rows } = await db.query<{
               id: string;
               label: string | null;
@@ -1779,7 +1869,17 @@ function catalogService(
               const parsed = metricNodeAttrs.safeParse(row.attrs);
               if (!parsed.success) continue;
               const attrs = parsed.data;
-              answer[row.id.slice("metric:".length)] = {
+              const name = row.id.slice("metric:".length);
+              const plan = plans.get(name);
+              const known =
+                plan !== undefined &&
+                [
+                  name,
+                  ...plan.metrics.map(
+                    (each) => `${String(row.dataset)}.${each}`,
+                  ),
+                ].every((each) => !hidden.has(each));
+              answer[name] = {
                 label: row.label,
                 format: attrs.format,
                 // How a tile reads its number: verdict, size, and the form of
@@ -1789,6 +1889,7 @@ function catalogService(
                 ),
                 values:
                   attrs.values === null ? null : { date: attrs.values.date },
+                ...(known && { row: rowFacts(plan) }),
               };
             }
             return {
@@ -2441,28 +2542,12 @@ function catalogService(
       const id = named("dataset", dataset);
       return serve<boolean>(principal, id, (allowed) =>
         snapshot(async (db) => {
-          const text = await metricText(db, allowed);
-          const found = await resolveMany(
+          const hidden = await hiddenDefinitions(
             db,
             allowed,
             metrics.map((metric) => `${dataset}.${metric}`),
-            "metric",
           );
-          const answer = [...found].some(([name, one]) => {
-            // An alias or a like name is another metric, not this one.
-            if (!("row" in one) || one.row.id !== `metric:${name}`) return true;
-            const { row } = one;
-            const { formula, aql } = metricNodeAttrs.parse(row.attrs);
-            return (
-              definitionTexts(
-                text,
-                row.id,
-                formula,
-                aql,
-                generatedOf(row)?.documentation,
-              ).definition_hidden === true
-            );
-          });
+          const answer = hidden.size > 0;
           return { answer, id, dataset, rows: metrics.length };
         }),
       );

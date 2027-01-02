@@ -19,6 +19,7 @@ import { writeProjectCatalog } from "../../test/project-catalog.js";
 import { createCatalogService, type ReadPool } from "./catalog.js";
 import { servedRun } from "./freshness.js";
 import { ServiceError } from "./query.js";
+import type { ShowDataset } from "../semantic/types.js";
 
 const migrator = new pg.Pool({ connectionString: roleUrl("migrator") });
 const auditPool = new pg.Pool({ connectionString: roleUrl("audit_writer") });
@@ -103,6 +104,43 @@ const auditRows = async (id: string) =>
       [id],
     )
   ).rows as Record<string, unknown>[];
+
+describe("pageMetricDescriptors", () => {
+  it("says what a row's menu may lead to only when asked, and not of a definition the reader may not see", async () => {
+    const [dataset = "", metric = ""] = fixture.id.netSales
+      .slice("metric:".length)
+      .split(".");
+    const name = `${dataset}.${metric}`;
+    const service = createCatalogService({
+      commit: "0000000000000000000000000000000000000000",
+      reports: reportsFor(),
+      pool: fixture.pool,
+      authorizer: allowing(fixture.sales),
+      catalog: fixture.datasetCatalog,
+      audit: createAuditLog(auditPool, accessPool),
+      definitionOf: (asked) =>
+        Promise.resolve({
+          kind: "dataset",
+          name: asked,
+          models: [{ name: "orders", fields: [] }],
+          metrics: [{ name: metric, definition: "sum(orders.net)" }],
+        } as unknown as ShowDataset),
+    });
+    const row = async (options?: { row: boolean }) =>
+      (await service.pageMetricDescriptors(caller(), [name], options))[name];
+    // The fixture's AQL names a model nobody sees.
+    expect(await row({ row: true })).toBeDefined();
+    expect(await row({ row: true })).not.toHaveProperty("row");
+    await fixture.db.query(
+      "update catalog_node set attrs = attrs - 'aql' - 'formula' where id = $1",
+      [fixture.id.netSales],
+    );
+    expect(await row({ row: true })).toMatchObject({
+      row: { own: true, listed: true },
+    });
+    expect(await row()).not.toHaveProperty("row");
+  });
+});
 
 describe("getMetric", () => {
   it("resolves every metric its documentation names in one statement, however many", async () => {

@@ -58720,6 +58720,19 @@
                               "label": {
                                 "type": ["string", "null"]
                               },
+                              "row": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "listed": {
+                                    "type": "boolean"
+                                  },
+                                  "own": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": ["own", "listed"],
+                                "type": "object"
+                              },
                               "tags": {
                                 "items": {
                                   "type": "string"

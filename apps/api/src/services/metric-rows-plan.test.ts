@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
 import {
   countOf,
   type Part,
   planRows,
+  rowFacts,
   type RowPlan,
 } from "./metric-rows-plan.js";
 
@@ -303,5 +305,64 @@ describe("how many rows a list has", () => {
 
   it("is not known where no one condition picks them", () => {
     expect(counted("two_joins")).toBeNull();
+  });
+});
+
+describe("what a table's row menu may lead to", () => {
+  const facts = (metric: string) => rowFacts(plan(metric));
+  it.each([
+    "net_sales",
+    "in_thousands",
+    "customers",
+    "average_order_value",
+    "net_of_orders_and_lines",
+    "shipping_median",
+    "web_sales",
+    "recipient_sales",
+  ])("says one row's %s is the metric filtered to that row", (metric) => {
+    expect(facts(metric)).toEqual({ own: true, listed: true });
+  });
+
+  it.each([
+    ["share", false],
+    ["running", false],
+    ["last_year", false],
+    ["daily_average", false],
+    ["flag", false],
+    ["odd", false],
+    ["missing", false],
+    // It leaves a filter out, whatever the field; and a latest day is each row's own.
+    ["web_sales_of_all", true],
+    ["sales_at_grain", true],
+    ["units_on_hand", true],
+  ])("does not say so of %s", (metric, listed) => {
+    expect(facts(metric)).toEqual({ own: false, listed });
+  });
+
+  it("does not say so of the sample shop's share of total net sales", () => {
+    const shop = readFileSync(
+      new URL(
+        "../../../../examples/ecommerce/semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const name = "share_of_total_net_sales_excl_vat";
+    const own = shop.slice(shop.indexOf(`metric ${name} {`));
+    const definition = /definition: @aql (.*?) ;;/u.exec(own)?.[1] ?? "";
+    expect(definition).toContain("total_net_sales_excl_vat");
+    const shown = {
+      kind: "dataset",
+      name: "shop",
+      models: [{ name: "lines", fields: [] }],
+      metrics: [
+        { name, definition },
+        { name: "total_net_sales_excl_vat", definition: "sum(lines.net)" },
+      ],
+    } as unknown as ShowDataset;
+    const read = (metric: string) =>
+      rowFacts(planRows(shown, metric, new Map()));
+    expect(read("total_net_sales_excl_vat").own).toBe(true);
+    expect(read(name)).toEqual({ own: false, listed: false });
   });
 });

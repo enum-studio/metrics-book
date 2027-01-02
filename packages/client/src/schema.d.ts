@@ -30611,6 +30611,10 @@ export interface operations {
                 [key: string]: {
                   format: string | null;
                   label: string | null;
+                  row?: {
+                    listed: boolean;
+                    own: boolean;
+                  };
                   tags: string[];
                   values: {
                     date: string | null;

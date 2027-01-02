@@ -844,6 +844,29 @@ export function planRows(
   return { kind: "parts", parts, metrics };
 }
 
+/**
+ * What a table's row menu may lead to (`row` of a page's metric descriptor).
+ * `own`: the number of one group is what the metric gives when the page is
+ * filtered to that group, so a trend or a split of the row is of that number.
+ * It holds for sums, counts, averages and the like of rows, and what is worked
+ * out from them. A share, a running total, a step that leaves a filter out
+ * (`of_all`), a latest day and anything this reading does not model do not say so.
+ * `listed`: some list of rows is behind the number, so the api does not refuse
+ * every one (NO_LIST).
+ */
+export function rowFacts(plan: RowPlan): { own: boolean; listed: boolean } {
+  const parts = plan.kind === "whole" ? [plan.part] : plan.parts;
+  return {
+    own: parts.every(
+      (part) =>
+        part.kind === "list" &&
+        part.number === part.aql &&
+        part.pins.length === 0,
+    ),
+    listed: parts.some((part) => part.kind === "list"),
+  };
+}
+
 /** Every join one of these sets, or null where one of them cannot be read. */
 const bothOf = (lists: readonly (ModelPair[] | null)[]): ModelPair[] | null =>
   lists.reduce((all, each) => all && each && [...all, ...each], []);
