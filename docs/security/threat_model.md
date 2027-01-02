@@ -1762,7 +1762,9 @@ file and grants no read or write operation.
   itself, so the host trusts none of it. It reads a key, as text of at most 10,000 characters,
   and two finite numbers, and nothing else that is sent: no label, item or address. It asks
   for a press as `block.choose` does, the reader's latest and in that drawing, and one press
-  opens one thing. The table looks the key up among the rows it gave this drawing, by exact
+  opens one thing. Unlike a choice it does not wait until the click that brought the reader to
+  the page has lapsed: that click was made before this drawing was there, so it is never a press
+  in it, and only a press heard in this drawing opens the menu. The table looks the key up among the rows it gave this drawing, by exact
   match, and answers false for any other, for one that two of its rows share, for a row whose
   value came masked or withheld, and while the rows of another split are read. The place is
   clamped to what of the drawing's frame is in the window, and a frame wholly outside it opens

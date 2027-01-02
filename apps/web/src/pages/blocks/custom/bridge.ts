@@ -915,7 +915,10 @@ export function blockPlugin(
         // row. The frame says which row and where, and nothing else of it is read:
         // the host finds the key among the rows it gave this block, keeps the
         // place inside the frame and writes every item itself. It opens on the
-        // reader's own press in this drawing, one press for one thing.
+        // reader's own press in this drawing, one press for one thing. It does not
+        // wait for the arrival click to lapse (pastArrival): a press heard in this
+        // drawing came after that click, and a menu refused for it would leave the
+        // reader with none, as the frame has kept the browser's own away.
         menu: {
           frame: true,
           handler: (request: unknown) => {
@@ -923,7 +926,7 @@ export function blockPlugin(
             if (row === undefined)
               throw forbidden("A menu needs a row's key and a place");
             if (showMenu === undefined) return false;
-            if (!arrived() || !pressed() || latest === undefined)
+            if (!pressed() || latest === undefined)
               throw forbidden(
                 "A row's menu opens only on the reader's own press",
               );

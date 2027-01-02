@@ -128,6 +128,17 @@ it("opens no menu without the reader's own press in that drawing, and one for ea
   expect(menu).toHaveBeenCalledTimes(1);
 });
 
+it("opens for a press in the drawing while the click that brought the reader still counts, and not for that click", async () => {
+  vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+  const menu = vi.fn<DrawnMenu>(() => true);
+  const { ask, press } = drawing(menu);
+  const row = { key: "DK", x: 5, y: 5 };
+  await expect(ask(row)).rejects.toThrow("the reader's own press");
+  expect(menu).not.toHaveBeenCalled();
+  await press();
+  await expect(ask(row)).resolves.toBe(true);
+});
+
 it("spends the press on a key the block was never given", async () => {
   const menu = vi.fn<DrawnMenu>((key) => key === "DK");
   const { ask, press } = drawing(menu);
