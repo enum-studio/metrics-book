@@ -445,27 +445,7 @@ it("puts late items after the others, and no item twice", () => {
   expect(focused()).toBe("Preview rows");
 });
 
-it("stays, and takes the focus back, when the press that asked for it is told late", () => {
-  vi.useFakeTimers();
-  vi.spyOn(document, "hasFocus").mockReturnValue(true);
-  framed({ x: 10, y: 10 });
-  const leave = () => {
-    (document.activeElement as HTMLElement).blur();
-    act(() => {
-      window.dispatchEvent(new Event("blur"));
-      vi.advanceTimersByTime(20);
-    });
-  };
-  leave();
-  expect(focused()).toBe("Trace path");
-  // Later it is the reader's next press in a drawing, and the menu goes.
-  vi.advanceTimersByTime(SETTLE_MS);
-  leave();
-  expect(menu()).toBeNull();
-});
-
 it("closes at once when the reader goes to another window", () => {
-  vi.spyOn(document, "hasFocus").mockReturnValue(false);
   framed({ x: 10, y: 10 });
   act(() => {
     window.dispatchEvent(new Event("blur"));

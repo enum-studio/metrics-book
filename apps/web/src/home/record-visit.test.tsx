@@ -6,6 +6,7 @@ import type * as apiClient from "../api/client";
 import { meQuery } from "../shell/theme";
 import { viewingQuery } from "../shell/viewing";
 import { ownHomeQuery } from "../api/curation";
+import { pageQuery } from "../pages/data";
 import { useRecordVisit } from "./record-visit";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -57,12 +58,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Visit(props: { target: string; settled: boolean }) {
-  useRecordVisit("metric", props.target, props.settled);
+type Kind = Parameters<typeof useRecordVisit>[0];
+function Visit(props: { kind: Kind; target: string; settled: boolean }) {
+  useRecordVisit(props.kind, props.target, props.settled);
   return null;
 }
 
-function mount(fill: (client: QueryClient) => void) {
+function mount(fill: (client: QueryClient) => void, kind: Kind = "metric") {
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
   });
@@ -72,7 +74,7 @@ function mount(fill: (client: QueryClient) => void) {
     await act(async () => {
       root?.render(
         <QueryClientProvider client={client}>
-          <Visit {...props} />
+          <Visit kind={kind} {...props} />
         </QueryClientProvider>,
       );
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -126,6 +128,52 @@ it("records an earlier target again when the page goes back to it, and marks the
     { kind: "metric", target: "shop.net_sales" },
   ]);
   expect(home?.getQueryState(ownHomeQuery.queryKey)?.isInvalidated).toBe(true);
+});
+
+it("puts a page first in the recents at once, and adds one the home has not read", async () => {
+  const item = (target: string) => ({
+    kind: "page" as const,
+    target,
+    label: target,
+    href: `/pages/${target}`,
+    link_target: null,
+    at: "2026-12-01T12:00:00Z",
+  });
+  let home: QueryClient | undefined;
+  const render = mount((client) => {
+    asSelf(client);
+    client.setQueryData(ownHomeQuery.queryKey, {
+      sections: [],
+      fallback: true,
+      next_cursor: null,
+      recent: { items: [item("orders/new"), item("orders/late")] },
+    });
+    for (const [path, parameter] of [
+      ["front", null],
+      ["products/shoes", { name: "product", value: "shoes" }],
+    ] as const)
+      client.setQueryData(pageQuery(path).queryKey, {
+        path,
+        title: "Front",
+        parameter,
+      } as never);
+    home = client;
+  }, "page");
+  const recents = () =>
+    home
+      ?.getQueryData(ownHomeQuery.queryKey)
+      ?.recent?.items.map(({ target, label }) => [target, label]);
+  await render({ target: "orders/late", settled: true });
+  expect(recents()?.[0]).toEqual(["orders/late", "orders/late"]);
+  expect(recents()).toHaveLength(2);
+  await render({ target: "front", settled: true });
+  // The api lists no entity page, so none shows until the next read drops it.
+  await render({ target: "products/shoes", settled: true });
+  expect(recents()).toEqual([
+    ["front", "Front"],
+    ["orders/late", "orders/late"],
+    ["orders/new", "orders/new"],
+  ]);
 });
 
 it("records nothing while viewing as someone", async () => {

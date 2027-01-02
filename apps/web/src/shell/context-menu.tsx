@@ -345,24 +345,8 @@ export function ContextMenu({
     const resized = () => {
       close.current(focused());
     };
-    // Another window took focus: it does not come back here on its own. The
-    // press in a drawing that asked for this menu moves the focus into the
-    // drawing's frame, and the browser may tell this window of that only once
-    // the menu stands: then the menu stays, and takes the focus back.
-    let turn = 0;
+    // Another window took focus: it does not come back here on its own.
     const gone = () => {
-      if (performance.now() < settled.current && document.hasFocus()) {
-        cancelAnimationFrame(turn);
-        turn = requestAnimationFrame(() => {
-          const held = menu.current?.querySelector<HTMLElement>(
-            "[role=menuitem]:focus",
-          );
-          (
-            held ?? menu.current?.querySelector<HTMLElement>("[role=menuitem]")
-          )?.focus({ preventScroll: true });
-        });
-        return;
-      }
       close.current(false);
     };
     document.addEventListener("pointerdown", outside, true);
@@ -371,7 +355,6 @@ export function ContextMenu({
     window.addEventListener("resize", resized);
     window.addEventListener("blur", gone);
     return () => {
-      cancelAnimationFrame(turn);
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("wheel", away, true);

@@ -47,7 +47,7 @@
       }
     },
     "compact": {
-      "description": "A narrow column of icons. Every group is open, and tabs, counts of entries and the catalog's panels are left out.",
+      "description": "A narrow column of icons. Every group is open, and tabs, counts of entries, what was opened last and the catalog's panels are left out. A folder still folds.",
       "type": "boolean"
     },
     "place": {
@@ -68,7 +68,15 @@
       "description": "The lists the project puts first, in this order. The others follow in their usual order.",
       "type": "array",
       "items": {
-        "enum": ["search", "teams", "home", "space", "groups", "resources"]
+        "enum": [
+          "search",
+          "teams",
+          "home",
+          "space",
+          "recent",
+          "groups",
+          "resources"
+        ]
       },
       "uniqueItems": true
     }
@@ -176,6 +184,56 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/entry"
+          }
+        },
+        "folder": {
+          "description": "The id of the folder of its group the entry stands in. Those of one folder follow each other.",
+          "type": "string",
+          "minLength": 1
+        },
+        "folders": {
+          "description": "The folders of a group, in the order their entries stand. The group's entries list everything in them, folded or not, so a drawing that knows no folders shows every page.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/folder"
+          }
+        }
+      }
+    },
+    "folder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "icon", "open"],
+      "properties": {
+        "id": {
+          "description": "What mb.fold takes. No entry has it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "open": {
+          "description": "Whether its entries are drawn, also in compact mode.",
+          "type": "boolean"
+        },
+        "current": {
+          "description": "What is open is one of its entries, or inside one.",
+          "const": "parent"
+        },
+        "dot": {
+          "description": "It is folded, and something inside has a count: a mark, with its words for a screen reader. Never in compact mode, which has no counts.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["says"],
+          "properties": {
+            "says": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         }
       }

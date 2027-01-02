@@ -105,6 +105,39 @@ export const SHELL: Shell = {
   })),
 };
 
+const ORDERS = { name: "Orders", icon: "package" };
+const SUPPLIERS = { name: "Suppliers" };
+const [SUPPLY, ...OTHERS] = SHELL.groups;
+/** The same project with folders in Supply, and a folder of the same name in another group. */
+export const FOLDERED: Shell = {
+  ...SHELL,
+  groups: [
+    {
+      name: "Supply",
+      teams: ["supply"],
+      pages: [
+        page("front", "Front"),
+        page("orders/late", "Late orders", { folder: ORDERS }),
+        page("orders/new", "New orders", {
+          folder: ORDERS,
+          subpages: [
+            { path: "orders/new/today", title: "New today", tab: "Today" },
+          ],
+        }),
+        ...(SUPPLY?.pages ?? []).map((entry) => ({
+          ...entry,
+          folder: SUPPLIERS,
+        })),
+      ],
+    },
+    {
+      name: "Shops",
+      pages: [page("shops/orders", "Shop orders", { folder: ORDERS })],
+    },
+    ...OTHERS,
+  ],
+};
+
 export const SPACE: NonNullable<NavInput["space"]> = {
   folders: [
     { id: "f1", name: "Mine", parent_id: null, position: 0 },

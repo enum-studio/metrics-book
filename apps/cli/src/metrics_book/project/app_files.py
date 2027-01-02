@@ -33,7 +33,7 @@ from metrics_book.project.apps import FILE as FRONTENDS_FILE
 from metrics_book.project.apps import bare_origin
 from metrics_book.project.goals import _team_roles
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.pages import load_shell
+from metrics_book.project.pages import load_shell, menu_entries
 from metrics_book.project.parts import EVERYONE_ROLE, FRONT_SCREENS, app_screen
 from metrics_book.project.policy_tags import (
     dbt_columns,
@@ -1044,10 +1044,10 @@ def _shell_problems(root: Path, apps: Sequence[AppFile]) -> Iterator[AppFileProb
     by_name = {app.name: app for app in apps}
     path = root / "shell.yml"
     for i, group in enumerate(load_shell(root).get("groups", [])):
-        for j, entry in enumerate(group["pages"]):
+        for place, entry, _ in menu_entries(group):
             if not isinstance(entry, dict) or entry.get("app", GOALS) == GOALS:
                 continue
-            where = ("groups", i, "pages", j)
+            where = ("groups", i, *place)
             app = by_name.get(entry["app"])
             if app is None:
                 yield AppFileProblem(

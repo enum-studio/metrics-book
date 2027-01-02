@@ -37,6 +37,7 @@ import { NewFolder } from "../saved/new-folder";
 import { savedQuery } from "../saved/queries";
 import { useOwnSpace } from "../space/rail";
 import type { Brand } from "./brand";
+import { useFolderFolds } from "./folder-folds";
 import { navIcon } from "./nav-icons";
 import { navChoice } from "./nav-contract/choice";
 import { navObject, type NavInput } from "./nav-contract/nav-object";
@@ -303,6 +304,7 @@ export function useNavigation(
   const folder = (search as { folder?: unknown }).folder;
   const page = useOpenPage();
   const folds = useSubPageFolds();
+  const folderFolds = useFolderFolds();
   const navigate = useNavigate();
   const reads =
     ownSpace &&
@@ -329,6 +331,7 @@ export function useNavigation(
       `space:${viewer}:${id}`,
     ]),
     ["core:loose", `space:${viewer}:loose`],
+    ["core:recent", `recent:${viewer}`],
     ...guidesOf(shell).map(({ key }): [string, string] => [
       `guides:${key}`,
       `guides:${viewer}:${key}`,
@@ -349,6 +352,7 @@ export function useNavigation(
     askedTeam: homeTeam,
     home,
     open,
+    folds: folderFolds.folds,
     path: address,
     folder: typeof folder === "string" ? folder : undefined,
     entity: page && { path: page.path, parameter: page.parameter },
@@ -356,6 +360,7 @@ export function useNavigation(
     place,
     beside,
     space: own,
+    recent: home?.recent?.items.filter(({ kind }) => kind === "page"),
   };
   const counts = useCounts(
     navObject(input),
@@ -376,6 +381,7 @@ export function useNavigation(
       const name = preferences.find(([each]) => each === id)?.[1];
       if (name !== undefined)
         saveRailPreference(name, unfolded ? "" : "closed");
+      else if (id.startsWith("folder:")) folderFolds.set(id, unfolded);
       else if (id.startsWith("page:")) folds.set(id.slice(5), unfolded);
     },
     team: (team) => {

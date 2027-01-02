@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { navPolicy } from "../../../../api/src/spa/nav-frame-policy";
 import { NO_LOOK } from "../../pages/blocks/custom/look";
-import { flat, input } from "../nav-contract/fixture";
+import { flat, FOLDERED, input } from "../nav-contract/fixture";
 import { navObject } from "../nav-contract/nav-object";
 import type { NavObject } from "../nav-contract/types";
 import { framed } from "./fixture";
@@ -162,12 +162,33 @@ describe("an ask", () => {
     ["a team it was not given", { do: "team", id: "board" }],
     ["a fold of what does not fold", { do: "fold", id: "home", open: true }],
     ["a fold with no answer", { do: "fold", id: "group:Everyone" }],
+    [
+      "a fold of a folder it was not given",
+      { do: "fold", id: "folder:Supply/Takeover%20plans", open: true },
+    ],
     ["a width with no answer", { do: "compact", compact: "yes" }],
     ["another act", { do: "query", id: "home" }],
     ["no act", "home"],
     ["nothing", null],
   ])("refuses %s", (_what, request) => {
     expect(actOf(nav, request)).toBeUndefined();
+  });
+
+  it("folds a folder it was given by its id alone, and opens nothing by it", () => {
+    const foldered = navObject(input({ shell: FOLDERED, team: "supply" }));
+    const id = "folder:Supply/Suppliers";
+    expect(actOf(foldered, { do: "fold", id, open: true })).toEqual({
+      do: "fold",
+      id,
+      open: true,
+    });
+    for (const request of [
+      { do: "fold", id: "Suppliers", open: true },
+      { do: "fold", id: "folder:Supply/Takeover%20plans", open: true },
+      { do: "fold", id, open: "yes" },
+      { do: "go", id },
+    ])
+      expect(actOf(foldered, request)).toBeUndefined();
   });
 
   it("refuses a tool of the list that the object lacks", () => {

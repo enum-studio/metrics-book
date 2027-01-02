@@ -86,8 +86,9 @@ const imagesQuery = (brand: NavBrand) =>
 function iconNames(nav: NavObject): string[] {
   const names = new Set(Object.keys(EXTRA_ICONS));
   const add = (entries: readonly NavEntry[]) => {
-    for (const { icon, entries: inside } of entries) {
+    for (const { icon, entries: inside, folders = [] } of entries) {
       if (icon !== undefined) names.add(icon);
+      for (const folder of folders) names.add(folder.icon);
       add(inside ?? []);
     }
   };

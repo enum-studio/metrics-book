@@ -50,7 +50,7 @@ from metrics_book.project.codeowners import (
     read_ownership,
 )
 from metrics_book.project.domain_exposure import POLICIES
-from metrics_book.project.pages import load_shell
+from metrics_book.project.pages import load_shell, menu_entries
 from metrics_book.project.parts import app_screen
 from metrics_book.semantic_rules.aml import AmlReadError, read_repo
 from metrics_book.semantic_rules.rules import Problem
@@ -125,7 +125,7 @@ def _has_app_files(home: Path) -> bool:
     return any(map(app_screen, shell.get("parts", {}).values())) or any(
         isinstance(entry, dict) and entry.get("app", GOALS) != GOALS
         for group in shell.get("groups", [])
-        for entry in group["pages"]
+        for _, entry, _ in menu_entries(group)
     )
 
 

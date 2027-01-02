@@ -44,6 +44,8 @@ export type ShellPage = Exclude<
   Shell["groups"][number]["pages"][number],
   ShellAppEntry
 >;
+/** The folder of its group an entry stands in. */
+export type MenuFolder = NonNullable<ShellPage["folder"]>;
 /** A page's sub page in the shell: its own address, title and tab label. */
 export type SubPage = ShellPage["subpages"][number];
 export type Page =

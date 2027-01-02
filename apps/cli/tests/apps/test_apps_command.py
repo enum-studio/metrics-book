@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from metrics_book.cli import app
 from metrics_book.output import codes
 from metrics_book.project import FORMAT
+from metrics_book.project.app_files import app_file_problems, load_app_files
 
 APP: dict[str, Any] = {
     "label": "Purchasing",
@@ -90,6 +91,25 @@ def test_an_app_is_served_until_its_own_section_is_off(root: Path) -> None:
     text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
     assert "In the sidebar (off in shell.yml): not listed in shell.yml" in text
     assert "turns apps off" in CliRunner().invoke(app, ["apps", "list"]).stdout
+
+
+def test_an_app_in_a_folder_is_found_there(root: Path) -> None:
+    listed = {"app": "purchasing", "screen": "orders"}
+    group = {"name": "Supply", "pages": [{"folder": "Buying", "pages": [listed]}]}
+    (root / "shell.yml").write_text(yaml.safe_dump({"groups": [group]}))
+
+    assert run("show", "purchasing")["sidebar"] == [
+        {"group": "Supply", "folder": "Buying", "screen": "orders"}
+    ]
+    text = CliRunner().invoke(app, ["apps", "show", "purchasing"]).stdout
+    assert "Supply, folder Buying" in text
+
+    listed["screen"] = "ordres"
+    (root / "shell.yml").write_text(yaml.safe_dump({"groups": [group]}))
+    found = app_file_problems(root, load_app_files(root), [])
+    assert [p.where for p in found if p.code == codes.APPS_UNKNOWN_SCREEN] == [
+        ("groups", 0, "pages", 0, "pages", 0, "screen")
+    ]
 
 
 def test_show_says_who_can_do_what_and_what_is_not_served(root: Path) -> None:

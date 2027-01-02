@@ -124,10 +124,12 @@ type ShellGroup = Shell["groups"][number];
 /**
  * The definition of the page the address opens, once the page has read it: it
  * names the entity page, such as products/[product], an entity's address opens.
+ * Null where it could not be read, so its address opens no page.
  */
 export function useOpenPage() {
   const { _splat: path = "" } = useParams({ strict: false });
-  return useQuery({ ...pageQuery(path), enabled: false }).data;
+  const { data, isError } = useQuery({ ...pageQuery(path), enabled: false });
+  return data ?? (isError ? null : undefined);
 }
 
 /**

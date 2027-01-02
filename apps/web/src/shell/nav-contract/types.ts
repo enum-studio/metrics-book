@@ -72,6 +72,7 @@ export const NAV_LISTS = [
   "teams",
   "home",
   "space",
+  "recent",
   "groups",
   "resources",
 ] as const;
@@ -97,6 +98,28 @@ export type NavCount =
       title?: string;
     };
 
+/**
+ * A folder of a group: some of its entries under one name that opens and
+ * closes. It is no entry and holds none itself: each entry names the folder it
+ * stands in, and a group's `entries` list every one of them, folded or not. So
+ * a drawing that knows no folders still shows every page.
+ */
+export type NavFolder = {
+  id: string;
+  label: string;
+  /** A lucide icon's name. */
+  icon: string;
+  /** Whether its entries are drawn. Also compact mode folds them. */
+  open: boolean;
+  /** What is open is one of its entries, or inside one. */
+  current?: "parent";
+  /**
+   * It is folded, and something inside has a count: a mark, with its words. Never
+   * in compact mode, which has no counts.
+   */
+  dot?: { says: string };
+};
+
 export type NavEntry = {
   id: string;
   kind: NavEntryKind;
@@ -117,6 +140,10 @@ export type NavEntry = {
   /** A word to know before it is opened, drawn at the end of the row: Paused. */
   note?: string;
   entries?: NavEntry[];
+  /** The id of the folder of its group it stands in. Those of one folder follow each other. */
+  folder?: string;
+  /** The folders of a group, in the order their entries stand. */
+  folders?: NavFolder[];
 };
 
 export type NavTool = {
@@ -164,7 +191,8 @@ export type NavObject = {
   tools: NavTool[];
   /**
    * A narrow column of icons. The object is already resolved for it: every group
-   * is open, and tabs, counts of entries and the catalog's panels are left out.
+   * is open, and tabs, counts of entries, what was opened last and the catalog's
+   * panels are left out. A folder still folds, so its icon can stand for its pages.
    */
   compact: boolean;
   place: NavPlace;
@@ -229,7 +257,17 @@ export const FIELDS = {
     count: "optional",
     note: "optional",
     entries: "optional",
+    folder: "optional",
+    folders: "optional",
   } satisfies Fields<NavEntry>,
+  folder: {
+    id: "required",
+    label: "required",
+    icon: "required",
+    open: "required",
+    current: "optional",
+    dot: "optional",
+  } satisfies Fields<NavFolder>,
   tool: {
     id: "required",
     label: "required",

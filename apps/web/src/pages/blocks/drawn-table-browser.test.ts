@@ -529,8 +529,8 @@ it.each([900, 1280])(
       "Show over time",
       "Show the rows behind Net sales",
     ]);
-    // The press moves the focus into the frame, which the browser may tell the
-    // page after the menu opened: it stays, and the keyboard is in it.
+    // The press moved the focus into the frame before the menu opened: it
+    // stays, and the keyboard is in it.
     await page.waitForTimeout(700);
     expect(
       await menu
