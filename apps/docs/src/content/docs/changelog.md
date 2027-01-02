@@ -7,7 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **Right-click a row of a table to see what you can do with it.** A small menu opens its page, splits it, shows it over time, lists the rows behind a number, or filters the whole page to it. The trend and the split open in a sheet at the side, with the page's filters, period and comparison. The menu key, a held finger and, on a phone, a button at the end of the row's name open it too. It holds only what works for that row, and a project declares nothing. [Open a row's menu](/docs/guides/pages/#open-a-rows-menu).
+- **Upgrade notes.** Every table gets the menu. Write `menu: false` on one that should keep the browser's own. A table a script draws gets it once the script marks each row with its key, `data-mb-key` (drawing contract 1.10); until then it works as before.
 
 ## 0.10.1 (2027-01-01)
 

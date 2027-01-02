@@ -100,9 +100,17 @@ the entry it belongs to. It does not go beside `link`, which opens a page
 instead (`pages.click_filter_with_link`). A press only narrows to a row the
 reader already sees; a row with no value or a masked one has no button, so a
 hash or a withheld value never reaches the address or another page's filter, and
-the rows behind its numbers still open. A drawn table (`draw`) does not offer it
-yet. One that listens and has `link` opens a row's page with `mb.open(key)`
+the rows behind its numbers still open. A drawn table (`draw`) has no such press; its
+row menu, below, sets the filter. One that listens and has `link` opens a row's page with `mb.open(key)`
 (`Anfra.block.open(key)` in the SDK) on the reader's own press.
+
+Every table has a row menu, and nothing declares it: a right click, the menu key, a held finger or a phone's
+button opens what works for that row. That is its `link` or `open` target, a split, a trend, the rows behind a
+number and the page narrowed to it. It splits by the table's `breakdown` in place, and in a sheet at the side by up
+to four fields of the page's other filters. Narrowing needs a page filter on the `rows` dimension, not `filter:`,
+and works beside `link`. To put more in it, list a filter or add a `breakdown`; never build a menu. A masked row
+gets no sheet, rows or filter; parts, pivots, maps, prints, files and `get_page` have no menu. `menu: false` turns
+it off. A drawn table has it where its script marks its rows (`page-scripts.md`).
 
 `open: {app: purchasing, name: supplier}` on a table makes a row's name a link
 into an app: the entry under `opens` in `apps/purchasing.yml`, with the row's key

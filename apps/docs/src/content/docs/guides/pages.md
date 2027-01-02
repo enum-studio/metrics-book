@@ -975,8 +975,27 @@ sections:
 - With a list of `rows`, write `filter` in the entry it belongs to, such as `{dimension: dim_markets.market_name, button: Market, filter: market}`.
 - A row either opens an entity Page or narrows this one: `filter` beside `link` is refused (`pages.click_filter_with_link`).
 - A press only narrows, to a row the reader already sees. A row with no value, or whose value is masked for the reader, has no button. The rows behind a number still open as before.
-- A drawn table (`draw`) does not offer it yet. One that listens with `mb.onData` and has a `link` opens a row's Page with `mb.open(key)` (`Anfra.block.open(key)` in the SDK) when the reader presses.
+- A drawn table (`draw`) has no such press; its [row menu](#open-a-rows-menu) sets the filter. One that listens with `mb.onData` and has a `link` opens a row's Page with `mb.open(key)` (`Anfra.block.open(key)` in the SDK) when the reader presses.
 - In an HTML report the same idea is `app.mapCrossFilter`, as `mb help reports` describes.
+
+## Open a row's menu
+
+A right click on a table's row opens a small menu, headed by the row's name, with what that row can do. The menu key and Shift and F10 open it for the keyboard, a held finger opens it on a touch screen, and on a phone each row has a button at the end of its name. You declare nothing: the menu comes from what the table and the Page already say.
+
+| Item | When it is there |
+|---|---|
+| Open | The table has a `link` or an `open` the reader may use. |
+| Split by | The table has a `breakdown`, which opens in place, or the Page lists other filters on fields the table's dataset can split by. At most four of those, which open in a sheet at the side. |
+| Show over time | The table has a metric with a date. |
+| Show the rows behind | The number under the pointer, or the row's first number, opens its rows. |
+| Filter the page to | The Page lists a filter on the `rows` dimension. The table needs no `filter:`, and it works beside `link`. |
+
+- The sheet at the side follows the Page's filters, period and comparison, and adds the row. It has the table's metrics to choose from. It shows nothing the reader could not see by filtering the Page.
+- An item that cannot work for a row is left out. A row with no items keeps the browser's own menu, and so do a link other than the row's own, a field and selected text.
+- A row whose value is masked or withheld offers no sheet, rows or filter.
+- A drawn table (`draw`) has the menu where its script marks each row it draws with the row's key: `line.dataset.mbKey = String(row[data.key])`. It works from drawing contract 1.10. The script sends only the key and the place; the Page writes every item.
+- The parts under an opened row, a pivot and a map have no menu. Nor does a print, a file, a picture or `get_page`.
+- Write `menu: false` on a table to keep the browser's own menu on its rows.
 
 ## Show places on a map
 

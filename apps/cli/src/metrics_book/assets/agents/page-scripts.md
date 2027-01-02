@@ -92,6 +92,11 @@ keyboard, call it when a mark takes the focus. A screen reader does not hear the
 each mark an `aria-label` with the same words. Take your own box out when you use it, or both
 show; a box a script draws in its own frame works as before.
 
+In a drawn `table`, mark the element that draws a row with its key, `line.dataset.mbKey = String(row[data.key])`,
+and the table's own row menu opens there (from contract 1.10; `page-tables.md`). It may be a `tr`, a `div` or
+an SVG `g`; give it `tabIndex = 0` when nothing in it takes the focus. Listen for no right click and draw no menu
+of your own: the page writes every item, and a key that is none of the table's rows opens nothing.
+
 `mb blocks list --json` states the contract under `drawing`. Use `custom: {script: step_chart, datasets: [sales]}`
 for SDK queries on named datasets. Scripts run in the report frame without
 credentials. `Anfra.block` carries data, filters, the parameter and width;
