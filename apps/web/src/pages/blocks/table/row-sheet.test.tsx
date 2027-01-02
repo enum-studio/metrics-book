@@ -137,7 +137,11 @@ const described = {
   values: { date: "orders.ordered_on" },
   row: { own: true, listed: true },
 };
-const DESCRIPTORS = { "shop.sales": described, "shop.orders": described };
+const DESCRIPTORS = {
+  "shop.sales": described,
+  "shop.orders": described,
+  "stock.orders": described,
+};
 const ANSWER: TableAnswer = {
   rows: [
     { "partners.country": "DK", sales: 30, orders: 3 },
@@ -446,14 +450,70 @@ it("counts only what the column counts", async () => {
     expect(aql).toContain("orders.channel == 'web'");
 });
 
-it("reads every date for a table that does, and says no period for its parts", async () => {
-  const undated = { ...ANSWER.behind, dates: { shop: null } };
+it.each([
+  ["without a period", { period: false }],
+  // Its first metric has no date, so the table read this one over every date too.
+  ["whose dates the build found to be all", { dates: "all" }],
+])(
+  "reads every date for a table %s, and says no period for its parts",
+  async (_, every) => {
+    const undated = { ...ANSWER.behind, dates: { shop: null } };
+    const inputs = { ...INPUTS, ...every };
+    const answer = { ...ANSWER, behind: undated } as TableAnswer;
+    await choose("Split by channel", answer, { inputs });
+    expect(served.asked).toHaveLength(1);
+    expect(served.asked[0]?.aql).not.toContain("ordered_on");
+    expect(sheet().textContent).toContain("All dates");
+    expect(sheet().textContent).not.toMatch(/20\d\d/u);
+    close();
+    // No change beside it, and still no parts that each repeat the whole.
+    served.warnings = [
+      {
+        code: "breakdown_not_applied",
+        metric: "sales",
+        field: "orders.channel",
+        suggestion: "",
+      },
+    ];
+    await choose("Split by channel", answer, { inputs });
+    expect(sheet().querySelector("[data-refusal]")).not.toBeNull();
+  },
+);
+
+it("names each number by what finds its rows, where two rows share a value", async () => {
+  const stock = { metric: "orders", dataset: "stock" };
+  const of = (channel: string, sales: number) => ({
+    "partners.country": "DK",
+    "orders.channel": channel,
+    sales,
+    orders: 3,
+  });
   await choose(
-    "Split by channel",
-    { ...ANSWER, behind: undated } as TableAnswer,
-    { inputs: { ...INPUTS, period: false } },
+    "Show over time",
+    {
+      ...ANSWER,
+      rows: [of("Web", 30), of("Store", 20)],
+      behind: {
+        dataset: "shop",
+        dates: { shop: "orders.ordered_on", stock: "orders.ordered_on" },
+        groups: ["partners.country", "orders.channel"],
+        blank: [],
+      },
+    },
+    { inputs: { ...INPUTS, columns: [INPUTS.columns[0], stock] } },
   );
-  expect(served.asked).toHaveLength(1);
-  expect(served.asked[0]?.aql).not.toContain("ordered_on");
-  expect(sheet().textContent).toContain("All dates");
+  expect(sheet().querySelector("h2")?.textContent).toBe("DK, Web");
+  expect(held()[0]).toMatchObject({
+    "partners.country": ["DK"],
+    "orders.channel": ["Web"],
+  });
+  // Another dataset's number is joined on the first value alone: both rows show it.
+  served.asked.length = 0;
+  await act(async () => {
+    [...sheet().querySelectorAll<HTMLElement>("[role=tab]")].at(-1)?.click();
+    await Promise.resolve();
+  });
+  await settle();
+  expect(sheet().querySelector("h2")?.textContent).toBe("DK");
+  expect(held()[0]).not.toHaveProperty(["orders.channel"]);
 });

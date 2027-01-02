@@ -1,5 +1,4 @@
 import {
-  tableDatesText,
   tableSortName,
   type FigureFilter,
 } from "@metrics-book/charts/page-queries";
@@ -52,7 +51,9 @@ export type RowSheetMetric = {
   };
   /** The column's heading. */
   name: string;
-  /** It has a date, so it can be read over time. */
+  /** What the row is called that `filters` find. */
+  row: string;
+  /** The table reads it on a date, over the page's period: a line can, and its parts do. */
   dated: boolean;
   /** Its dataset is the one the table's rows are of. */
   main: boolean;
@@ -64,7 +65,6 @@ export type RowSheetMetric = {
 
 /** One row's trend, or its parts by a dimension. */
 export type RowSheetView = {
-  name: string;
   by?: RowSplit;
   metrics: readonly RowSheetMetric[];
   /** The metric it opens on, by `id`: the first without one. */
@@ -138,16 +138,14 @@ function RowTrend({
  * its line over the page's period or its parts by another dimension.
  */
 export default function RowSheet({
-  name,
   by,
   metrics,
   start,
   filters,
-  inputs,
   close,
   ...props
 }: RowSheetView &
-  Pick<BlockProps, "filters" | "parameter" | "theme" | "inputs"> & {
+  Pick<BlockProps, "filters" | "parameter" | "theme"> & {
     close: () => void;
   }) {
   const [chosen, setChosen] = useState(() =>
@@ -169,24 +167,23 @@ export default function RowSheet({
     },
   };
   const key = JSON.stringify([metric.id, metric.entry.dataset]);
-  const undated = tableDatesText(inputs) !== undefined;
   const column = {
     ...metric.entry,
     // Without a period there is nothing to compare with.
-    ...(!undated && { change: "percent" }),
+    ...(metric.dated && { change: "percent" }),
   };
   const [, sorted] = columnsOf({ rows: by?.field, columns: [column] });
   return (
     <SideSheet
-      label={`${name}: ${by === undefined ? "over time" : `by ${by.words}`}`}
+      label={`${metric.row}: ${by === undefined ? "over time" : `by ${by.words}`}`}
       heading={by === undefined ? "Over time" : `By ${by.words}`}
       opener={null}
       onClose={close}
     >
       <div className="grid gap-4" data-row-sheet={by?.field ?? "trend"}>
         <div>
-          <h2 className="text-heading break-words">{name}</h2>
-          {(by === undefined || !undated) && (
+          <h2 className="text-heading break-words">{metric.row}</h2>
+          {metric.dated && (
             <PeriodCaption
               range={filters.range}
               comparison={filters.comparison}
@@ -233,13 +230,14 @@ export default function RowSheet({
                 columns: [column],
                 sort: sorted === undefined ? undefined : tableSortName(sorted),
                 // One split, so an answer that repeats the row's whole number
-                // for every part is refused (`unappliedTableSplit`).
+                // for every part is refused (`unappliedTableSplit`), also where
+                // no change beside the number asks for it.
                 splits: [{ rows: by.field }],
                 page_size: 10,
                 csv: false,
                 menu: false,
-                ...(inputs.period === false && { period: false }),
-                ...(inputs.dates !== undefined && { dates: inputs.dates }),
+                // Its table read it over every date, whatever date the metric has.
+                ...(!metric.dated && { period: false }),
               }}
             />
           )}

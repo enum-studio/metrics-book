@@ -336,6 +336,7 @@ const numbers = (asked: Partial<RowsAsked> = {}) => {
     reach,
     behind: () => null,
     descriptors: DESCRIPTORS,
+    called: () => "",
     undated: false,
     ...asked,
   });
@@ -358,6 +359,78 @@ it("reads no metric in the sheet on another date than the table's", () => {
   expect(numbers({ descriptors, undated: true }).names()[0]).toContain(
     "orders",
   );
+});
+
+it.each<Inputs>([{ period: false }, { dates: "all" }])(
+  "offers no line for a table that reads every date (%j)",
+  async (every) => {
+    await show({ inputs: { ...INPUTS, ...every } });
+    rightClick(row(0));
+    // The line would be of the page's period, and the row's number is not.
+    expect(items()).toEqual([
+      "Split by channel",
+      "Show the rows behind Sales",
+      "Filter the page to DK",
+    ]);
+  },
+);
+
+it("names the whole row where two of them share its first value", async () => {
+  const sold = (country: string, channel: string, sales: number) => ({
+    "partners.country": country,
+    "orders.channel": channel,
+    sales,
+  });
+  await show({
+    answer: {
+      ...ANSWER,
+      rows: [sold("DK", "Web", 30), sold("DK", "Store", 20)],
+      behind: {
+        dataset: "shop",
+        dates: { shop: ORDERED },
+        groups: ["partners.country", "orders.channel"],
+        blank: [],
+      },
+    },
+  });
+  for (const [at, name] of ["DK, Web", "DK, Store"].entries()) {
+    rightClick(row(at));
+    expect(
+      document.querySelector("[role=menu]")?.getAttribute("aria-label"),
+    ).toBe(`Actions for ${name}`);
+    // The page's filter holds the first value alone, and says so.
+    expect(items()).toContain("Filter the page to DK");
+  }
+});
+
+it("reads no table again for what its menus learn late", () => {
+  const key = (descriptors: Record<string, PageMetricDescriptor>) =>
+    JSON.stringify(
+      tableQuery(
+        INPUTS,
+        filtersFor({}),
+        null,
+        undefined,
+        "person:viewer",
+        descriptors,
+      ).queryKey,
+    );
+  const unread = { ...metric(ORDERED, null), row_unread: true as const };
+  expect(key({ "shop.sales": metric(ORDERED) })).toBe(
+    key({ "shop.sales": unread }),
+  );
+  expect(key({ "shop.sales": metric("orders.paid_on") })).not.toBe(
+    key({ "shop.sales": unread }),
+  );
+  // The page's answer is not put back after a reload, which asks again.
+  const keep = pageQuery(PAGE.path).meta?.["keep"] as (
+    page: unknown,
+  ) => boolean;
+  const answer = (one: PageMetricDescriptor) => ({
+    metric_descriptors: { items: { "shop.sales": one } },
+  });
+  expect(keep(answer(unread))).toBe(false);
+  expect(keep(answer(metric(ORDERED, null)))).toBe(true);
 });
 
 it("leaves out a number that is the same in every row, asked once for each column", () => {

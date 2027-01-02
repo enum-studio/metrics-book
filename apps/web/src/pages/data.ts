@@ -94,11 +94,15 @@ export const pageQuery = (
 ) =>
   queryOptions({
     queryKey: ["pages", "page", path],
-    // A check of a live part that failed is asked again by a reload, so that
-    // answer is not put back from the last document.
+    // A check of a live part that failed, and what a row's menu may lead to that
+    // did not come in time, are asked again by a reload, so that answer is not
+    // put back from the last document.
     meta: {
-      keep: (page: unknown) =>
-        (page as { live_unchecked?: unknown }).live_unchecked === undefined,
+      keep: (page: Page) =>
+        page.live_unchecked === undefined &&
+        !Object.values(page.metric_descriptors?.items ?? {}).some(
+          (metric) => metric.row_unread,
+        ),
     },
     queryFn: async (context) => {
       // Asked for by a hover (hover-prefetch.ts): no visit until the page

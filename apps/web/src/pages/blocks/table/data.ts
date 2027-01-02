@@ -16,6 +16,7 @@ import {
   pageRead,
   type PageMetricDescriptors,
 } from "../../data";
+import { readBy } from "../../metric-reads";
 import {
   ANONYMOUS_TABLE_ROWS,
   columnsOf,
@@ -487,7 +488,7 @@ export const tableQuery = (
         parameter,
         recordKey,
         viewer,
-        descriptors,
+        descriptors && readBy(descriptors),
         ...(changesOf(inputs, filters).length > 0
           ? [filters.comparison, filters.whole]
           : []),

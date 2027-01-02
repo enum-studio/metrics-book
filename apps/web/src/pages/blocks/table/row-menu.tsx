@@ -61,7 +61,10 @@ export type RowSplit = { field: string; words: string };
 
 /** What one row can be asked. What is null, empty or left out is not in its menu. */
 export type RowOffer = {
+  /** What the row's own value is called, as its first cell says it. */
   name: string;
+  /** The row among the others, where `name` alone is not one row's. */
+  title: string;
   /** What the row opens, a page or an app. */
   open: RowTarget | null;
   /** The table's own parts of it, which open in their place; none in a drawing, which may draw none. */
@@ -94,7 +97,7 @@ type RowActs = {
 
 /** A row's menu, without the items that would do nothing; null where none is left. */
 export function rowMenu(
-  { name, open, parts, splits, rows, filter, metrics, start }: RowOffer,
+  { name, title, open, parts, splits, rows, filter, metrics, start }: RowOffer,
   acts: RowActs,
 ): MenuContent | null {
   const items: MenuItem[] = [];
@@ -125,7 +128,7 @@ export function rowMenu(
         label: `Split by ${by.words}`,
         icon: SplitIcon,
         run: () => {
-          acts.sheet({ name, by, metrics: split, start });
+          acts.sheet({ by, metrics: split, start });
         },
       });
   const dated = metrics.filter((metric) => metric.dated);
@@ -135,7 +138,7 @@ export function rowMenu(
       label: "Show over time",
       icon: ChartLine,
       run: () => {
-        acts.sheet({ name, metrics: dated, start });
+        acts.sheet({ metrics: dated, start });
       },
     });
   const list = acts.rows;
@@ -157,7 +160,7 @@ export function rowMenu(
       icon: filter.pressed ? FilterX : Filter,
       run: filter.press,
     });
-  return items.length === 0 ? null : { title: name, items };
+  return items.length === 0 ? null : { title, items };
 }
 
 /** A metric value a chart or a list of rows can be of: a number, or decimal text. */
@@ -177,16 +180,19 @@ export type RowsAsked = {
   /** The rows behind a column's number, for the filters that find the row. */
   behind: (column: TableColumn, groups: RowsFilter[]) => RowsTarget | null;
   descriptors: Readonly<Record<string, PageMetricDescriptor>> | undefined;
+  /** What a row is called where these filters find it. */
+  called: (row: TableRow, filters: readonly RowsFilter[]) => string;
   /** The table reads every date, and so does a split of its row (`period: false`, `dates: all`). */
   undated: boolean;
 };
 
 /**
- * What finds a row, or null where nothing this reader may say does: a masked
- * value is a hash, which no row has.
+ * What finds a row, for the numbers of a dataset or of the table's own, or null
+ * where nothing this reader may say does: a masked value is a hash, which no row
+ * has.
  */
-function found(row: TableRow, answer: TableAnswer, column: TableColumn) {
-  const filters = rowFilters(row, answer, column.dataset);
+export function found(row: TableRow, answer: TableAnswer, dataset?: string) {
+  const filters = rowFilters(row, answer, dataset);
   return filters === null ||
     filters.some(({ field }) => answer.masked?.includes(field) === true)
     ? null
@@ -218,13 +224,14 @@ function pageFilters(filters: RowsFilter[]): RowSheetMetric["filters"] | null {
  *   descriptor): a share of a total is 100% of itself once the page holds
  *   nothing else;
  * - the sheet reads it on the date the table did, which reads each dataset on
- *   one date, where the sheet reads a metric on its own;
+ *   one date, where the sheet reads a metric on its own. A table of every date
+ *   reads none on a date, so no line over the page's period is of its number;
  * - it is not the same total in every row, so that its numbers are some row's.
  */
 function sheetMetric(
   column: TableColumn,
   { answer, nameOf, reach, descriptors, undated }: RowsAsked,
-): Omit<RowSheetMetric, "filters"> | null {
+): Omit<RowSheetMetric, "filters" | "row"> | null {
   const main = answer.behind?.dataset;
   const dataset = column.dataset ?? main;
   if (dataset === undefined) return null;
@@ -249,7 +256,7 @@ function sheetMetric(
       ...(column.label !== undefined && { label: column.label }),
     },
     name: nameOf(column),
-    dated: date !== null,
+    dated: !undated && date !== null,
     main: dataset === main,
     unapplied,
   };
@@ -266,7 +273,7 @@ export function rowsNumbers(
   row: TableRow,
   at?: number,
 ) => Pick<RowOffer, "rows" | "metrics" | "start"> {
-  const { answer, columns, shown, behind, descriptors } = asked;
+  const { answer, columns, shown, behind, descriptors, called } = asked;
   const main = answer.behind?.dataset;
   const once = () => {
     const numbers = columns.filter(
@@ -295,7 +302,7 @@ export function rowsNumbers(
     const start = pointed?.change?.of ?? pointed;
     const rowsOf = (column: TableColumn) => {
       const filters = isNumber(row[column.name])
-        ? found(row, answer, column)
+        ? found(row, answer, column.dataset)
         : null;
       return filters && behind(column, filters);
     };
@@ -311,9 +318,11 @@ export function rowsNumbers(
     return {
       rows,
       metrics: sheet.flatMap(({ column, metric }) => {
-        const filters = found(row, answer, column);
+        const filters = found(row, answer, column.dataset);
         const own = filters && pageFilters(filters);
-        return own === null ? [] : [{ ...metric, filters: own }];
+        return filters === null || own === null
+          ? []
+          : [{ ...metric, row: called(row, filters), filters: own }];
       }),
       start: start?.name,
     };
@@ -453,7 +462,7 @@ export function useRowMenu({
   grouped: readonly (string | undefined)[];
   filters: PageFilters;
   /** What every sheet of this table reads beside its row. */
-  sheet: Pick<Parameters<typeof RowSheet>[0], "parameter" | "theme" | "inputs">;
+  sheet: Pick<Parameters<typeof RowSheet>[0], "parameter" | "theme">;
 }) {
   const { trigger, show, add, open: shown, element } = useContextMenu();
   const list = useRowsOpener();

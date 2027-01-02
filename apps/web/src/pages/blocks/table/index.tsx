@@ -160,6 +160,7 @@ import {
   useRowFilter,
 } from "./row-filter";
 import {
+  found,
   rowsNumbers,
   useRowMenu,
   useRowMenuDrawn,
@@ -178,6 +179,7 @@ import {
 import {
   usePageDrawnMetrics,
   usePageMetricDescriptors,
+  usePageMetrics,
   usePageViewer,
   type SignedInPageViewer,
 } from "../../viewer";
@@ -295,6 +297,7 @@ function SplitTable({
   const page = usePageDefinition();
   const viewer = usePageViewer(true);
   const descriptors = usePageMetricDescriptors(viewer);
+  const metrics = usePageMetrics(viewer);
   const drawnMetrics = usePageDrawnMetrics();
   const meanings = useMeanings(viewer, true);
   const privateViewer =
@@ -737,7 +740,7 @@ function SplitTable({
       ...(answer.data?.behind?.groups ?? []),
     ],
     filters,
-    sheet: { parameter, theme: asked.theme, inputs },
+    sheet: { parameter, theme: asked.theme },
   });
   // The columns that hold a value in some row. A zero is a value, except on
   // paper where its column asks to be left out, and a column withheld from this
@@ -1503,7 +1506,9 @@ function SplitTable({
   const rowName = (row: TableRow) => {
     const name = shownLabel === undefined ? "" : text(row[shownLabel]);
     const field = name === "" ? text(inputs.rows) : (shownLabel ?? "");
-    const value = name === "" ? (row[field] ?? row[key]) : name;
+    return valueName(field, name === "" ? (row[field] ?? row[key]) : name);
+  };
+  const valueName = (field: string, value: unknown) => {
     const stored = text(value);
     if (stored === "") return "No value";
     const words = datesOf(field)?.(stored) ?? nameOf(stored, fieldOf(field));
@@ -1515,6 +1520,16 @@ function SplitTable({
         )
       : words;
   };
+  /** The same where the row's own value is not one row's: with every other that finds it. */
+  const called = (row: TableRow, filters: readonly RowsFilter[]) =>
+    [
+      rowName(row),
+      ...filters.flatMap(({ field }) =>
+        [text(inputs.rows), key, shownLabel].includes(field)
+          ? []
+          : [valueName(field, row[field])],
+      ),
+    ].join(", ");
   const partWords =
     breakdown === undefined ? "" : label(breakdown.by).toLowerCase();
   const toggle = (row: TableRow) => {
@@ -1547,7 +1562,8 @@ function SplitTable({
       ),
     behind: (column, groups) =>
       behind(column, declared.indexOf(column), groups),
-    descriptors,
+    descriptors: metrics,
+    called,
     undated: inputs.period === false || inputs.dates === "all",
   });
   /** What a row's menu offers, for the number in a column or its first with rows (row-menu.tsx). */
@@ -1564,6 +1580,7 @@ function SplitTable({
     const narrow = typeof inputs.filter === "string" ? filterRow : narrowRow;
     return {
       name: rowName(row),
+      title: called(row, found(row, answer.data) ?? []),
       open: rowPage(row),
       parts:
         breakdown === undefined || script !== undefined

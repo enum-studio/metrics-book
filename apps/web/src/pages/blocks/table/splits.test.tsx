@@ -5,6 +5,7 @@ import { pageQuery, type Page } from "../../data";
 import { close, openAt, OVER, PAGE } from "../../test-open";
 import { meQuery } from "../../../shell/theme";
 import { record } from "../records/fixtures";
+import type { DrawnMenus } from "../drawn-marks";
 
 type Asked = { filters?: Record<string, unknown>; blocks?: string[] };
 type Served = {
@@ -661,6 +662,39 @@ it("opens no row of the last split while another one is read", async () => {
     "These rows are of another split. Open a row once the new ones are drawn.",
   );
   expect(lastDrawn().chosen.open).toEqual([]);
+});
+
+it("opens no row's menu of the last split while another one is read", async () => {
+  const metric = {
+    label: null,
+    format: "#,##0",
+    tags: [],
+    values: { date: "orders.ordered_at" },
+    row: { own: true, listed: true },
+  };
+  await open("", { ...TABLE, ...DRAW }, PAGE.filters, {
+    metric_descriptors: {
+      viewer: "person:viewer",
+      items: { "shop.net_sales": metric, "shop.return_rate": metric },
+    },
+  });
+  const menu = () => {
+    let opened: boolean | undefined;
+    act(() => {
+      const { menu: ask } = lastDrawn() as unknown as DrawnMenus;
+      opened = ask?.("Denmark", { x: 10, y: 10 }, null, () => undefined);
+    });
+    return opened;
+  };
+  expect(menu()).toBe(true);
+  served.reads = new Promise(() => undefined);
+  act(() => {
+    lastDrawn().choose("split", "orders.campaign");
+  });
+  await settle();
+  // The old rows stand in the drawing, and their filters are the old split's.
+  expect(countries()).toContain("Denmark");
+  expect(menu()).toBe(false);
 });
 
 it("gives a script that names mb.onData and never calls it what one that does not listen gets", async () => {
