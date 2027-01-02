@@ -218,6 +218,8 @@ and with `p` on a focused row.
 
 New table `recent_visit`: `user_id`, `kind`, `target`, `at`. One row per
 target, updated on each visit, and a trigger keeps the newest 30 per person.
+The home's read answers all of them that the person may still open: the home
+shows its newest few, and the navigation the newest five pages (2 January 2027).
 
 - The SPA posts `POST /api/v1/me/recents` when a resource page settles.
   Hover previews, quick look, MCP and API reads do not count, so recents mean

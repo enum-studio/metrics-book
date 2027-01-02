@@ -9,6 +9,15 @@ lucide.dev icon name in kebab-case from the list in
 `metrics_book/assets/shell_icons.json`; a page without `icon` keeps the icon
 guessed from its path. `mb check` refuses another name with `pages.unknown_icon`
 and the nearest allowed names.
+Put a long group's pages in folders: an entry of `pages:` may be
+`{folder: Orders, icon: package, pages: [...]}`, whose `pages` take every entry
+a group takes but no folder. Only the folder of the open page stands open, and
+one whose pages a reader may not open is not in their menu. A page keeps its
+address, and its group decides its access policy and its layout as before.
+`mb check` refuses an empty folder (`pages.folder_empty`), a folder in a folder
+(`pages.folder_nested`), two of one name in a group (`pages.folder_repeated`),
+one in the book's group (`pages.folder_in_book`) and an entry listed twice in a
+group with folders (`pages.listed_twice`, a warning without).
 List the home's key numbers under `home: {metrics: [...]}` in `shell.yml`,
 as `dataset.metric` names in the order they show, at most 8. The home shows
 each as a tile with its value, change on last year and trend, skipping one
@@ -40,8 +49,8 @@ the kind's template or nowhere. A refusal (`shell.link_placeholder`,
 `shell.link_not_https`) names what to change. `mb shell --help` lists the
 sections and link kinds.
 `parts:` in `shell.yml` chooses each part of the screen; a part left out is
-ours. `nav: {template: side|top|none, settings: {hide: [...], order: [...]}}`
-is the navigation. A navigation of the project's own is `template:
+ours. `nav: {template: side|none, settings: {hide: [...], order: [...]}}`
+is the navigation. `hide: [recent]` takes out the pages a person opened last. A navigation of the project's own is `template:
 shell/<name>.js`: read `mb help parts nav` first, start with
 `mb shell template new <name>`, name an owner for `/shell/` in
 `CODEOWNERS`, and on the running dev stack run `mb shell preview --json`: it

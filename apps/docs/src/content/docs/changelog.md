@@ -7,7 +7,10 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-Nothing yet.
+- **Folders in the left menu.** A group in `shell.yml` may hold folders: `{folder: Orders, icon: package, pages: [...]}` among its `pages`. Only the folder of the page you read stands open, so a menu with many pages stays short. What a reader opens or closes by hand stays so in their browser. A folder shows only the pages its reader may open, and one with none of them is nowhere in their answer. A closed folder shows a dot when something in it has a number. `mb check` refuses an empty folder, a folder in a folder, two of one name in a group and a page listed twice in a group with folders. A project without folders changes nothing. [Put pages in folders](/docs/guides/pages/#put-pages-in-folders).
+- **Recent in the left menu.** Under Your space stand the five pages you opened last that are not in it. Take the list out with `parts.nav.settings.hide: [recent]` in `shell.yml`, or move it with `order`.
+- **A navigation of your own gets folders.** A group in the navigation object names its `folders`, and each entry the `folder` it is in. The group's `entries` still list every page, so a script that knows no folders draws what it drew before. `mb.fold(id, open)` takes a folder's id. Recent comes as one more `space` entry, `core:recent`. Our side navigation has changed, so `mb check` notes a copy of it (`shell.template_behind`).
+- **`GET /api/v1/shell` names an entry's `folder`,** and `GET /api/v1/me/home` answers up to 30 recent things instead of 8.
 
 ## 0.10.1 (2027-01-01)
 
