@@ -1302,6 +1302,11 @@
           "default": "open",
           "description": "collapsed: on screen the table sits behind a View table button and starts closed, for numbers a reader may want but a page does not need to show. Printing, the PDF, PowerPoint and Present, and the PNG show it in full, and get_page and Markdown list it in full, as before. The large view of the table is always open."
         },
+        "menu": {
+          "type": "boolean",
+          "default": true,
+          "description": "A right click on a row, a held finger, the menu key, or on a phone the button at the end of its name opens a small menu of what that row can do: open its page, split it, show it over time, list the rows behind a number, filter the page to it. It is made from what the table and the page declare, and an item that cannot work for the row is left out. A drawn table has it where its script marks a row with data-mb-key. false leaves the browser's own menu. Never in a file, in print or in get_page."
+        },
         "totals": {
           "enum": [false, true, "rows"],
           "default": false,

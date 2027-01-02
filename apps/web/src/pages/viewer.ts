@@ -4,6 +4,7 @@ import { accountQueryReference } from "../api/account-reference";
 import { PageDefinition } from "./definition-context";
 import { acceptedDrawn } from "./drawn-accept";
 import type { MetricRef, PageDrawnMetrics, PageMetricDescriptor } from "./data";
+import { readBy } from "./metric-reads";
 import { PreviewIdentity, type PreviewViewer } from "./preview-context";
 
 export type SignedInPageViewer =
@@ -36,11 +37,18 @@ export function usePageViewerFailure(): Error | null {
   return preview === undefined ? me.error : null;
 }
 
+/** Each metric as the page's answer describes it, what a row's menu may lead to included. */
+export function usePageMetrics(viewer: PageViewer | null | undefined) {
+  const descriptors = useContext(PageDefinition)?.metric_descriptors;
+  return descriptors?.viewer === viewer ? descriptors?.items : undefined;
+}
+
+/** The same as a block reads its numbers by (`readBy`). */
 export function usePageMetricDescriptors(
   viewer: PageViewer | null | undefined,
 ) {
-  const descriptors = useContext(PageDefinition)?.metric_descriptors;
-  return descriptors?.viewer === viewer ? descriptors?.items : undefined;
+  const descriptors = usePageMetrics(viewer);
+  return descriptors && readBy(descriptors);
 }
 
 export type PageMetricRead = {
@@ -59,7 +67,7 @@ export function usePageMetricRead(
     viewer,
     metric:
       descriptors.viewer === viewer
-        ? descriptors.items[`${ref.dataset}.${ref.metric}`]
+        ? readBy(descriptors.items)[`${ref.dataset}.${ref.metric}`]
         : undefined,
   };
 }
@@ -77,7 +85,7 @@ export function usePageMetricReads(
       viewer,
       metric:
         descriptors.viewer === viewer
-          ? descriptors.items[`${ref.dataset}.${ref.metric}`]
+          ? readBy(descriptors.items)[`${ref.dataset}.${ref.metric}`]
           : undefined,
     };
   });

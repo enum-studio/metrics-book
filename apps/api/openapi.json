@@ -58720,6 +58720,23 @@
                               "label": {
                                 "type": ["string", "null"]
                               },
+                              "row": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "listed": {
+                                    "type": "boolean"
+                                  },
+                                  "own": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": ["own", "listed"],
+                                "type": "object"
+                              },
+                              "row_unread": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "tags": {
                                 "items": {
                                   "type": "string"

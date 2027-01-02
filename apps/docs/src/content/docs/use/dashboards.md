@@ -33,6 +33,12 @@ A filter you set carries over to the next page that has the same filter, in this
 
 Select a headline number to open its metric's full page: what it measures, how it is computed and who owns it. [Look up a metric](/docs/use/metrics/) explains that page.
 
+## Ask more of one row
+
+Right-click a row of a table to see what you can do with it: open its page, split it, show it over time, list the rows behind a number, or filter the page to it. On a touch screen, hold a finger on the row, or on a phone press the button at the end of its name. With the keyboard, use the menu key or Shift and F10. The menu shows only what works for that row, and a row with nothing to offer has none.
+
+A trend and most splits open at the side, with the page's filters, period and comparison, so the table stays where it was.
+
 ## Export the page, or download a table
 
 - **Export** presents the page on screen, or makes it into Markdown, a PDF or PowerPoint.

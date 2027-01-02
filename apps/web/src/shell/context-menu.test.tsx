@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   LONG_PRESS_MS,
+  SETTLE_MS,
   useContextMenu,
   type MenuContent,
 } from "./context-menu";
@@ -376,6 +377,208 @@ it("treats a touch that moves as a pan, not a press", () => {
   touch("pointermove", 80, 50);
   act(() => {
     vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+  });
+  expect(menu()).toBeNull();
+});
+
+/** A menu as a drawing's frame opens it, at any point its host was given. */
+function framed(at: { x: number; y: number }) {
+  let menu: ReturnType<typeof useContextMenu> | undefined;
+  const restore = vi.fn();
+  function Framed() {
+    menu = useContextMenu();
+    return menu.element;
+  }
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => {
+    root?.render(<Framed />);
+  });
+  act(() => {
+    if (content !== null)
+      menu?.show(content, at.x, at.y, null, {
+        restore,
+      });
+  });
+  return {
+    restore,
+    add: (...args: Parameters<NonNullable<typeof menu>["add"]>) => {
+      act(() => menu?.add(...args));
+    },
+  };
+}
+const placed = () =>
+  ["--menu-left", "--menu-top"].map((edge) =>
+    Number.parseFloat(menu()?.style.getPropertyValue(edge) ?? ""),
+  );
+
+it.each([
+  ["above", 100, -400],
+  ["below", 100, 900],
+  ["left of", -500, 100],
+  ["right of", 4000, 100],
+])("stands whole inside the window for a point %s it", (_, x, y) => {
+  size(200, 140);
+  framed({ x, y });
+  const [left = Number.NaN, top = Number.NaN] = placed();
+  expect(left).toBeGreaterThanOrEqual(8);
+  expect(left).toBeLessThanOrEqual(1000 - 200 - 8);
+  expect(top).toBeGreaterThanOrEqual(8);
+  expect(top).toBeLessThanOrEqual(600 - 140 - 8);
+});
+
+it("puts late items after the others, and no item twice", () => {
+  const { add } = framed({ x: 10, y: 10 });
+  const top = placed();
+  press(active(), "ArrowDown");
+  add([
+    { key: "trace", label: "Trace path again", run: () => undefined },
+    { key: "late", label: "Split by brand", run: () => ran.push("late") },
+  ]);
+  expect(items().map((item) => item.textContent)).toEqual([
+    "Trace path",
+    "Preview rows",
+    "Copy name",
+    "Split by brand",
+  ]);
+  // Nothing moved: not the menu, and not the reader in it.
+  expect(placed()).toEqual(top);
+  expect(focused()).toBe("Preview rows");
+});
+
+/** The browser's frames and clock, so a test says when a menu is seen and when a press was made. */
+function clock() {
+  let frames: (FrameRequestCallback | undefined)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) =>
+    frames.push(run),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames[id - 1] = undefined;
+  });
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const send = (on: Element | undefined, event: Event, made: number) => {
+    Object.defineProperty(event, "timeStamp", { value: made });
+    let kept = true;
+    act(() => {
+      kept = on?.dispatchEvent(event) === true;
+    });
+    return kept;
+  };
+  const init = { bubbles: true, cancelable: true };
+  return {
+    /** The menu is on the screen at this time. */
+    seen: (at: number) => {
+      now.mockReturnValue(at);
+      for (let frame = 0; frame < 2; frame += 1) {
+        const due = frames;
+        frames = [];
+        for (const run of due) run?.(at);
+      }
+    },
+    /** A press made at one time that the page gets to at another. */
+    press: (item: Element | undefined, made: number, heard = made) => {
+      now.mockReturnValue(heard);
+      send(item, new Event("pointerdown", init), made);
+      send(item, new MouseEvent("click", init), made);
+    },
+    /** A key as the browser takes it: nobody stopped it, so it presses the item. */
+    enter: (item: Element | undefined, made: number) => {
+      now.mockReturnValue(made);
+      if (
+        send(
+          item,
+          new KeyboardEvent("keydown", { ...init, key: "Enter" }),
+          made,
+        )
+      )
+        send(item, new MouseEvent("click", init), made);
+    },
+  };
+}
+
+it("takes no press made before the reader had seen a drawing's menu for its time, whenever the page hears of it", () => {
+  const { seen, press } = clock();
+  framed({ x: 10, y: 10 });
+  const [first] = items();
+  // The page was held up and has painted nothing yet.
+  press(first, 900, 5000);
+  seen(5000);
+  // Held up again: made as the menu had just come, heard long after.
+  press(first, 5000 + 100, 9000);
+  press(first, 5000 + SETTLE_MS - 1, 9000);
+  expect(ran).toEqual([]);
+  expect(menu()).not.toBeNull();
+  press(first, 5000 + SETTLE_MS);
+  expect(ran).toEqual(["trace"]);
+});
+
+it("takes a key and a screen reader's press after a click that came too soon", () => {
+  for (const later of ["enter", "click"] as const) {
+    ran.length = 0;
+    const { seen, press, enter } = clock();
+    framed({ x: 10, y: 10 });
+    seen(0);
+    const [first] = items();
+    press(first, 100);
+    expect(ran).toEqual([]);
+    vi.spyOn(performance, "now").mockReturnValue(3000);
+    if (later === "enter") enter(first, 3000);
+    else {
+      // No pointer and no key comes before it.
+      const event = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(event, "timeStamp", { value: 3000 });
+      act(() => {
+        first?.dispatchEvent(event);
+      });
+    }
+    expect(ran).toEqual(["trace"]);
+    act(() => root?.unmount());
+    vi.restoreAllMocks();
+  }
+});
+
+it("takes a screen reader's press after a key that came too soon was let go", () => {
+  vi.useFakeTimers();
+  const { seen, enter } = clock();
+  framed({ x: 10, y: 10 });
+  seen(0);
+  const [first] = items();
+  const at = (made: number, event: Event) => {
+    Object.defineProperty(event, "timeStamp", { value: made });
+    act(() => {
+      first?.dispatchEvent(event);
+    });
+  };
+  enter(first, 100);
+  // A browser that presses the item as the key is let go: still the refused one.
+  at(2900, new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
+  at(2900, new MouseEvent("click", { bubbles: true }));
+  expect(ran).toEqual([]);
+  act(() => {
+    vi.runAllTimers();
+  });
+  at(3000, new MouseEvent("click", { bubbles: true }));
+  expect(ran).toEqual(["trace"]);
+});
+
+it("gives an item that came late to a drawing's menu its own time", () => {
+  const { seen, press, enter } = clock();
+  const { add } = framed({ x: 10, y: 10 });
+  seen(0);
+  add([{ key: "late", label: "Split by brand", run: () => ran.push("late") }]);
+  const late = items().at(-1);
+  press(late, 2000);
+  seen(2000);
+  press(late, 2100);
+  enter(late, 2200);
+  expect(ran).toEqual([]);
+  press(late, 2000 + SETTLE_MS);
+  expect(ran).toEqual(["late"]);
+});
+
+it("closes at once when the reader goes to another window", () => {
+  framed({ x: 10, y: 10 });
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
   });
   expect(menu()).toBeNull();
 });

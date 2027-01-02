@@ -9,6 +9,7 @@
 // normal range), healthy_low and healthy_high (limits the metric itself calls
 // healthy), group and count (who it is compared with), small (the data says the
 // row rests on too few data points) and small_reason (why, in words).
+// data-mb-key on each line says which row it is, so the page opens its menu there.
 const WIDE = 640;
 const BAND = [32, 68];
 const style = document.createElement("style");
@@ -119,6 +120,7 @@ async function draw(block) {
     )
       tone = own < healthy[0] || own > healthy[1] ? "worse" : "";
     return {
+      key: String(row[data.key] ?? ""),
       name,
       info,
       own,
@@ -190,6 +192,7 @@ async function draw(block) {
   if (wide) {
     const lines = ordered.map((row) => {
       const line = el("div", row.few ? "row few-row" : "row");
+      line.dataset.mbKey = row.key;
       const track = el("div", "track");
       if (!row.few) {
         const band = el("div", "band");
@@ -234,6 +237,7 @@ async function draw(block) {
     table.append(head);
     for (const row of ordered) {
       const line = el("tr", row.few ? "few-row" : "");
+      line.dataset.mbKey = row.key;
       const first = el("td");
       first.append(name(row));
       const own = el("td", "num");

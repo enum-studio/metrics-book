@@ -4,6 +4,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { ChevronRight } from "lucide-react";
@@ -440,6 +441,18 @@ export function DataNote({ children }: { children: ReactNode }) {
   );
 }
 
+/** A row's own menu: what opens it from the row, and a button that does on a card. */
+export type RowMenu = {
+  on: Pick<
+    ComponentProps<"tr">,
+    Extract<keyof ComponentProps<"tr">, `on${string}`>
+  >;
+  /** Nothing in the row takes the keyboard's focus, so the row does. */
+  stop: boolean;
+  /** Stands at the end of the title. */
+  button?: ReactNode;
+};
+
 /**
  * One row, headed by its first cell, with what it expands to in a row under
  * it. As a card, the first cell is its title, the `lead` cell sits right
@@ -454,6 +467,7 @@ export function DataRow({
   onSelect,
   linked = false,
   fold,
+  menu,
   className,
 }: {
   cells: readonly ReactNode[];
@@ -478,6 +492,8 @@ export function DataRow({
     controls: string | undefined;
     toggle: () => void;
   };
+  /** The row's menu (shell/context-menu.tsx), from a right click, a held finger or the keyboard. */
+  menu?: RowMenu | undefined;
   /** Marks a row that needs a second look, such as a refused one. */
   className?: string;
 }) {
@@ -486,35 +502,47 @@ export function DataRow({
   const away = use(Away);
   const [title, ...rest] = cells;
   const named = matrix ? <div className="data-title-text">{title}</div> : title;
+  const heads =
+    fold === undefined ? (
+      named
+    ) : (
+      <div className="data-fold">
+        <button
+          type="button"
+          aria-expanded={fold.open}
+          aria-controls={fold.open ? fold.controls : undefined}
+          aria-label={`${fold.open ? "Hide" : "Show"} ${fold.label}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            fold.toggle();
+          }}
+        >
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+        <div>{named}</div>
+      </div>
+    );
   return (
     <>
       <tr
         role="row"
         className={joined("data-row", linked && "link-card", className)}
         onClick={onSelect}
+        {...menu?.on}
+        data-context-target={menu === undefined ? undefined : ""}
+        tabIndex={menu?.stop === true ? 0 : undefined}
       >
         <th
           role="rowheader"
           scope="row"
           className={joined("data-title break-words", classOf(head[0]))}
         >
-          {fold === undefined ? (
-            named
+          {menu?.button === undefined ? (
+            heads
           ) : (
-            <div className="data-fold">
-              <button
-                type="button"
-                aria-expanded={fold.open}
-                aria-controls={fold.open ? fold.controls : undefined}
-                aria-label={`${fold.open ? "Hide" : "Show"} ${fold.label}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  fold.toggle();
-                }}
-              >
-                <ChevronRight size={14} aria-hidden="true" />
-              </button>
-              <div>{named}</div>
+            <div className="data-menu-title">
+              <div>{heads}</div>
+              {menu.button}
             </div>
           )}
         </th>

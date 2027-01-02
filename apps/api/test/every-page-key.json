@@ -2185,6 +2185,7 @@
               "page_size": 10,
               "sortable": true,
               "screen": "collapsed",
+              "menu": false,
               "totals": true,
               "exports": [
                 "present"

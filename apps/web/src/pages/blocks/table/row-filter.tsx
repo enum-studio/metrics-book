@@ -7,6 +7,8 @@ import "./row-filter.css";
 export type RowFilter = {
   /** The page's filter holds exactly this row's value. */
   pressed: boolean;
+  /** The page needs the filter, so a press on the row that holds it does nothing. */
+  stays: boolean;
   press: () => void;
 };
 
@@ -54,13 +56,28 @@ export function useRowFilter(
     const pressed = chosen.length === 1 && chosen[0] === value;
     return {
       pressed,
+      // A filter the page needs has no cross on the bar: it can only change.
+      stays: pressed && definition.needed !== undefined,
       press: () => {
         if (!pressed) void host.set(definition, [value]);
-        // A filter the page needs has no cross on the bar: it can only change.
         else if (definition.needed === undefined) void host.remove(definition);
       },
     };
   };
+}
+
+/**
+ * The same for the page's filter on a dimension, which a row's menu sets
+ * whether or not the table names that filter: the first the page lists on it.
+ */
+export function useDimensionFilter(dimension: unknown, held: PageFilters) {
+  const host = useContext(RowFilterHostContext);
+  return useRowFilter(
+    host?.filters.find(
+      (filter) => filter.kind === "dimension" && filter.dimension === dimension,
+    )?.name,
+    held,
+  );
 }
 
 /** A row's name as a button that narrows the page, pressed while it does. */
