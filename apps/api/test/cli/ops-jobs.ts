@@ -121,9 +121,10 @@ export function recoveryTests(
     await opsTestQuery(stack, "delete from job_request");
     await opsTestQuery(stack, "delete from run");
   });
+  // As long as the start gets: a busy server took over a minute to remove the containers.
   afterAll(async () => {
     await stack.close();
-  });
+  }, 240_000);
   if (explicit)
     it(`explicit rollback expectation survives lost replies and recovery on duckdb`, async () => {
       try {

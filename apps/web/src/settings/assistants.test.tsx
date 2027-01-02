@@ -215,7 +215,10 @@ it("says how what it asked for stands, with a link to what still waits", async (
     at: `2026-12-24T1${state === "waiting" ? "4" : "2"}:02:00.000Z`,
     request: { id, state },
   });
-  const client = new QueryClient();
+  // Without it the page reads again at once, and the answer replaces these.
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
   client.setQueryData(connectionsQuery(true).queryKey, {
     connections: [
       {
