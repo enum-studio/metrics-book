@@ -72,11 +72,12 @@ export type NavInput = {
   /**
    * The open page's definition, which names an entity page and its key. Until it
    * is read, the address and the shell's own paths say which entry is open.
+   * Null where it could not be read: then none is.
    */
   entity?: {
     path: string;
     parameter?: { name: string; value: string } | null;
-  };
+  } | null;
   compact: boolean;
   /** Where this navigation is drawn. */
   place: NavPlace;
@@ -349,7 +350,9 @@ function recentEntry(
   space: readonly NavEntry[],
 ): NavEntry | undefined {
   const drawn = new Set(
-    space.flatMap(({ entries = [] }) => entries.map(({ id }) => id)),
+    space.flatMap(({ open, entries = [] }) =>
+      open === false ? [] : entries.map(({ id }) => id),
+    ),
   );
   const icons = new Map(
     groups.flatMap(({ pages }) =>
@@ -587,7 +590,10 @@ function frozen<T>(value: T): T {
  * guide can never take one of their ids.
  */
 export function navObject(given: NavInput): NavObject {
-  const entity = given.entity ?? entityAt(given.shell, given.path);
+  const entity =
+    given.entity === undefined
+      ? entityAt(given.shell, given.path)
+      : given.entity;
   // The narrow column shows every group and no number, and keeps the folds for
   // later. Only the bell's count stays, and a folder's fold: its icon stands for
   // the pages in it.

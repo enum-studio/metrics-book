@@ -128,6 +128,11 @@ describe("a folder of a group", () => {
     expect(
       folder(SUPPLIERS, { path, entity: { path: "products/compare" } })?.open,
     ).toBe(false);
+    // One that could not be read is no product: it is gone, or not theirs.
+    expect(folder(SUPPLIERS, { path, entity: null })?.open).toBe(false);
+    expect(JSON.stringify(supply({ path, entity: null }))).not.toContain(
+      '"current":"page"',
+    );
   });
 
   it("says with a dot and its words that something in it has a number, while folded", () => {
@@ -197,6 +202,7 @@ describe("the pages opened last", () => {
         },
       },
     ],
+    ["in a folded section", { open: { "space:f1": false } }],
     [
       "where the project hides the space",
       {
