@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { flat, input } from "./fixture";
+import { count, flat, FOLDERED, input } from "./fixture";
 import { navObject } from "./nav-object";
 import {
   CONTRACT,
@@ -96,6 +96,26 @@ describe("the schema, the types and nav.yml", () => {
       expect(validate({ ...made, more: 1 })).toBe(false);
     }
   });
+
+  it("accepts folders, folded and open, and what was opened last", () => {
+    const validate = new Ajv2020({ allErrors: true }).compile(schema);
+    const made = navObject(
+      input({
+        shell: FOLDERED,
+        team: "supply",
+        path: "/pages/orders/late",
+        recent: [{ target: "orders/new", label: "New orders" }],
+        counts: { "app:purchasing/orders": count(3, "orders to approve") },
+      }),
+    );
+    const folders = made.entries.flatMap((entry) => entry.folders ?? []);
+    // Each of a folder's fields is in what the schema read.
+    expect(new Set(folders.flatMap((folder) => Object.keys(folder)))).toEqual(
+      new Set(Object.keys(FIELDS.folder)),
+    );
+    expect(made.entries.map(({ id }) => id)).toContain("core:recent");
+    expect(validate(made), JSON.stringify(validate.errors)).toBe(true);
+  });
 });
 
 describe("the example in the parts spec", () => {
@@ -116,8 +136,14 @@ describe("the example in the parts spec", () => {
     const named = [...(said?.[0] ?? "").matchAll(/`([a-z]+):`/gu)].map(
       ([, prefix]) => prefix,
     );
+    const recent = [{ target: "orders/new", label: "New orders" }];
     const made = ["", "supply"].flatMap((team) =>
-      flat(navObject(input({ team })).entries).map(({ id }) => id),
+      navObject(input({ team, recent, shell: FOLDERED })).entries.flatMap(
+        (entry) => [
+          ...flat([entry]).map(({ id }) => id),
+          ...(entry.folders ?? []).map(({ id }) => id),
+        ],
+      ),
     );
     const prefixes = new Set(
       made.filter((id) => id !== "home").map((id) => id.split(":")[0]),

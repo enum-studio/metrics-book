@@ -25,8 +25,11 @@ import { ServiceError } from "./service-error.js";
  * recent_visit's constraints decide what is valid.
  */
 export const RECENT_KINDS = PIN_KINDS.filter((kind) => kind !== "view");
-/** The home shows at most this many; the table keeps 30. */
-export const RECENT_LIMIT = 8;
+/**
+ * As many as the table keeps: the home shows its newest few of every kind, and
+ * the navigation the newest pages among them.
+ */
+export const RECENT_LIMIT = 30;
 
 export const recentTarget = z.strictObject({
   kind: z.enum(RECENT_KINDS),
@@ -132,7 +135,7 @@ export function createRecents(deps: {
     },
     /**
      * The newest things the person opened that they may still see, at most
-     * RECENT_LIMIT; null for anyone but a person's own sign-in, an
+     * RECENT_LIMIT of them; null for anyone but a person's own sign-in, an
      * impersonation and an export renderer included. Hidden and removed targets are left out.
      */
     async list(
@@ -146,31 +149,29 @@ export function createRecents(deps: {
           target: string;
           at: Date;
         }>(
-          "select kind, target, at from recent_visit where user_id=$1 order by at desc, kind, target limit 30",
-          [principal.id],
+          "select kind, target, at from recent_visit where user_id=$1 order by at desc, kind, target limit $2",
+          [principal.id, RECENT_LIMIT],
         )
         .catch((cause: unknown) => {
           throw unavailable(cause);
         });
       if (rows.length === 0) return [];
       const found = await resolve(principal, rows, requestId);
-      return rows
-        .flatMap((row) => {
-          const resolved = found.get(targetKey(row.kind, row.target));
-          return resolved?.state === "ok"
-            ? [
-                recentItem.parse({
-                  kind: row.kind,
-                  target: row.target,
-                  label: resolved.label,
-                  href: resolved.href,
-                  link_target: resolved.link_target,
-                  at: row.at.toISOString(),
-                }),
-              ]
-            : [];
-        })
-        .slice(0, RECENT_LIMIT);
+      return rows.flatMap((row) => {
+        const resolved = found.get(targetKey(row.kind, row.target));
+        return resolved?.state === "ok"
+          ? [
+              recentItem.parse({
+                kind: row.kind,
+                target: row.target,
+                label: resolved.label,
+                href: resolved.href,
+                link_target: resolved.link_target,
+                at: row.at.toISOString(),
+              }),
+            ]
+          : [];
+      });
     },
   };
 }

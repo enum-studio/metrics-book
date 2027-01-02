@@ -21,7 +21,7 @@ from metrics_book.layouts import (
 from metrics_book.output import codes
 from metrics_book.project import parse_yaml, validate
 from metrics_book.project.inputs import definition_inputs
-from metrics_book.project.pages import Page, parent_page
+from metrics_book.project.pages import Page, menu_entries, parent_page
 
 FOLDER: Final = "layouts"
 NAME: Final = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -143,10 +143,7 @@ def _naming_groups(
             (i, group)
             for i, group in enumerate(shell.get("groups", []))
             if "layout" in group
-            and any(
-                (entry if isinstance(entry, str) else entry.get("page")) == target
-                for entry in group["pages"]
-            )
+            and any(listed.page == target for listed in menu_entries(group))
         ]
         if target is not None and found:
             return found

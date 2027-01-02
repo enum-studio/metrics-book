@@ -72,6 +72,12 @@ describe("what a project hides", () => {
     expect(tools(nav)).not.toContain("new_section");
   });
 
+  it("takes the pages opened last out of the entries", () => {
+    const more = { recent: [{ target: "products/late", label: "Late" }] };
+    expect(ids(made({}, more))).toContain("core:recent");
+    expect(ids(made({ hide: ["recent"] }, more))).not.toContain("core:recent");
+  });
+
   it("draws the brand alone for none", () => {
     const nav = made({ template: "none" }, { path: "/pages/products/stock" });
     expect([nav.entries, nav.tools, nav.teams]).toEqual([[], [], []]);
@@ -96,6 +102,7 @@ describe("the order of the lists", () => {
       "search",
       "teams",
       "space",
+      "recent",
       "resources",
     ]);
   });

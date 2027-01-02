@@ -592,6 +592,34 @@ The list shows each product's display name, with its key behind it. It takes the
 
 Use `{app: goals}` as a group entry to link the Goals page, as the ecommerce template does after `management/overview`. It is an app screen, not a page file, so it has no `pages/` definition. The sidebar shows it only while a goal plan (`goals/<year>.yml`) is deployed and hides it otherwise. `{app: <name>}` and `{app: <name>, screen: <screen>}` name an [app with its own backend](/docs/guides/apps-with-a-backend/); `mb check` reads them, and the sidebar leaves them out until apps are served.
 
+### Put pages in folders
+
+A group with many pages can hold folders. A folder is an entry of the group's `pages`, with a name, its own pages and, if you like, an `icon`:
+
+```yaml
+groups:
+  - name: Sales
+    pages:
+      - sales/overview
+      - folder: Orders
+        icon: package
+        pages:
+          - sales/orders
+          - { page: sales/returns, badge: number_of_returns }
+      - folder: Countries
+        pages: [sales/countries, { app: planning, screen: targets }]
+```
+
+A folder takes every entry a group takes, but no folder: one level inside a group. Without an `icon` it shows a folder.
+
+- The folder that holds the open page stands open. Going to a page in another folder closes it. A folder the reader opens or closes by hand stays so until they open another page, a sub page or another product included, and only in that tab.
+- A folder shows only the pages the reader may open. One with none of them is not in the menu, by name or in any other way. Goals is open to everyone, so where Goals is all a reader may open in a folder, it stands outside the folder for everyone but an administrator.
+- A closed folder with a badge inside that is not zero shows a dot, and one the reader closed over the open page stays marked.
+- In the narrow column the folder is its icon, and a press shows its pages under it. The narrow column shows no numbers, so it shows no dots.
+- Folders change the menu alone. The page's address, the home, search and the page list stay as they are.
+
+`mb check` refuses a folder with no pages (`pages.folder_empty`), a folder in a folder (`pages.folder_nested`), two folders of one name in a group (`pages.folder_repeated`), a folder in the book's group (`pages.folder_in_book`) and a page listed twice in a group with folders (`pages.listed_twice`, a warning in a group without).
+
 ## Choose the home's key numbers
 
 The home leads with key numbers: one tile per metric, with its value, its change on last year and a trend. Name them under `home` in `shell.yml`, as `dataset.metric`, in the order they show, at most 8. The ecommerce template leads with net sales, expected contribution profit, orders and average order value.
@@ -705,13 +733,13 @@ parts:
   nav:
     template: side # side (ours), none or your own shell/<name>.js
     settings:
-      hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space
-      order: [search, home, groups] # search, home, teams, space, groups, resources
+      hide: [resources, help] # search, alerts, help, home, groups, resources, teams, space, recent
+      order: [search, home, groups] # search, home, teams, space, recent, groups, resources
   home: { screen: { page: sales/overview } }
   goals: { screen: { app: planning, screen: targets } }
 ```
 
-`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `none` shows the logo and the account button with no list. The navigation cannot be off.
+`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `space` is a person's own saved things, and `recent` the last ordinary pages they opened before the open one, at most five: a page shown among the saved things is left out, and so is an entity page, which opens for one key. `none` shows the logo and the account button with no list. The navigation cannot be off.
 
 ### Draw the navigation yourself
 
@@ -728,7 +756,7 @@ parts:
 
 There is no bar of ours over the screen to choose: a bar on top is a drawing of your own with `place: top`, and `mb help parts nav` has a short one that passes the preview. If it fails, the person gets our navigation at the side.
 
-The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation, at the side.
+The script runs in a sandboxed frame. It gets the navigation object, with only the entries the person may open, and asks the app to open one after a press. A group's entries hold every page, and its [folders](#put-pages-in-folders) stand beside them, so a script that draws no folders still shows every page. It makes no call, stores nothing and imports nothing. `mb help parts nav` gives the whole runtime, the settings and the checks. `mb check` refuses a missing file or a link (`shell.template_missing`), a call or storage (`shell.template_unsafe`), a typed colour or size (`shell.template_literal`) and an `mb-` class the kit lacks (`shell.template_class`). It notes when our side navigation has changed since your copy (`shell.template_behind`) and warns when `shell/` has no owner in `CODEOWNERS`. If the script throws or draws nothing, the person gets our navigation, at the side.
 
 With the local stack running (`mb dev up`), `mb shell preview` shows you the result:
 
@@ -736,7 +764,7 @@ With the local stack running (`mb dev up`), `mb shell preview` shows you the res
 mb shell preview --json
 ```
 
-It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It reads as a service account, so check apps, alerts and your own space by signing in.
+It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry, or a closed [folder](#put-pages-in-folders) has neither a control with its name nor its pages drawn (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It does not press a closed folder to see that it opens, and a control with the folder's name for something else counts, such as a group's heading. It reads as a service account, so check apps, alerts and your own space by signing in.
 
 `home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
 

@@ -9,6 +9,7 @@ from typing import Any
 from metrics_book import reading_time
 from metrics_book.guide_tree import GUIDE_LIMIT_MINUTES, core_guides, entries
 from metrics_book.output import codes
+from metrics_book.project.pages import menu_entries
 from metrics_book.semantic_rules.rules import Problem
 from metrics_book.semantic_rules.terms import Document
 
@@ -68,11 +69,10 @@ def guide_problems(
             )
     taken: dict[str, int] = {}
     book = {
-        entry if isinstance(entry, str) else entry["page"]
+        listed.page
         for group in shell.value.get("groups", [])
         if group.get("book")
-        for entry in group["pages"]
-        if isinstance(entry, str) or "page" in entry
+        for listed in menu_entries(group)
     }
     raw = guides.get("pages", [])
     for entry in entries(guides):

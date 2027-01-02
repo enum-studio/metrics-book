@@ -639,6 +639,10 @@ pages.fill_layout
 pages.filter_conflict
 pages.filter_repeated
 pages.filter_unreached
+pages.folder_empty
+pages.folder_in_book
+pages.folder_nested
+pages.folder_repeated
 pages.header
 pages.hidden_dimension
 pages.hint_needs_title
@@ -654,6 +658,7 @@ pages.link_period_differs
 pages.link_period_missing
 pages.link_self
 pages.link_spelling
+pages.listed_twice
 pages.map_count
 pages.map_dataset
 pages.map_heat_dataset

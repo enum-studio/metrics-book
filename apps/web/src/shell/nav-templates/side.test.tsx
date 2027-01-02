@@ -2,7 +2,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { navIcon } from "../nav-icons";
-import { count, flat, input } from "../nav-contract/fixture";
+import { count, flat, FOLDERED, input } from "../nav-contract/fixture";
+import { folderId } from "../nav-contract/folders";
 import { navObject } from "../nav-contract/nav-object";
 import type { NavEntry, NavObject } from "../nav-contract/types";
 import type { NavHost, NavLinkProps } from "./host";
@@ -144,6 +145,70 @@ describe("the template side", () => {
     draw(navObject(input({ path: "/settings" })));
     expect(document.body.textContent).toContain("panel");
     expect(links().filter((to) => to !== "home")).toEqual(["alerts"]);
+  });
+
+  describe("with folders", () => {
+    const given = {
+      shell: FOLDERED,
+      team: "supply",
+      path: "/pages/orders/late",
+      counts,
+    };
+    const folder = (name: string) =>
+      document.querySelector<HTMLButtonElement>(
+        `button[title="${name}"][aria-expanded]`,
+      );
+
+    it("draws the pages of the open one alone, under its button, in the group's order", () => {
+      draw(navObject(input(given)));
+      expect(links().filter((to) => /^(?:page|app):/u.test(to ?? ""))).toEqual([
+        "page:front",
+        "page:orders/late",
+        "page:orders/new",
+      ]);
+      const orders = folder("Orders");
+      const list = document.getElementById(
+        orders?.getAttribute("aria-controls") ?? "",
+      );
+      expect(orders?.getAttribute("aria-expanded")).toBe("true");
+      expect(list?.querySelectorAll("a")).toHaveLength(2);
+      expect(folder("Suppliers")?.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("says what a folded one holds: the open page, and that something has a number", () => {
+      const folds = new Map([[folderId("Supply", "Orders"), false]]);
+      draw(navObject(input({ ...given, folds })));
+      expect(folder("Orders")?.getAttribute("aria-current")).toBe("true");
+      expect(folder("Orders")?.querySelector("[data-folder-dot]")).toBeNull();
+      expect(folder("Suppliers")?.hasAttribute("aria-current")).toBe(false);
+      expect(
+        folder("Suppliers")?.querySelector("[data-folder-dot] + .sr-only")
+          ?.textContent,
+      ).toBe("Numbers inside");
+    });
+
+    it.each([false, true])(
+      "asks the host to open one by id, compact: %s",
+      (compact) => {
+        draw(navObject(input({ ...given, compact })));
+        act(() => folder("Suppliers")?.click());
+        expect(fold).toHaveBeenLastCalledWith(
+          folderId("Supply", "Suppliers"),
+          true,
+        );
+        expect(links()).not.toContain("page:products/stock");
+      },
+    );
+  });
+
+  it("draws what was opened last between the person's space and the groups", () => {
+    const recent = [{ target: "orders/late", label: "Late orders" }];
+    draw(navObject(input({ recent })));
+    const named = [...document.querySelectorAll("nav")].map((nav) =>
+      nav.getAttribute("aria-label"),
+    );
+    expect(named).toEqual(["Your space", "Recent", "Pages", "Main"]);
+    expect(links().filter((to) => to === "recent:orders/late")).toHaveLength(1);
   });
 
   it("has no headings, tabs or team words in the narrow column", () => {

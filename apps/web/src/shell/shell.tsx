@@ -19,6 +19,7 @@ import {
 } from "react";
 import { DemoNotice } from "./demo-notice";
 import { brandQuery } from "./brand";
+import { FolderFolds } from "./folder-folds";
 import { announce, Announcement, CommandMenu } from "./command-menu";
 import { Keys } from "./keys";
 import { NavigationSpace, PhoneBar, DeskNav, useSearchShortcut } from "./nav";
@@ -166,8 +167,10 @@ function Navigation() {
   }, []);
   return (
     <>
-      <PhoneBar brand={brand} />
-      <DeskNav brand={brand} />
+      <FolderFolds>
+        <PhoneBar brand={brand} />
+        <DeskNav brand={brand} />
+      </FolderFolds>
       <CommandMenu open={menu} onClose={closeMenu} />
       <Keys onCommandMenu={openMenu} />
     </>

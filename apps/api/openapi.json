@@ -68562,6 +68562,20 @@
                                         }
                                       ]
                                     },
+                                    "folder": {
+                                      "additionalProperties": false,
+                                      "description": "The folder of its group the menu shows the entry in. A frontend that draws no folders lists the entry as any other.",
+                                      "properties": {
+                                        "icon": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["name"],
+                                      "type": "object"
+                                    },
                                     "icon": {
                                       "type": ["string", "null"]
                                     },
@@ -68613,6 +68627,20 @@
                                   "properties": {
                                     "app": {
                                       "type": "string"
+                                    },
+                                    "folder": {
+                                      "additionalProperties": false,
+                                      "description": "The folder of its group the menu shows the entry in. A frontend that draws no folders lists the entry as any other.",
+                                      "properties": {
+                                        "icon": {
+                                          "type": "string"
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["name"],
+                                      "type": "object"
                                     },
                                     "icon": {
                                       "type": ["string", "null"]

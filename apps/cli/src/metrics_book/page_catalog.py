@@ -50,6 +50,7 @@ from metrics_book.project.metric_values import (
 from metrics_book.project.owner_policies import owner_roles
 from metrics_book.project.pages import (
     Page,
+    compiled_entries,
     entity_label,
     load_pages,
     load_shell,
@@ -579,6 +580,7 @@ def page_catalog_json(project_root: Path) -> str:
     shell.pop("layout", None)
     for group in shell["groups"]:
         group.pop("layout", None)
+        group["pages"] = compiled_entries(group)
     layouts = resolved_layouts(load_layouts(project_root))
     # The ui block holds URL templates; resolve would read its keys as metrics.
     ui = default_ui(shell.pop("ui", None))

@@ -32,6 +32,8 @@ style.textContent = `
   .tabs { flex-basis: 100%; margin: 0 0 var(--mb-space-1) var(--mb-space-4); padding-inline-start: var(--mb-space-1); border-inline-start: 1px solid var(--mb-border); }
 
   .count { padding: 0 var(--mb-space-2); border-radius: var(--mb-radius-pill); background: var(--mb-badge); color: var(--mb-badge-ink); font-size: var(--mb-type-label); font-weight: 600; line-height: var(--mb-leading-label); font-variant-numeric: tabular-nums; }
+  .dot { flex: none; width: calc(var(--mb-space-3) / 2); height: calc(var(--mb-space-3) / 2); border-radius: var(--mb-radius-pill); background: var(--mb-ink-muted); }
+  .folder { margin: var(--mb-space-1) 0; border-block: 1px solid var(--mb-border); }
   .note { flex: none; font-size: var(--mb-type-label); font-weight: 400; }
   .square .count { position: absolute; top: 0; right: 0; padding: 0 var(--mb-space-1); }
   .search { flex: none; margin: 0 var(--mb-space-2) var(--mb-space-2); border: 1px solid var(--mb-border); background: var(--mb-surface); }
@@ -230,6 +232,41 @@ const row = (entry) => {
   return line;
 };
 
+// A folder of a group: its entries stand under its name while it is open. In a
+// narrow column its icon stands for them the same way.
+const folder = ({ id, label, icon, open, current, dot }, entries) => {
+  const { compact } = Anfra.nav;
+  const fold = button(
+    "row wide",
+    () => mb.fold(id, !open),
+    mb.icon(icon),
+    make("span", compact ? "hidden" : "label", label),
+    dot && make("span", "dot"),
+    dot && make("span", "hidden", dot.says),
+    !compact && chevron(),
+  );
+  fold.title = label;
+  fold.setAttribute("aria-expanded", String(open));
+  if (current !== undefined) fold.setAttribute("aria-current", "true");
+  return make(
+    "li",
+    "",
+    fold,
+    open && make("ul", compact ? "folder" : "tabs", ...entries.map(row)),
+  );
+};
+
+// A group's entries, each folder where its first entry stands.
+const rows = ({ entries = [], folders = [] }) =>
+  entries.flatMap((entry, index) => {
+    const held = folders.find(({ id }) => id === entry.folder);
+    if (held === undefined) return [row(entry)];
+    const inside = (each) => each.folder === held.id;
+    return entries.findIndex(inside) === index
+      ? [folder(held, entries.filter(inside))]
+      : [];
+  });
+
 // A named group that folds. A narrow column has no room for its name.
 const group = (entry) => {
   const open = entry.open !== false;
@@ -244,7 +281,7 @@ const group = (entry) => {
     "section",
     "",
     !Anfra.nav.compact && heading,
-    open && make("ul", "", ...(entry.entries ?? []).map(row)),
+    open && make("ul", "", ...rows(entry)),
   );
   section.setAttribute("aria-label", entry.label);
   return section;
@@ -256,15 +293,26 @@ const nav = (className, label, ...inside) => {
   return element;
 };
 
-const USUAL = ["search", "teams", "home", "space", "groups", "resources"];
+const USUAL = [
+  "search",
+  "teams",
+  "home",
+  "space",
+  "recent",
+  "groups",
+  "resources",
+];
 
 function draw(given) {
   const { entries, tools, compact, place } = given;
   const order = [...new Set([...(given.order ?? []), ...USUAL])];
   const pinned = order[0] === "search";
   const groups = entries.filter(({ kind }) => kind === "group");
-  const spaces = entries.filter(({ kind }) => kind === "space");
-  const rows = entries.filter(
+  const recent = entries.find(({ id }) => id === "core:recent");
+  const spaces = entries.filter(
+    (entry) => entry.kind === "space" && entry !== recent,
+  );
+  const places = entries.filter(
     ({ kind }) => kind !== "group" && kind !== "space",
   );
   const project = groups.filter(({ id }) => id.startsWith("group:"));
@@ -274,7 +322,8 @@ function draw(given) {
     search: () => !pinned && search(given),
     teams: () => teams(given),
     home: () =>
-      rows.length > 0 && nav("part", "Main", make("ul", "", ...rows.map(row))),
+      places.length > 0 &&
+      nav("part", "Main", make("ul", "", ...places.map(row))),
     space: () =>
       (spaces.length > 0 || section !== undefined) &&
       nav(
@@ -289,6 +338,8 @@ function draw(given) {
             make("span", "label", section.label),
           ),
       ),
+    recent: () =>
+      recent !== undefined && nav("part", recent.label, group(recent)),
     groups: () =>
       project.length > 0 && nav("part", "Pages", ...project.map(group)),
     resources: () =>

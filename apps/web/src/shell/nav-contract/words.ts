@@ -24,12 +24,15 @@ export const WORDS = {
   switchTeam: "Switch team",
   allTeams: "All teams",
   space: "Your space",
+  recent: "Recent",
   loose: "Not in a section",
   empty: "Empty",
   /** The compact column shows no heading above the row, so it says whose. */
   emptyOf: (section: string) => `${section}: empty`,
   newSection: "New section",
   showPagesOf: (title: string) => `Show pages of ${title}`,
+  /** Beside a folded folder's name, for what the mark there says. */
+  countsInside: "Numbers inside",
   countUnavailable: "Number not available",
   /** The hover text of the same mark. */
   countUnavailableTitle: "This number is not available right now",

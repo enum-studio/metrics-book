@@ -26,6 +26,7 @@ import {
   type ProjectApp,
   catalogDigest,
   isServed,
+  type MenuFolder,
   linksOf,
   offeredAction,
   unresolvedMenuEntries,
@@ -114,9 +115,35 @@ type ShellEntry = {
   /** A lucide icon name `mb check` has allowed, or null for the web's guess. */
   icon: string | null;
   app?: "goals";
+  /** The folder of its group it stands in. */
+  folder?: MenuFolder;
 };
 /** One screen of a project's app that the reader may open. */
-type AppEntry = ReturnType<typeof shellAppEntry>[number];
+type AppEntry = ReturnType<typeof shellAppEntry>[number] & {
+  folder?: MenuFolder;
+};
+
+const isGoals = (entry: ShellEntry | AppEntry) =>
+  "app" in entry && entry.app === "goals";
+/**
+ * Goals without its folder, where the folder holds nothing else: everyone may
+ * open Goals, so it alone would name a folder whose pages a reader may not.
+ */
+const goalsOutsideFolders = (
+  entries: readonly (ShellEntry | AppEntry)[],
+): (ShellEntry | AppEntry)[] =>
+  entries.map((entry) => {
+    if (
+      !isGoals(entry) ||
+      entries.some(
+        (other) => !isGoals(other) && other.folder?.name === entry.folder?.name,
+      )
+    )
+      return entry;
+    const goals = { ...entry };
+    delete goals.folder;
+    return goals;
+  });
 
 const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
 const BOOK_TITLE = "Metrics Book";
@@ -1221,7 +1248,13 @@ export function createPageService({
             ...(group.book === true && { book: true }),
             pages: (pages.placed_apps?.[position] ?? group.pages).flatMap(
               (entry): (ShellEntry | AppEntry)[] => {
-                if (!isServed(entry)) return shellAppEntry(entry, opened, held);
+                const inFolder = typeof entry !== "string" &&
+                  entry.folder !== undefined && { folder: entry.folder };
+                if (!isServed(entry))
+                  return shellAppEntry(entry, opened, held).map((screen) => ({
+                    ...screen,
+                    ...inFolder,
+                  }));
                 if (typeof entry !== "string" && "app" in entry)
                   // The build catalog holds a plan only when one is deployed;
                   // the entry then needs no query, number or decision.
@@ -1236,6 +1269,7 @@ export function createPageService({
                           badge: null,
                           icon: null,
                           app: entry.app,
+                          ...inFolder,
                         },
                       ];
                 const path = typeof entry === "string" ? entry : entry.page;
@@ -1264,14 +1298,22 @@ export function createPageService({
                         : null,
                     icon:
                       typeof entry === "string" ? null : (entry.icon ?? null),
+                    ...inFolder,
                   },
                 ];
               },
             ),
           }))
-          // The Goals entry is open to everyone, so on its own it would show
-          // a team's group, its name and teams, to people outside the team.
-          // Alone in a team's group, it shows to that team and admins only.
+          // The Goals entry is open to everyone, so on its own it would name a
+          // folder to people who may open nothing in it. Alone in one, it stands
+          // outside it for everyone but an admin.
+          .map((group) => ({
+            ...group,
+            pages: admin ? group.pages : goalsOutsideFolders(group.pages),
+          }))
+          // It would also show a team's group, its name and teams, to people
+          // outside the team. Alone in a team's group, it shows to that team and
+          // admins only.
           .filter(
             (group) =>
               group.pages.some(

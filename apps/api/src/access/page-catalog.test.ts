@@ -1329,6 +1329,24 @@ it("accepts an icon on a shell entry and refuses an empty one", () => {
   );
 });
 
+it("keeps the folder of a shell entry, and decides its page on the group as before", () => {
+  const folder = { name: "Profit", icon: "coins" };
+  const entries = [
+    { page: profit, folder },
+    { app: "goals", folder: { name: "Profit" } },
+  ];
+  const loaded = loadPages([familyPage(profit)], entries);
+  expect(loaded.shell.groups[0]?.pages).toEqual(entries);
+  const [page] = loaded.pages;
+  if (page === undefined) throw new Error("No page");
+  expect(pageResourceOf(loaded)(page).attr).toMatchObject({
+    group: "Management",
+  });
+  expect(() =>
+    loadPages([familyPage(profit)], [{ page: profit, folder: { name: "" } }]),
+  ).toThrow();
+});
+
 it("refuses a guide job's anchor outside what the compiler makes", () => {
   const shellGuides = (anchor: string) =>
     load({

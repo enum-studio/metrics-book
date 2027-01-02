@@ -63,6 +63,13 @@ const metric = z.object({ metric: z.string(), dataset: z.string() });
 const exportsAnswer = z.array(
   z.enum(["present", "markdown", "pdf", "pptx", "png"]),
 );
+/** The folder of its group an entry stands in: the entries of one folder follow each other. */
+const menuFolder = z
+  .object({ name: z.string(), icon: z.string().optional() })
+  .optional()
+  .describe(
+    "The folder of its group the menu shows the entry in. A frontend that draws no folders lists the entry as any other.",
+  );
 /** A page of the project, or the core's own Goals screen. */
 const shellPage = z.object({
   app: z.literal("goals").optional(),
@@ -77,6 +84,7 @@ const shellPage = z.object({
   reading_minutes: z.number().optional(),
   badge: metric.nullable(),
   icon: z.string().nullable(),
+  folder: menuFolder,
 });
 const appPath = z.string();
 const appLink = z.object({ app: z.string(), opens: z.string() });
@@ -93,6 +101,7 @@ const shellAppScreen = z.object({
   path: appPath,
   /** Only while the app is paused: it gives nobody a token. */
   paused: shellPaused,
+  folder: menuFolder,
 });
 /** An app with its own backend that this person may open, and what the shell lets it ask for. */
 const shellProjectApp = z.object({

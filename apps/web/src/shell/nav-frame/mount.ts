@@ -124,10 +124,13 @@ export function actOf(nav: NavObject, request: unknown): NavAct | undefined {
         : { do: "tool", tool, at: finite(request.at) ? request.at : 0 };
     }
     case "fold": {
-      const entry = entryOf(nav, request.id);
-      return entry?.open === undefined || typeof request.open !== "boolean"
+      const folds =
+        nav.entries
+          .flatMap(({ folders = [] }) => folders)
+          .find(({ id }) => id === request.id) ?? entryOf(nav, request.id);
+      return folds?.open === undefined || typeof request.open !== "boolean"
         ? undefined
-        : { do: "fold", id: entry.id, open: request.open };
+        : { do: "fold", id: folds.id, open: request.open };
     }
     case "compact":
       return nav.place !== "side" || typeof request.compact !== "boolean"

@@ -64,7 +64,7 @@ STOPPED: Final = "stopped while it was used"
 # The value when a drawing below WIDE was not drawn as on a touch screen.
 NOT_TOUCH: Final = "not_a_touch_screen"
 
-LISTS: Final = ("home", "teams", "space", "groups", "resources")
+LISTS: Final = ("home", "teams", "space", "recent", "groups", "resources")
 TOOLS: Final = ("search", "alerts", "help")
 # What the host's bar holds below WIDE beside its menu button (PhoneBar in
 # apps/web/src/shell/nav.tsx), so a drawing in the menu may leave it out.
@@ -72,6 +72,8 @@ BAR_TOOLS: Final = frozenset(TOOLS)
 # How much of a name leaves the page: more than plain() shows, so a secret in it is
 # whole when the worker takes it out.
 NAME_MAX: Final = 1000
+# At most this many entries and tools are asked for, and as many in one folder.
+MOST: Final = 400
 COUNT_DATASET: Final = "mb_preview"
 COUNT_METRIC: Final = "entries"
 # GET /api/v1/metrics/mb_preview.entries and POST /api/v1/query of it, as far as
@@ -151,42 +153,55 @@ def badges(shell: Mapping[str, Any]) -> set[tuple[str, str]]:
 
 def wanted(nav: object, *, menu: bool = False) -> list[dict[str, object]]:
     """What a person has to be able to reach: the tools, and each entry with an
-    address that is not inside something folded, in the object's order. In the
-    phone's menu a tool the host's bar holds is marked, and may be left out. Names
-    are cut and kept printable, since a script can change the object it was given."""
+    address that is not inside something folded, in the object's order. A closed
+    folder of a group stands for the entries in it, which come with it: a drawing
+    that has no folders draws those. In the phone's menu a tool the host's bar holds
+    is marked, and may be left out. Names are cut and kept printable, since a script
+    can change the object it was given."""
     if not isinstance(nav, Mapping):
         return []
     found: list[dict[str, object]] = []
 
-    def add(kind: str, item: Mapping[str, Any]) -> None:
-        found.append(
-            {
-                "kind": kind,
-                "id": plain(item.get("id"), NAME_MAX),
-                "label": plain(item.get("label"), NAME_MAX),
-                "href": plain(item.get("href"), NAME_MAX) if item.get("href") else None,
-                "current": item.get("current")
-                if item.get("current") in {"page", "section", "parent"}
-                else None,
-                "count": isinstance(item.get("count"), Mapping),
-                "in_bar": menu and kind == "tool" and item.get("id") in BAR_TOOLS,
-            }
-        )
+    def made(kind: str, item: Mapping[str, Any]) -> dict[str, object]:
+        return {
+            "kind": kind,
+            "id": plain(item.get("id"), NAME_MAX),
+            "label": plain(item.get("label"), NAME_MAX),
+            "href": plain(item.get("href"), NAME_MAX) if item.get("href") else None,
+            "current": item.get("current")
+            if item.get("current") in {"page", "section", "parent"}
+            else None,
+            "count": isinstance(item.get("count"), Mapping),
+            "in_bar": menu and kind == "tool" and item.get("id") in BAR_TOOLS,
+        }
 
-    def walk(entries: object, depth: int = 0) -> None:
-        for entry in entries if isinstance(entries, list) and depth < 8 else ():
-            if not isinstance(entry, Mapping):
+    def walk(entries: object, folders: object = None, depth: int = 0) -> None:
+        closed = {
+            str(folder["id"]): made("folder", folder)
+            for folder in _maps(folders)
+            if folder.get("id") is not None and folder.get("open") is not True
+        }
+        for entry in _maps(entries) if depth < 8 else ():
+            folder = closed.get(str(entry.get("folder")))
+            if folder is not None:
+                if entry.get("href"):
+                    if "inside" not in folder:
+                        found.append(folder)
+                    inside = folder.setdefault("inside", [])
+                    assert isinstance(inside, list)
+                    if len(inside) < MOST:
+                        inside.append(made("entry", entry))
                 continue
             if entry.get("href"):
-                add("entry", entry)
+                found.append(made("entry", entry))
             if entry.get("open") is True:
-                walk(entry.get("entries"), depth + 1)
+                walk(entry.get("entries"), entry.get("folders"), depth + 1)
 
     for tool in nav["tools"] if isinstance(nav.get("tools"), list) else ():
         if isinstance(tool, Mapping):
-            add("tool", tool)
+            found.append(made("tool", tool))
     walk(nav.get("entries"))
-    return found[:400]
+    return found[:MOST]
 
 
 def asked_of(nav: Mapping[str, object]) -> dict[str, object]:
@@ -197,7 +212,8 @@ def asked_of(nav: Mapping[str, object]) -> dict[str, object]:
     items, standing = _maps(nav.get("wanted")), _maps(nav.get("standing"))
     return {
         "drawn": nav.get("drawn") if nav.get("drawn") in {"own", "ours"} else None,
-        "entries_and_tools": len(items),
+        "entries_and_tools": len(items) - _folders(items),
+        "closed_folders": _folders(items),
         "tab_stops": len(_maps(nav.get("stops"))),
         "enter_tried": sum(type(answer) is bool for answer in answers),
         "current": sum(item.get("current") is not None for item in items),
@@ -440,6 +456,10 @@ def _some(items: Sequence[Mapping[str, object]]) -> str:
     )
 
 
+def _folders(items: Sequence[Mapping[str, object]]) -> int:
+    return sum(item.get("kind") == "folder" for item in items)
+
+
 def _asked(
     items: Sequence[Mapping[str, object]], standing: Sequence[Mapping[str, object]]
 ) -> list[int]:
@@ -470,15 +490,25 @@ def _reachable(
     asked = _asked(items, standing)
     total = len(asked)
     missing = [items[index] for index in asked if index not in reached]
+    folders = _folders(items)
     if missing:
         found.append(
             shot.finding(
                 codes.NAV_ENTRY_REACHABLE,
                 named(missing[0]),
                 _some(missing),
-                f"Tab reaches {total - len(missing)} of {total} entries and tools.",
+                f"Tab reaches {total - len(missing)} of {total} entries"
+                + (", closed folders" if folders else "")
+                + " and tools.",
                 'Give an entry data-mb-entry="<id>" and a tool a <button> with its '
-                "label that calls mb.tool(name). Leave one out for everyone with "
+                "label that calls mb.tool(name). "
+                + (
+                    "Give a closed folder a <button> with its label that calls "
+                    "mb.fold(id, true), or draw the entries in it. "
+                    if _folders(missing)
+                    else ""
+                )
+                + "Leave one out for everyone with "
                 "parts.nav.settings.hide, never in the drawing.",
                 owner,
             )
@@ -513,6 +543,8 @@ def _reachable(
         item for item, answer in zip(items, answers, strict=False) if answer is False
     ]
     if shut:
+        # Enter is not tried on a folder: it opens no address.
+        total -= folders
         found.append(
             shot.finding(
                 codes.NAV_ENTRY_REACHABLE,

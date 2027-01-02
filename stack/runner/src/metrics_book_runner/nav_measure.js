@@ -31,9 +31,32 @@
     visible,
   );
 
+  // The first controls that carry a label: as their name, at its start, or in it.
+  const labelled = (controls, label) => {
+    for (const same of [
+      (name) => name === label,
+      (name) => name.startsWith(label),
+      (name) => name.includes(label),
+    ]) {
+      const found = controls.filter((element) => same(nameOf(element)));
+      if (found.length) return found;
+    }
+    return [];
+  };
+
   // The elements that stand for an entry or a tool: marked with its id, a link to
-  // its address, or else a control that carries its label.
-  const find = ({ kind, id, href, label }) => {
+  // its address, or else a control that carries its label. For a closed folder, a
+  // control that carries its label and opens no address, or else every entry in it.
+  const find = ({ kind, id, href, label, inside }) => {
+    if (kind === "folder") {
+      const folds = shown.filter(
+        (element) =>
+          !element.hasAttribute("data-mb-entry") && element.localName !== "a",
+      );
+      const control = label ? labelled(folds, label) : [];
+      const drawn = control.length ? [control] : inside.map(find);
+      return drawn.every((found) => found.length) ? drawn.flat() : [];
+    }
     const exact = shown.filter(
       (element) =>
         (kind === "entry" && element.getAttribute("data-mb-entry") === id) ||
@@ -47,15 +70,7 @@
         !element.hasAttribute("data-mb-entry") &&
         !element.hasAttribute("aria-expanded"),
     );
-    for (const same of [
-      (name) => name === label,
-      (name) => name.startsWith(label),
-      (name) => name.includes(label),
-    ]) {
-      const found = controls.filter((element) => same(nameOf(element)));
-      if (found.length) return found;
-    }
-    return [];
+    return labelled(controls, label);
   };
 
   switch (options.op) {

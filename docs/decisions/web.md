@@ -185,8 +185,8 @@ It carries what the sidebar draws beyond the spec's example:
 - `tools` are objects, not names, since the bell has a count and each button a
   label and an address. `new_section` is one, placed after the person's space.
 - Compact mode is resolved in the object, as today's narrow column draws it. Every
-  group is open, and tabs, counts of entries, the catalog's panels and `new_section`
-  are left out. An empty section's row names its section, since no heading stands
+  group is open, and tabs, counts of entries, the catalog's panels, `new_section` and
+  the pages opened last are left out. An empty section's row names its section, since no heading stands
   above it. The bell keeps its count.
 - `empty` marks the row that only says a section holds nothing, and `title` is hover
   text: a tab's whole name, or why a number is missing.
@@ -205,6 +205,25 @@ It carries what the sidebar draws beyond the spec's example:
   own, which the host makes only for a drawing that shows them.
 - `grouped` and `own_space` say that the groups and the person's own space have
   their place while they are empty, which the entries alone cannot.
+
+- Folders (2 January 2027) stand beside a group's entries, which list every page in
+  them (`folders` and `folder`, `nav-contract/folders.ts`). A folder as an entry that
+  holds others was turned down: a project's script draws the kinds it knows, so its
+  people would have lost every page in a closed folder. The api answers the same way,
+  each entry with its folder's name, so nothing has to take out an empty folder. What
+  a person folds by hand is state of the tab, kept by the open address
+  (`folder-folds.tsx`) and never stored. Folds kept in the browser were turned down: a
+  folder stayed open for good, two tabs undid each other, and page paths stayed behind
+  after signing out. Our narrow column draws a folder as its icon, the one thing that
+  folds there.
+- Recent (2 January 2027) reads the home's recents, which the api keeps for a person and
+  checks at each read, rather than a list in the browser. A visit moves the page up in
+  the home's read that the browser holds, so the home is not read again for it. It lists
+  the ordinary pages before the open one, at most five, and leaves out a saved page only
+  where the person's space draws it. Visits to entity pages are still recorded, as
+  `usage_rollup` counts a page's reads from them, and they take room among the 30 visits
+  the api keeps. Stop: when people who open many entities miss pages in Recent; then keep
+  more rows, or keep them per kind.
 
 This stops being right when a navigation needs something the object lacks: add
 it here and to the schema, never to one template.
