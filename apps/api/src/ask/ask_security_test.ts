@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { alertFixture } from "../../test/alerts-fixture.js";
+import { alertFixture, NOW } from "../../test/alerts-fixture.js";
 import {
   fixtureSemanticDigest,
   warmAnfraFixture,
@@ -31,6 +31,7 @@ import type { Principal } from "../access/principal.js";
 import { createAuditLog } from "../audit/audit-log.js";
 import type { guardedFetch } from "../http/guarded-fetch.js";
 import { createLogger } from "../log.js";
+import { clockDays } from "../services/clock-days.js";
 import {
   AGGREGATES,
   maskingKey,
@@ -422,6 +423,8 @@ resourcePolicy:
           queries: () => queries,
           logger,
         }),
+        // The build's rows end in 2026: a period to date needs a day they reach.
+        days: clockDays(() => NOW),
         settings: { provider, model },
         provider: asks,
         pageRead: (only) =>
