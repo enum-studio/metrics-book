@@ -8,6 +8,11 @@
   flex-direction: column;
   min-inline-size: 12.5rem;
   max-inline-size: min(20rem, calc(100vw - 16px));
+  /* 8px from either edge; one that grows while it is open grows into the room
+     under it, and scrolls. */
+  max-block-size: calc(100vh - 8px - var(--menu-top, 8px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border: 1px solid var(--mb-border);
   border-radius: var(--radius-control);
@@ -23,6 +28,7 @@
   }
 }
 .context-menu-head {
+  flex: none;
   margin-block-end: var(--space-1);
   padding: var(--space-1) var(--space-2) calc(var(--space-1) + 2px);
   overflow: hidden;
@@ -35,6 +41,7 @@
 }
 .context-menu [role="menuitem"] {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   inline-size: 100%;

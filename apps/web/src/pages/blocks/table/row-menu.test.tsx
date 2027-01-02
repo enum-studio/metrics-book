@@ -1,10 +1,17 @@
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { datasetQuery } from "../../../catalog/dataset/queries";
-import { pageQuery, shellQuery, type Page, type Shell } from "../../data";
+import {
+  pageQuery,
+  shellQuery,
+  type Page,
+  type PageMetricDescriptor,
+  type Shell,
+} from "../../data";
 import { pageFilters, type FilterSearch } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
-import { tableQuery, type TableAnswer } from "./data";
+import { columnsOf, tableQuery, type TableAnswer } from "./data";
+import { rowsNumbers, type RowsAsked } from "./row-menu";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Inputs = { [key: string]: Json };
@@ -45,6 +52,31 @@ const ANSWER: TableAnswer = {
   },
 };
 
+const metric = (
+  date: string | null,
+  row: PageMetricDescriptor["row"] | null = { own: true, listed: true },
+): PageMetricDescriptor => ({
+  label: null,
+  format: null,
+  tags: [],
+  values: date === null ? null : { date },
+  ...(row != null && { row }),
+});
+const ORDERED = "orders.ordered_on";
+const DESCRIPTORS = {
+  "shop.sales": metric(ORDERED),
+  "shop.orders": metric(ORDERED),
+  "stock.units_held": metric(null),
+};
+/** What the page reads of the rows' dataset, once a reader comes to a row. */
+const SHOP_DATASET: unknown = {
+  dimensions: [],
+  models: [
+    { name: "orders", fields: [{ name: "channel" }, { name: "ordered_on" }] },
+    { name: "partners", fields: [{ name: "country" }, { name: "city" }] },
+  ],
+};
+
 afterEach(() => {
   close();
   vi.unstubAllGlobals();
@@ -63,11 +95,16 @@ const show = ({
   inputs = INPUTS,
   answer = ANSWER,
   page = {},
+  descriptors = DESCRIPTORS,
+  dataset = SHOP_DATASET,
 }: {
   search?: FilterSearch;
   inputs?: Inputs;
   answer?: TableAnswer;
   page?: Partial<Page>;
+  descriptors?: Record<string, PageMetricDescriptor>;
+  /** Null for one nobody has read yet. */
+  dataset?: unknown;
 } = {}) =>
   openAt(
     `/pages/sales/overview?${new URLSearchParams(
@@ -78,22 +115,21 @@ const show = ({
       client.setQueryData(pageQuery(PAGE.path).queryKey, {
         ...PAGE,
         filters: FILTERS,
+        metric_descriptors: { viewer: "person:viewer", items: descriptors },
         sections: [{ blocks: [{ table: inputs }] }],
         ...page,
       });
-      client.setQueryData(datasetQuery("shop").queryKey, {
-        dimensions: [],
-        models: [
-          {
-            name: "orders",
-            fields: [{ name: "channel" }, { name: "ordered_on" }],
-          },
-          { name: "partners", fields: [{ name: "country" }] },
-        ],
-      } as never);
+      if (dataset !== null)
+        client.setQueryData(datasetQuery("shop").queryKey, dataset);
       client.setQueryData(
-        tableQuery(inputs, filtersFor(search), null, undefined, "person:viewer")
-          .queryKey,
+        tableQuery(
+          inputs,
+          filtersFor(search),
+          null,
+          undefined,
+          "person:viewer",
+          descriptors,
+        ).queryKey,
         answer,
       );
     },
@@ -262,4 +298,162 @@ it("opens from the keyboard at the row's own stop, and from a button on a phone"
   );
   act(() => button?.click());
   expect(items()).toContain("Filter the page to DK");
+});
+
+it("leads on from no number that is not the row's own, or that the page cannot tell of", async () => {
+  // A share of a total is 100% of itself on a page filtered to the row.
+  await show({
+    descriptors: {
+      ...DESCRIPTORS,
+      "shop.sales": metric(ORDERED, { own: false, listed: false }),
+      "shop.orders": metric(ORDERED, null),
+    },
+  });
+  rightClick(row(0));
+  // Of the one the api lists no rows, and of the other it could not tell.
+  expect(items()).toEqual([
+    "Show the rows behind Units held",
+    "Filter the page to DK",
+  ]);
+  close();
+  // One the page is told nothing of has its rows, which say what they cannot do.
+  await show({ descriptors: {} });
+  rightClick(row(0));
+  expect(items()).toEqual([
+    "Show the rows behind Sales",
+    "Filter the page to DK",
+  ]);
+});
+
+/** The numbers of this answer's rows as a table asks for them. */
+const numbers = (asked: Partial<RowsAsked> = {}) => {
+  const reach = vi.fn<RowsAsked["reach"]>(() => []);
+  const of = rowsNumbers({
+    answer: ANSWER,
+    columns: columnsOf(INPUTS),
+    nameOf: ({ name }) => name,
+    shown: () => true,
+    reach,
+    behind: () => null,
+    descriptors: DESCRIPTORS,
+    undated: false,
+    ...asked,
+  });
+  return {
+    reach,
+    names: () =>
+      ANSWER.rows.map((each) => of(each).metrics.map(({ id }) => id)),
+  };
+};
+
+it("reads no metric in the sheet on another date than the table's", () => {
+  const descriptors = {
+    ...DESCRIPTORS,
+    "shop.orders": metric("orders.paid_on"),
+  };
+  expect(numbers().names()[0]).toEqual(["sales", "orders", "units_held"]);
+  // The table read both on the first one's date; the sheet would not.
+  expect(numbers({ descriptors }).names()[0]).toEqual(["sales", "units_held"]);
+  // A table of every date reads none on a date, and nor does its split.
+  expect(numbers({ descriptors, undated: true }).names()[0]).toContain(
+    "orders",
+  );
+});
+
+it("leaves out a number that is the same in every row, asked once for each column", () => {
+  const reach = vi.fn<RowsAsked["reach"]>(({ name }) =>
+    name === "orders"
+      ? [{ block: "0.0", dataset: "shop", metric: name, kind: "rows" }]
+      : [],
+  );
+  expect(numbers({ reach }).names().slice(0, 2)).toEqual([
+    ["sales", "units_held"],
+    ["sales", "units_held"],
+  ]);
+  expect(reach).toHaveBeenCalledTimes(3);
+});
+
+it("has no menu on a masked row, with parts of its own or without", async () => {
+  await show({
+    inputs: { ...INPUTS, breakdown: { by: "partners.city", kind: "one" } },
+    answer: { ...ANSWER, masked: ["partners.country"] },
+  });
+  expect(row(0).querySelector("[aria-expanded]")).not.toBeNull();
+  expect(rightClick(row(0))).toBe(true);
+  expect(items()).toEqual([]);
+});
+
+it("is headed by what the row's cell shows, and filters by what it holds", async () => {
+  const month = (day: string, sales: number) => ({
+    "orders.month": day,
+    sales,
+  });
+  await show({
+    inputs: {
+      rows: "orders.month",
+      columns: [{ metric: "sales", dataset: "shop" }],
+    },
+    answer: {
+      ...ANSWER,
+      rows: [month("2026-10-01", 30), month("2026-09-01", 20)],
+      key: "orders.month",
+      types: { "orders.month": "date" },
+      behind: {
+        dataset: "shop",
+        dates: { shop: ORDERED },
+        groups: ["orders.month"],
+        blank: [],
+      },
+    },
+  });
+  const shown = row(0).querySelector("th")?.textContent ?? "";
+  expect(shown).toBe("Oct 2026");
+  rightClick(row(0));
+  expect(
+    document.querySelector("[role=menu]")?.getAttribute("aria-label"),
+  ).toBe(`Actions for ${shown}`);
+});
+
+/** A finger set down on a row, as a phone tells it. */
+const hold = () => {
+  act(() => {
+    row(0).dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerType: "touch",
+        clientX: 20,
+        clientY: 20,
+      }),
+    );
+  });
+};
+const wait = (ms: number) =>
+  act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+it("splits by what came while the finger was held", async () => {
+  const { client } = await show({ dataset: null });
+  hold();
+  await wait(100);
+  act(() => {
+    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET);
+  });
+  await wait(450);
+  expect(items()[0]).toBe("Split by channel");
+});
+
+it("puts the splits that come later last, under the items that stand", async () => {
+  const { client } = await show({ dataset: null });
+  hold();
+  await wait(550);
+  const before = items();
+  expect(before).toEqual([
+    "Show over time",
+    "Show the rows behind Sales",
+    "Filter the page to DK",
+  ]);
+  act(() => {
+    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET);
+  });
+  await wait(0);
+  expect(items()).toEqual([...before, "Split by channel"]);
 });

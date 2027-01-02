@@ -40,19 +40,32 @@ const EDGE = 8;
 export const LONG_PRESS_MS = 500;
 /** A touch that moves further than this is a pan, not a press. */
 const PRESS_SLOP = 8;
+/**
+ * A menu a drawing asked for takes no press this long: where and when it opens
+ * is the script's to choose, so it may land under a press meant for something
+ * else, as the second of a double click.
+ */
+export const SETTLE_MS = 500;
+
+/** How a menu is opened from a drawing's frame. */
+type FromDrawing = {
+  /** Gives the focus back into the frame, which cannot take it itself. */
+  restore: () => void;
+};
 
 type Opened = MenuContent & {
+  /** Another for each menu, so none takes over what the last one was counting. */
+  id: number;
   x: number;
   y: number;
   back: Element | null;
-  /** Gives the focus back where `back` cannot take it itself, as a drawing's frame. */
-  restore?: (() => void) | undefined;
+  drawing?: FromDrawing | undefined;
 };
 
 /** Focus the object a menu was opened from, or the first control inside it. */
-function focusBack({ back, restore }: Opened) {
-  if (restore !== undefined) {
-    restore();
+function focusBack({ back, drawing }: Opened) {
+  if (drawing !== undefined) {
+    drawing.restore();
     return;
   }
   if (!(back instanceof HTMLElement) || !back.isConnected) return;
@@ -68,7 +81,8 @@ function focusBack({ back, restore }: Opened) {
  * the menu key on a focused object. Spread `trigger(build)` on the object; text
  * and links outside such objects keep the browser's own menu. Render `element`
  * once. `build` returns null, or no items, when the object has nothing to offer,
- * and then the browser's menu stays.
+ * and then the browser's menu stays. `add` puts items that came late after the
+ * others of the open menu, so none moves from under a pointer.
  */
 export function useContextMenu() {
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -80,6 +94,7 @@ export function useContextMenu() {
   } | null>(null);
   /** When a held touch last opened a menu, so the click and `contextmenu` that follow it are swallowed. */
   const pressed = useRef(0);
+  const count = useRef(0);
 
   const show = useCallback(
     (
@@ -87,14 +102,25 @@ export function useContextMenu() {
       x: number,
       y: number,
       back: Element | null,
-      restore?: () => void,
+      drawing?: FromDrawing,
     ) => {
       if (content.items.length === 0) return false;
-      setOpened({ ...content, x, y, back, restore });
+      count.current += 1;
+      setOpened({ ...content, id: count.current, x, y, back, drawing });
       return true;
     },
     [],
   );
+  const add = useCallback((items: readonly MenuItem[]) => {
+    setOpened((was) => {
+      const late = items.filter(
+        ({ key }) => was?.items.some((each) => each.key === key) === false,
+      );
+      return was === null || late.length === 0
+        ? was
+        : { ...was, items: [...was.items, ...late] };
+    });
+  }, []);
   const current = useRef<Opened | null>(null);
   useEffect(() => {
     current.current = opened;
@@ -202,24 +228,26 @@ export function useContextMenu() {
     () =>
       opened === null ? null : (
         <ContextMenu
+          key={opened.id}
           title={opened.title}
           {...(opened.name !== undefined ? { name: opened.name } : {})}
           items={opened.items}
           x={opened.x}
           y={opened.y}
           back={opened.back}
+          settles={opened.drawing !== undefined}
           onClose={close}
         />
       ),
     [opened, close],
   );
-  return { element, show, close, trigger, open: opened !== null };
+  return { element, show, add, close, trigger, open: opened !== null };
 }
 
 /**
  * The menu itself: `role="menu"`, headed by the object's name, 8px off the
- * point it opened from, flipped up or left where there is no room, always
- * inside the window. Arrow keys, Home, End and a first letter move between
+ * point it opened from, flipped up or left where there is no room, always whole
+ * inside the window: one taller than it scrolls in itself. Arrow keys, Home, End and a first letter move between
  * items; Escape and Tab close it and return focus to the object. A click
  * outside closes it and leaves focus where the click put it. A wheel, a resize
  * or a scroll that moves the object close it too, and return focus to the
@@ -234,17 +262,24 @@ export function ContextMenu({
   x,
   y,
   back = null,
+  settles = false,
   onClose,
 }: MenuContent & {
   x: number;
   y: number;
   /** The object the menu opened on, when there is one. */
   back?: Element | null;
+  /** A drawing asked for it, so it takes no press at first (SETTLE_MS). */
+  settles?: boolean;
   onClose: (restore: boolean) => void;
 }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const opening = useRef({ x, y, back });
+  // Until when it takes no press, and whether the last one began before that.
+  const settled = useRef(0);
+  const early = useRef(false);
+  const settling = () => performance.now() < settled.current;
   useEffect(() => {
     opening.current = { x, y, back };
   }, [x, y, back]);
@@ -257,20 +292,24 @@ export function ContextMenu({
     if (element === null) return;
     const width = element.offsetWidth,
       height = element.offsetHeight;
-    const left = Math.max(
-      EDGE,
-      Math.min(x + NUDGE, window.innerWidth - width - EDGE),
-    );
-    const top =
+    // Whatever point it is given, above, below or beside the window too.
+    const within = (at: number, size: number, room: number) =>
+      Math.max(EDGE, Math.min(at, room - size - EDGE));
+    const left = within(x + NUDGE, width, window.innerWidth);
+    const top = within(
       y + NUDGE + height > window.innerHeight - EDGE
-        ? Math.max(EDGE, y - height - NUDGE)
-        : y + NUDGE;
+        ? y - height - NUDGE
+        : y + NUDGE,
+      height,
+      window.innerHeight,
+    );
     element.style.setProperty("--menu-left", `${String(left)}px`);
     element.style.setProperty("--menu-top", `${String(top)}px`);
+    if (settles) settled.current = performance.now() + SETTLE_MS;
     element
       .querySelector<HTMLElement>("[role=menuitem]")
       ?.focus({ preventScroll: true });
-  }, [x, y]);
+  }, [x, y, settles]);
 
   useEffect(() => {
     const outside = (event: globalThis.PointerEvent) => {
@@ -306,8 +345,24 @@ export function ContextMenu({
     const resized = () => {
       close.current(focused());
     };
-    // Another window took focus: it does not come back here on its own.
+    // Another window took focus: it does not come back here on its own. The
+    // press in a drawing that asked for this menu moves the focus into the
+    // drawing's frame, and the browser may tell this window of that only once
+    // the menu stands: then the menu stays, and takes the focus back.
+    let turn = 0;
     const gone = () => {
+      if (performance.now() < settled.current && document.hasFocus()) {
+        cancelAnimationFrame(turn);
+        turn = requestAnimationFrame(() => {
+          const held = menu.current?.querySelector<HTMLElement>(
+            "[role=menuitem]:focus",
+          );
+          (
+            held ?? menu.current?.querySelector<HTMLElement>("[role=menuitem]")
+          )?.focus({ preventScroll: true });
+        });
+        return;
+      }
       close.current(false);
     };
     document.addEventListener("pointerdown", outside, true);
@@ -316,6 +371,7 @@ export function ContextMenu({
     window.addEventListener("resize", resized);
     window.addEventListener("blur", gone);
     return () => {
+      cancelAnimationFrame(turn);
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("wheel", away, true);
@@ -334,6 +390,11 @@ export function ContextMenu({
       rows[(next + rows.length) % rows.length]?.focus();
     };
     switch (event.key) {
+      // A key held since before the menu stood chooses nothing in it.
+      case "Enter":
+      case " ":
+        if (event.repeat || settling()) event.preventDefault();
+        return;
       case "Escape":
       case "Tab":
         event.preventDefault();
@@ -374,6 +435,9 @@ export function ContextMenu({
       aria-label={`Actions for ${name ?? title}`}
       className="context-menu"
       data-material-layer="panel"
+      onPointerDown={() => {
+        early.current = settling();
+      }}
       onKeyDown={keys}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -390,6 +454,7 @@ export function ContextMenu({
           tabIndex={-1}
           data-menu-item={key}
           onClick={() => {
+            if (early.current || settling()) return;
             onClose(true);
             run();
           }}

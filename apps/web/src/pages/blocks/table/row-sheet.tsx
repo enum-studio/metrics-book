@@ -21,7 +21,12 @@ import {
 } from "../../filters";
 import { ToolsHint } from "../../hint";
 import { useMeanings } from "../../meanings";
-import { BlockIdContext, PageReadContext } from "../../page-read";
+import {
+  BlockIdContext,
+  PageReadContext,
+  type Unapplied,
+} from "../../page-read";
+import { ReachMark } from "../../reach";
 import { ClearFilters, Narrowed } from "../../use-filters";
 import { usePageViewer } from "../../viewer";
 import { CsvScope } from "../block-csv";
@@ -51,6 +56,8 @@ export type RowSheetMetric = {
   dated: boolean;
   /** Its dataset is the one the table's rows are of. */
   main: boolean;
+  /** What it does not follow of the page's filters and period, as its column says. */
+  unapplied: readonly Unapplied[];
   /** What finds the row, as the page's filters say it. */
   filters: QueryInput["filters"];
 };
@@ -186,7 +193,7 @@ export default function RowSheet({
             />
           )}
         </div>
-        {metrics.length > 1 ? (
+        {metrics.length > 1 && (
           <MetricChoice
             chosen={chosen}
             choose={setChosen}
@@ -197,14 +204,20 @@ export default function RowSheet({
               meaning: meaningOf(each),
             }))}
           />
-        ) : (
-          by === undefined && (
-            <p className="font-medium">
-              <Explained alone meaning={meaningOf(metric)}>
-                {metric.name}
-              </Explained>
-            </p>
-          )
+        )}
+        {/* A table of parts heads its one column with the name. */}
+        {((metrics.length === 1 && by === undefined) ||
+          metric.unapplied.length > 0) && (
+          <p className="font-medium">
+            <Explained alone meaning={meaningOf(metric)}>
+              {metric.name}
+            </Explained>
+            <ReachMark
+              name={metric.name}
+              entries={metric.unapplied}
+              side="after"
+            />
+          </p>
         )}
         <OnItsOwn key={key}>
           {by === undefined ? (

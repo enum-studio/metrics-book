@@ -271,20 +271,30 @@ export function CustomFrame({
     [foreignDialog],
   );
   // A marked row's menu, over the page: the block's own, at a place held to
-  // the drawing's box, whatever the frame said.
+  // what of the drawing is in the window, whatever the frame said. A drawing
+  // nobody sees opens none.
   const showMenu = useCallback(
     (key: string, at: { x: number; y: number }) => {
       const { menu: openMenu, withCards: reading } = rowsFrom.current;
       const box = drawingRect(frame.current, mounted.current?.frame);
       if (openMenu === undefined || box === null || !reading || foreignDialog())
         return false;
+      const [left, right] = [
+        Math.max(0, box.left),
+        Math.min(window.innerWidth, box.right),
+      ];
+      const [top, bottom] = [
+        Math.max(0, box.top),
+        Math.min(window.innerHeight, box.bottom),
+      ];
+      if (left >= right || top >= bottom) return false;
       const within = (value: number, least: number, most: number) =>
         Math.min(most, Math.max(least, value));
       return openMenu(
         key,
         {
-          x: within(box.left + at.x, box.left, box.right),
-          y: within(box.top + at.y, box.top, box.bottom),
+          x: within(box.left + at.x, left, right),
+          y: within(box.top + at.y, top, bottom),
         },
         frame.current,
         () => {

@@ -169,6 +169,36 @@ it("keeps the place inside the drawing, wherever the script says it is", async (
 });
 
 it.each([
+  ["above", new DOMRect(100, -200, 400, 300), { top: 0, bottom: 80 }],
+  ["below", new DOMRect(100, 650, 400, 300), { top: 670, bottom: 768 }],
+])(
+  "keeps the place in the window for a drawing partly %s it",
+  async (_, box, seen) => {
+    const places: { x: number; y: number }[] = [];
+    const { ask, press, outer } = drawing((_key, at) => {
+      places.push(at);
+      return true;
+    });
+    vi.stubGlobal("innerHeight", 768);
+    outer.getBoundingClientRect = () => box;
+    for (const y of [-99_999, 99_999]) {
+      await press();
+      await ask({ key: "DK", x: 5, y });
+    }
+    expect(places.map(({ y }) => y)).toEqual([seen.top, seen.bottom]);
+  },
+);
+
+it("opens none for a drawing that is scrolled out of the window", async () => {
+  const menu = vi.fn<DrawnMenu>(() => true);
+  const { ask, press, outer } = drawing(menu);
+  outer.getBoundingClientRect = () => new DOMRect(100, -900, 400, 300);
+  await press();
+  await expect(ask({ key: "DK", x: 5, y: 5 })).resolves.toBe(false);
+  expect(menu).not.toHaveBeenCalled();
+});
+
+it.each([
   ["no key", { x: 1, y: 1 }],
   ["an empty key", { key: "", x: 1, y: 1 }],
   ["a key that is no text", { key: { toString: "DK" }, x: 1, y: 1 }],

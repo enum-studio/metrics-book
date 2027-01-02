@@ -18,6 +18,7 @@ import {
   lazy,
   Suspense,
   useContext,
+  useEffect,
   useRef,
   useState,
   type SyntheticEvent,
@@ -39,6 +40,7 @@ import { usePhone } from "../../../shell/phone";
 import { otherPageSearch } from "../../../url-state";
 import type { PageFilters } from "../../filters";
 import { HintsDrawn } from "../../hint";
+import type { Unapplied } from "../../page-read";
 import { PreviewIdentity } from "../../preview-context";
 import { usePdfLayout, usePrintMode } from "../../print-mode";
 import type { PageMetricDescriptor } from "../../data";
@@ -62,7 +64,7 @@ export type RowOffer = {
   name: string;
   /** What the row opens, a page or an app. */
   open: RowTarget | null;
-  /** The table's own parts of it, which open in their place. */
+  /** The table's own parts of it, which open in their place; none in a drawing, which may draw none. */
   parts?: { words: string; open: boolean; toggle: () => void } | undefined;
   splits: readonly RowSplit[];
   /** The number whose rows are listed. */
@@ -76,6 +78,12 @@ export type RowOffer = {
 
 /** What a row offers, for the number in a column or for its first one; null for no such row. */
 export type RowOffers = (column?: number) => RowOffer | null;
+
+/** What each row of a table offers. */
+export type RowsOffers = (row: TableRow) => RowOffers;
+
+/** What a split's key in the menu starts with. */
+const SPLIT = "split ";
 
 /** How a row's choices are carried out; no `rows` where a number opens none. */
 type RowActs = {
@@ -113,7 +121,7 @@ export function rowMenu(
   if (split.length > 0)
     for (const by of splits)
       items.push({
-        key: `split ${by.field}`,
+        key: `${SPLIT}${by.field}`,
         label: `Split by ${by.words}`,
         icon: SplitIcon,
         run: () => {
@@ -164,11 +172,13 @@ export type RowsAsked = {
   nameOf: (column: TableColumn) => string;
   /** Whether a metric column's numbers are this reader's to see. */
   shown: (column: TableColumn) => boolean;
-  /** Whether a metric has the same total in every row, so its numbers are no row's own. */
-  repeats: (column: TableColumn) => boolean;
+  /** What a metric does not follow of its page (`useReach`). */
+  reach: (column: TableColumn) => readonly Unapplied[];
   /** The rows behind a column's number, for the filters that find the row. */
   behind: (column: TableColumn, groups: RowsFilter[]) => RowsTarget | null;
   descriptors: Readonly<Record<string, PageMetricDescriptor>> | undefined;
+  /** The table reads every date, and so does a split of its row (`period: false`, `dates: all`). */
+  undated: boolean;
 };
 
 /**
@@ -200,64 +210,114 @@ function pageFilters(filters: RowsFilter[]): RowSheetMetric["filters"] | null {
   return own.length === filters.length ? own : null;
 }
 
-/** What a row offers of its numbers: the rows behind one, and those the side sheet may read. */
-export function rowNumbers(
-  row: TableRow,
-  at: number | undefined,
-  { answer, columns, nameOf, shown, repeats, behind, descriptors }: RowsAsked,
-): Pick<RowOffer, "rows" | "metrics" | "start"> {
+/**
+ * A metric column as the side sheet may read it for any row, or null. What the
+ * sheet shows is the row's own number looked at further, so a metric is left
+ * out unless it is known that
+ * - one row's number is the metric filtered to that row (`row.own` of its
+ *   descriptor): a share of a total is 100% of itself once the page holds
+ *   nothing else;
+ * - the sheet reads it on the date the table did, which reads each dataset on
+ *   one date, where the sheet reads a metric on its own;
+ * - it is not the same total in every row, so that its numbers are some row's.
+ */
+function sheetMetric(
+  column: TableColumn,
+  { answer, nameOf, reach, descriptors, undated }: RowsAsked,
+): Omit<RowSheetMetric, "filters"> | null {
   const main = answer.behind?.dataset;
-  const numbers = columns.filter(
-    (column) => column.kind === "metric" && shown(column),
-  );
-  const pointed = at === undefined ? undefined : columns[at];
-  const start = pointed?.change?.of ?? pointed;
-  // The number under the pointer first, then the table's own order.
-  const rows = [
-    ...numbers.filter((column) => column === start),
-    ...numbers,
-  ].flatMap((column) => {
-    const filters = isNumber(row[column.name])
-      ? found(row, answer, column)
-      : null;
-    return (filters && behind(column, filters)) ?? [];
-  })[0];
-  const metrics = numbers.flatMap((column): RowSheetMetric[] => {
-    const dataset = column.dataset ?? main;
-    const filters = found(row, answer, column);
-    const own = filters && pageFilters(filters);
-    if (
-      dataset === undefined ||
-      own === null ||
-      repeats(column) ||
-      // A text or a date metric has no line and no parts.
-      !answer.rows.some((each) => isNumber(each[column.name]))
-    )
-      return [];
-    const metric = figureMetric(column.name);
-    const described = descriptors?.[`${dataset}.${metric}`];
-    // A table of every date names no date of its own (`period: false`).
-    const date =
-      described === undefined
-        ? answer.behind?.dates[dataset]
-        : described.values?.date;
-    return [
-      {
-        id: column.name,
-        entry: {
-          metric,
-          dataset,
-          ...(column.where !== undefined && { where: column.where }),
-          ...(column.label !== undefined && { label: column.label }),
-        },
-        name: nameOf(column),
-        dated: date != null,
-        main: dataset === main,
-        filters: own,
-      },
-    ];
-  });
-  return { rows: rows ?? null, metrics, start: start?.name };
+  const dataset = column.dataset ?? main;
+  if (dataset === undefined) return null;
+  const metric = figureMetric(column.name);
+  const described = descriptors?.[`${dataset}.${metric}`];
+  if (described?.row?.own !== true) return null;
+  const date = described.values?.date ?? null;
+  if (!undated && date !== (answer.behind?.dates[dataset] ?? null)) return null;
+  const unapplied = reach(column);
+  if (
+    unapplied.some(({ kind }) => kind === "rows") ||
+    // A text or a date metric has no line and no parts.
+    !answer.rows.some((each) => isNumber(each[column.name]))
+  )
+    return null;
+  return {
+    id: column.name,
+    entry: {
+      metric,
+      dataset,
+      ...(column.where !== undefined && { where: column.where }),
+      ...(column.label !== undefined && { label: column.label }),
+    },
+    name: nameOf(column),
+    dated: date !== null,
+    main: dataset === main,
+    unapplied,
+  };
+}
+
+/**
+ * What the rows of a table offer of their numbers: the rows behind one, and
+ * those the side sheet may read. What holds for a column is worked out once,
+ * when the first row asks; a row adds what finds it.
+ */
+export function rowsNumbers(
+  asked: RowsAsked,
+): (
+  row: TableRow,
+  at?: number,
+) => Pick<RowOffer, "rows" | "metrics" | "start"> {
+  const { answer, columns, shown, behind, descriptors } = asked;
+  const main = answer.behind?.dataset;
+  const once = () => {
+    const numbers = columns.filter(
+      (column) => column.kind === "metric" && shown(column),
+    );
+    return {
+      // A number the api never lists rows for has none here. One the page is
+      // told nothing of may have some: its rows panel says what it cannot do.
+      listed: numbers.filter((column) => {
+        const described =
+          descriptors?.[
+            `${column.dataset ?? main ?? ""}.${figureMetric(column.name)}`
+          ];
+        return described === undefined || described.row?.listed === true;
+      }),
+      sheet: numbers.flatMap((column) => {
+        const metric = sheetMetric(column, asked);
+        return metric === null ? [] : [{ column, metric }];
+      }),
+    };
+  };
+  let known: ReturnType<typeof once> | undefined;
+  return (row, at) => {
+    const { listed, sheet } = (known ??= once());
+    const pointed = at === undefined ? undefined : columns[at];
+    const start = pointed?.change?.of ?? pointed;
+    const rowsOf = (column: TableColumn) => {
+      const filters = isNumber(row[column.name])
+        ? found(row, answer, column)
+        : null;
+      return filters && behind(column, filters);
+    };
+    let rows: RowsTarget | null = null;
+    // The number under the pointer first, then the table's own order.
+    for (const column of [
+      ...listed.filter((each) => each.name === start?.name),
+      ...listed,
+    ]) {
+      rows = rowsOf(column);
+      if (rows !== null) break;
+    }
+    return {
+      rows,
+      metrics: sheet.flatMap(({ column, metric }) => {
+        const filters = found(row, answer, column);
+        const own = filters && pageFilters(filters);
+        return own === null ? [] : [{ ...metric, filters: own }];
+      }),
+      start: start?.name,
+    };
+  };
 }
 
 /** Whether a dataset holds this field, and this reader sees its values. */
@@ -274,17 +334,21 @@ const holdsField = (
   );
 
 /**
- * The dimensions of the page's other filters that the table's dataset holds.
+ * The dimensions of the page's other filters that the table's dataset holds,
+ * after the table's own where its drawing cannot be trusted to draw the parts.
  * The dataset is read once, when the reader first comes to a row (`arm`).
  */
 function useRowSplits({
   on,
   dataset,
+  own,
   grouped,
   held,
 }: {
   on: boolean;
   dataset: string | undefined;
+  /** The table's own `breakdown`, where the sheet splits by it. */
+  own: string | undefined;
   /** The dimensions the rows or their parts are grouped by. */
   grouped: readonly (string | undefined)[];
   /** The chosen values of each of the page's filters. */
@@ -294,10 +358,12 @@ function useRowSplits({
   const [armed, setArmed] = useState(false);
   const fields = on
     ? [
+        ...(own === undefined ? [] : [own]),
         ...new Set(
           (host?.filters ?? []).flatMap(({ name, kind, dimension }) =>
             kind === "dimension" &&
             dimension !== undefined &&
+            dimension !== own &&
             !grouped.includes(dimension) &&
             // Held to one value, it has no parts to show.
             held[name]?.length !== 1
@@ -321,7 +387,7 @@ function useRowSplits({
         ? []
         : fields
             .filter((field) => holdsField(known, field))
-            .slice(0, SPLITS_MOST),
+            .slice(0, SPLITS_MOST + (own === undefined ? 0 : 1)),
   };
 }
 
@@ -376,24 +442,27 @@ function columnAt(target: Element, row: Element): number | undefined {
 export function useRowMenu({
   on: drawn,
   dataset,
+  own,
   grouped,
   filters,
   sheet: shared,
 }: {
   on: boolean;
   dataset: string | undefined;
+  own: string | undefined;
   grouped: readonly (string | undefined)[];
   filters: PageFilters;
   /** What every sheet of this table reads beside its row. */
   sheet: Pick<Parameters<typeof RowSheet>[0], "parameter" | "theme" | "inputs">;
 }) {
-  const { trigger, show, element } = useContextMenu();
+  const { trigger, show, add, open: shown, element } = useContextMenu();
   const list = useRowsOpener();
   const router = useRouter();
   const phone = usePhone();
   const splits = useRowSplits({
     on: drawn,
     dataset,
+    own,
     grouped,
     held: filters.dimensions,
   });
@@ -429,8 +498,37 @@ export function useRowMenu({
             setSheet({ ...view, filters });
           },
         });
-  const triggers = (offers: RowOffers): RowMenu["on"] => {
-    const on = trigger(() => contentOf(offers(pointed.current.column)));
+  /** The row and the column the menu stands open for, or last did. */
+  const asked = useRef<{ row: TableRow; column: number | undefined }>(null);
+  const latest = useRef<{ contentOf: typeof contentOf; offers: RowsOffers }>({
+    contentOf,
+    offers: () => () => null,
+  });
+  latest.current.contentOf = contentOf;
+  /**
+   * A row's menu as the table stands now: a finger is held for half a second,
+   * in which the row's dataset may have come.
+   */
+  const contentNow = (row: TableRow, column?: number) => {
+    asked.current = { row, column };
+    const { contentOf: content, offers } = latest.current;
+    return content(offers(row)(column));
+  };
+  // The dataset came while the menu stood open: its splits go last, so nothing
+  // moves from under a pointer or a finger.
+  const late = splits.fields.join("\n");
+  useEffect(() => {
+    const on = asked.current;
+    if (!shown || late === "" || on === null) return;
+    const { contentOf: content, offers } = latest.current;
+    add(
+      (content(offers(on.row)(on.column))?.items ?? []).filter(({ key }) =>
+        key.startsWith(SPLIT),
+      ),
+    );
+  }, [late, shown, add]);
+  const triggers = (row: TableRow): RowMenu["on"] => {
+    const on = trigger(() => contentNow(row, pointed.current.column));
     /** What a press is on, where the row itself holds it. */
     const targetOf = ({ target, currentTarget }: SyntheticEvent) =>
       target instanceof Element && currentTarget.contains(target)
@@ -479,41 +577,59 @@ export function useRowMenu({
     };
   };
   return {
-    /** The splits beside the table's own, as far as its dataset is known. */
+    /** The splits in the side sheet, as far as the table's dataset is known. */
     splits: splits.fields,
-    /** A row's menu, for `DataRow`; `held` is whether its name is a button. */
-    of: (offers: RowOffers, held: boolean): RowMenu | undefined => {
-      if (!drawn) return undefined;
-      const offer = offers();
-      const content = contentOf(offer);
-      if (offer === null || content === null) return undefined;
+    /** The menus of these rows, by what each offers. */
+    for: (offers: RowsOffers) => {
+      latest.current.offers = offers;
       return {
-        on: triggers(offers),
-        // A row with nothing to stop at takes the focus itself.
-        stop:
-          !held &&
-          offer.open === null &&
-          offer.parts === undefined &&
-          (offer.rows === null || list === undefined),
-        ...(phone && {
-          button: <RowMenuButton content={content} show={show} arm={arm} />,
-        }),
+        /** A row's menu, for `DataRow`; `held` is whether its name is a button. */
+        of: (row: TableRow, held: boolean): RowMenu | undefined => {
+          const offer = drawn ? offers(row)() : null;
+          const content = contentOf(offer);
+          if (offer === null || content === null) return undefined;
+          return {
+            on: triggers(row),
+            // A row with nothing to stop at takes the focus itself.
+            stop:
+              !held &&
+              offer.open === null &&
+              offer.parts === undefined &&
+              (offer.rows === null || list === undefined),
+            ...(phone && {
+              button: (
+                <RowMenuButton
+                  title={content.title}
+                  open={(at, back) => {
+                    const now = contentNow(row);
+                    if (now !== null) show(now, at.x, at.y, back);
+                  }}
+                  arm={arm}
+                />
+              ),
+            }),
+          };
+        },
+        /** Whether a row has a menu, its splits aside: they come later. */
+        has: (row: TableRow): boolean => {
+          const offer = drawn ? offers(row)() : null;
+          return contentOf(offer && { ...offer, splits: [] }) !== null;
+        },
+        /** A row's menu from a drawing of the table, at a place on the page. */
+        open: (
+          row: TableRow,
+          at: { x: number; y: number },
+          back: Element | null,
+          restore: () => void,
+        ): boolean => {
+          // A finger or the keyboard in the frame passes nothing on the page.
+          arm();
+          const content = drawn ? contentNow(row) : null;
+          return (
+            content !== null && show(content, at.x, at.y, back, { restore })
+          );
+        },
       };
-    },
-    /** Whether a row has a menu, its splits aside: they come later. */
-    has: (offers: RowOffers): boolean => {
-      const offer = drawn ? offers() : null;
-      return contentOf(offer && { ...offer, splits: [] }) !== null;
-    },
-    /** A row's menu from a drawing of the table, at a place on the page. */
-    open: (
-      offers: RowOffers,
-      at: { x: number; y: number },
-      back: Element | null,
-      restore: () => void,
-    ): boolean => {
-      const content = drawn ? contentOf(offers()) : null;
-      return content !== null && show(content, at.x, at.y, back, restore);
     },
     arm,
     element: drawn && (
@@ -537,26 +653,26 @@ export function useRowMenu({
 
 /** The same menu from a button at the end of a row's name, on a phone. */
 function RowMenuButton({
-  content,
-  show,
+  title,
+  open,
   arm,
 }: {
-  content: MenuContent;
-  show: ReturnType<typeof useContextMenu>["show"];
+  title: string;
+  open: (at: { x: number; y: number }, back: Element) => void;
   arm: () => void;
 }) {
   return (
     <button
       type="button"
       className="icon-button print:hidden"
-      aria-label={`Actions for ${content.title}`}
+      aria-label={`Actions for ${title}`}
       aria-haspopup="menu"
       onPointerDown={arm}
       onClick={(event) => {
         event.stopPropagation();
         const { currentTarget: button } = event;
         const { left, bottom } = button.getBoundingClientRect();
-        show(content, left, bottom, button);
+        open({ x: left, y: bottom }, button);
       }}
     >
       <Ellipsis size={18} aria-hidden="true" />

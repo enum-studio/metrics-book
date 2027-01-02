@@ -4,8 +4,18 @@ import { datasetQuery } from "../../../catalog/dataset/queries";
 import { useDialogs } from "../../../shell/dialog-test";
 import { pageQuery, shellQuery, type Shell } from "../../data";
 import { pageFilters } from "../../filters";
-import { close, openAt, OVER, PAGE, SHELL, TODAY } from "../../test-open";
-import { tableQuery, type TableAnswer } from "./data";
+import type { Unapplied } from "../../page-read";
+import {
+  close,
+  openAt,
+  OVER,
+  PAGE,
+  seedRead,
+  SHELL,
+  TODAY,
+} from "../../test-open";
+import { partNames } from "@metrics-book/charts/page-queries";
+import { columnsOf, tableQuery, type TableAnswer } from "./data";
 
 type Asked = {
   aql: string;
@@ -120,6 +130,14 @@ const INPUTS = {
     { metric: "orders", dataset: "shop" },
   ],
 };
+const described = {
+  label: null,
+  format: null,
+  tags: [],
+  values: { date: "orders.ordered_on" },
+  row: { own: true, listed: true },
+};
+const DESCRIPTORS = { "shop.sales": described, "shop.orders": described };
 const ANSWER: TableAnswer = {
   rows: [
     { "partners.country": "DK", sales: 30, orders: 3 },
@@ -157,34 +175,57 @@ const settle = () =>
       await new Promise((resolve) => setTimeout(resolve, 0));
   });
 /** The page on last month and one region, its first row's menu open, and one item chosen. */
-const choose = async (label: string, answer = ANSWER) => {
+const choose = async (
+  label: string,
+  answer = ANSWER,
+  {
+    inputs = INPUTS,
+    parameter,
+    unapplied,
+  }: {
+    inputs?: Record<string, unknown>;
+    /** The entity of the page, where it is one. */
+    parameter?: { name: string; dimension: string; value: string };
+    unapplied?: readonly Unapplied[];
+  } = {},
+) => {
+  const path = parameter === undefined ? PAGE.path : "sales/[partner]";
+  const at = parameter === undefined ? path : `sales/${parameter.value}`;
+  const search = { period: "last_month", region: "North" } as const;
   await openAt(
-    "/pages/sales/overview?period=last_month&region=North",
+    `/pages/${at}?${new URLSearchParams(search).toString()}`,
     (client) => {
       client.setQueryData(shellQuery.queryKey, WITH_CHANNEL);
-      client.setQueryData(pageQuery(PAGE.path).queryKey, {
+      client.setQueryData(pageQuery(at).queryKey, {
         ...PAGE,
+        path,
+        ...(parameter !== undefined && { parameter }),
         days: OVER,
         filters: FILTERS,
-        sections: [{ blocks: [{ table: INPUTS }] }],
-      });
+        metric_descriptors: { viewer: "person:viewer", items: DESCRIPTORS },
+        sections: [{ blocks: [{ table: inputs }] }],
+      } as never);
       client.setQueryData(datasetQuery("shop").queryKey, SHOP as never);
+      const part =
+        unapplied &&
+        seedRead(client, {
+          filters: search,
+          unapplied,
+        });
       client.setQueryData(
         tableQuery(
-          INPUTS,
-          pageFilters(
-            WITH_CHANNEL.filters,
-            { period: "last_month", region: "North" },
-            {
-              today: TODAY,
-              weekStarts: "monday",
-              shown: FILTERS,
-              through: OVER.through,
-            },
-          ),
-          null,
+          inputs,
+          pageFilters(WITH_CHANNEL.filters, search, {
+            today: TODAY,
+            weekStarts: "monday",
+            shown: FILTERS,
+            through: OVER.through,
+          }),
+          parameter ?? null,
           undefined,
           "person:viewer",
+          DESCRIPTORS,
+          part?.("0.0", partNames.table),
         ).queryKey,
         answer,
       );
@@ -309,7 +350,10 @@ it("says a refusal and an empty answer in the blocks' own words", async () => {
   );
 });
 
-it("offers no number that is withheld from the reader or the same in every row", async () => {
+const tabs = () =>
+  [...sheet().querySelectorAll("[role=tab]")].map((each) => each.textContent);
+
+it("offers no number that is withheld from the reader", async () => {
   await choose("Show over time", {
     ...ANSWER,
     dataset: "shop",
@@ -321,6 +365,95 @@ it("offers no number that is withheld from the reader or the same in every row",
       },
     ],
   });
-  expect(sheet().querySelector("[role=tab]")).toBeNull();
+  expect(tabs()).toEqual([]);
   expect(sheet().textContent).not.toContain("Orders");
+});
+
+it("offers no number that is the same in every row", async () => {
+  const entry = { block: "0.0", dataset: "shop", metric: "orders" };
+  await choose("Show over time", ANSWER, {
+    unapplied: [{ ...entry, field: "partners.country", kind: "rows" }],
+  });
+  expect(tabs()).toEqual([]);
+  expect(sheet().textContent).not.toContain("Orders");
+});
+
+it.each(["Show over time", "Split by channel"])(
+  "keeps what the metric does not follow beside its name (%s)",
+  async (item) => {
+    await choose(item, ANSWER, {
+      unapplied: [
+        {
+          block: "0.0",
+          dataset: "shop",
+          metric: "sales",
+          field: "partners.region",
+          kind: "filter",
+          filter: "region",
+        },
+      ],
+    });
+    expect(
+      sheet().querySelector("[data-reach] button")?.getAttribute("aria-label"),
+    ).toBe("Sales is not filtered by Region.");
+  },
+);
+
+it("holds an entity's page to its entity as well", async () => {
+  const parameter = {
+    name: "partner",
+    dimension: "partners.partner_id",
+    value: "P7",
+  };
+  for (const item of ["Show over time", "Split by channel"]) {
+    await choose(item, ANSWER, { parameter });
+    expect(served.asked.length).toBeGreaterThan(0);
+    for (const each of held())
+      expect(each).toEqual({
+        "partners.region": ["North"],
+        "partners.country": ["DK"],
+        "partners.partner_id": ["P7"],
+      });
+    close();
+    served.asked.length = 0;
+  }
+});
+
+it("counts only what the column counts", async () => {
+  const [sales, orders] = INPUTS.columns;
+  const web = {
+    ...sales,
+    label: "Web sales",
+    where: [{ field: "orders.channel", label: "Channel", values: ["web"] }],
+  };
+  const inputs = { ...INPUTS, columns: [web, orders] };
+  // The first column of it is the row's own.
+  const id = columnsOf(inputs)[1]?.name ?? "";
+  await choose(
+    "Show over time",
+    {
+      ...ANSWER,
+      rows: ANSWER.rows.map(({ sales: value, ...row }) => ({
+        ...row,
+        [id]: value,
+      })),
+    },
+    { inputs },
+  );
+  expect(tabs()).toEqual(["Web sales", "Orders"]);
+  expect(served.asked).toHaveLength(2);
+  for (const { aql } of served.asked)
+    expect(aql).toContain("orders.channel == 'web'");
+});
+
+it("reads every date for a table that does, and says no period for its parts", async () => {
+  const undated = { ...ANSWER.behind, dates: { shop: null } };
+  await choose(
+    "Split by channel",
+    { ...ANSWER, behind: undated } as TableAnswer,
+    { inputs: { ...INPUTS, period: false } },
+  );
+  expect(served.asked).toHaveLength(1);
+  expect(served.asked[0]?.aql).not.toContain("ordered_on");
+  expect(sheet().textContent).toContain("All dates");
 });

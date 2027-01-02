@@ -4,6 +4,7 @@
  */
 import { act, useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { datasetQuery } from "../../../catalog/dataset/queries";
 import { pageQuery } from "../../data";
 import { pageFilters } from "../../filters";
 import { close, openAt, PAGE, SHELL, TODAY } from "../../test-open";
@@ -36,11 +37,23 @@ afterEach(() => {
   drawn.given.length = 0;
 });
 
+/** What the page's answer says of the metric: one row's number is its own. */
+const DESCRIPTORS = {
+  "shop.sales": {
+    label: null,
+    format: null,
+    tags: [],
+    values: { date: "orders.ordered_on" },
+    row: { own: true, listed: true },
+  },
+};
+
 const show = async (answer = {}, inputs = {}) => {
   const table = { ...INPUTS, ...inputs };
   const opened = await openAt("/pages/sales/overview", (client) => {
     client.setQueryData(pageQuery(PAGE.path).queryKey, {
       ...PAGE,
+      metric_descriptors: { viewer: "person:viewer", items: DESCRIPTORS },
       sections: [{ blocks: [{ table }] }],
     });
     client.setQueryData(
@@ -55,6 +68,7 @@ const show = async (answer = {}, inputs = {}) => {
         null,
         undefined,
         "person:viewer",
+        DESCRIPTORS,
       ).queryKey,
       {
         rows: [
@@ -95,6 +109,19 @@ const items = () =>
     (each) => each.textContent,
   );
 
+/** The reader's press on the last item, once the menu takes one (SETTLE_MS). */
+const pressLast = async () => {
+  const at = performance.now();
+  vi.spyOn(performance, "now").mockReturnValue(at + 600);
+  await act(async () => {
+    [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]
+      .at(-1)
+      ?.click();
+    await Promise.resolve();
+  });
+  vi.restoreAllMocks();
+};
+
 it("opens the page's own items for a row it gave the drawing, and sets the page's filter", async () => {
   const { router } = await show();
   expect(last().menus).toBe(true);
@@ -107,12 +134,7 @@ it("opens the page's own items for a row it gave the drawing, and sets the page'
     "Show the rows behind Sales",
     "Filter the page to SE",
   ]);
-  await act(async () => {
-    [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]
-      .at(-1)
-      ?.click();
-    await Promise.resolve();
-  });
+  await pressLast();
   expect(router.state.location.search).toEqual({ country: ["SE"] });
 });
 
@@ -124,6 +146,93 @@ it.each(["NO", "dk", "DK ", "__proto__", "partners.country", ""])(
     expect(items()).toEqual([]);
   },
 );
+
+it("takes no click and no key in a menu that has just opened, nor a key held since before", async () => {
+  const { router } = await show();
+  expect(ask("SE")).toBe(true);
+  const item = [
+    ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
+  ].at(-1);
+  const clock = vi.spyOn(performance, "now");
+  const at = performance.now();
+  /** A press of the pointer that begins and ends so long after the menu opened. */
+  const press = (from: number, to: number) => {
+    clock.mockReturnValue(at + from);
+    act(() => {
+      item?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    });
+    clock.mockReturnValue(at + to);
+    act(() => item?.click());
+  };
+  const key = (name: string, after: number, repeat = false) => {
+    clock.mockReturnValue(at + after);
+    return item?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: name,
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  press(0, 60);
+  // One that began before the menu took any, and was held.
+  press(400, 700);
+  expect(key("Enter", 300)).toBe(false);
+  expect(key(" ", 300)).toBe(false);
+  expect(key("Enter", 900, true)).toBe(false);
+  expect(items()).toHaveLength(3);
+  expect(router.state.location.search).toEqual({});
+  // The browser presses an item for a key nobody stopped.
+  expect(key("Enter", 900)).toBe(true);
+  press(800, 860);
+  expect(items()).toEqual([]);
+  vi.restoreAllMocks();
+});
+
+it("has no menu for a key that two of its rows share", async () => {
+  await show({
+    rows: [
+      { "partners.country": "DK", "orders.channel": "web", sales: 30 },
+      { "partners.country": "DK", "orders.channel": "store", sales: 20 },
+      { "partners.country": "SE", "orders.channel": "web", sales: 10 },
+    ],
+    behind: {
+      dataset: "shop",
+      dates: { shop: "orders.ordered_on" },
+      groups: ["partners.country", "orders.channel"],
+      blank: [],
+    },
+  });
+  expect(ask("DK")).toBe(false);
+  expect(items()).toEqual([]);
+  expect(ask("SE")).toBe(true);
+});
+
+it("asks for the rows' dataset with the first menu, and splits by the table's own breakdown in the sheet", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  const { client } = await show(
+    {},
+    { breakdown: { by: "partners.city", kind: "one" } },
+  );
+  const key = datasetQuery("shop").queryKey;
+  client.setQueryDefaults(key, { enabled: true });
+  expect(client.getQueryState(key)?.fetchStatus).toBe("idle");
+  expect(ask("DK")).toBe(true);
+  // Nobody can tell whether the script draws a row's parts.
+  const before = items();
+  expect(before.join()).not.toContain("plit by");
+  expect(client.getQueryState(key)?.fetchStatus).toBe("fetching");
+  act(() => {
+    client.setQueryData(key, {
+      dimensions: [],
+      models: [{ name: "partners", fields: [{ name: "city" }] }],
+    } as never);
+  });
+  await act(() => Promise.resolve());
+  expect(items()).toEqual([...before, "Split by city"]);
+  vi.unstubAllGlobals();
+});
 
 it("has no menu where the row came masked or the table has none", async () => {
   await show({ masked: ["partners.country"] });

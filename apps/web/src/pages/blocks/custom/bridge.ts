@@ -1254,11 +1254,12 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
         void askMenu(key, at.left + 12, at.bottom - 4);
       }, true);
       // A row with a menu is for the keyboard too, so the reader may Tab in.
-      const marking = new context.window.MutationObserver(() => {
+      const marked = () => {
         if (!menus || page.querySelector("[data-mb-key]") === null) return;
         marking.disconnect();
         interactive();
-      });
+      };
+      const marking = new context.window.MutationObserver(marked);
       marking.observe(page, {subtree: true, childList: true, attributes: true, attributeFilter: ["data-mb-key"]});
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
@@ -1284,6 +1285,7 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
         if (update.menus !== undefined) menus = update.menus;
+        marked();
         hideName();
         hideTip();
         for (const draw of [...listeners]) void run(draw);

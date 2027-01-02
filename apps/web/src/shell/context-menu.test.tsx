@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   LONG_PRESS_MS,
+  SETTLE_MS,
   useContextMenu,
   type MenuContent,
 } from "./context-menu";
@@ -376,6 +377,98 @@ it("treats a touch that moves as a pan, not a press", () => {
   touch("pointermove", 80, 50);
   act(() => {
     vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+  });
+  expect(menu()).toBeNull();
+});
+
+/** A menu as a drawing's frame opens it, at any point its host was given. */
+function framed(at: { x: number; y: number }) {
+  let menu: ReturnType<typeof useContextMenu> | undefined;
+  const restore = vi.fn();
+  function Framed() {
+    menu = useContextMenu();
+    return menu.element;
+  }
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  act(() => {
+    root?.render(<Framed />);
+  });
+  act(() => {
+    if (content !== null)
+      menu?.show(content, at.x, at.y, null, {
+        restore,
+      });
+  });
+  return {
+    restore,
+    add: (...args: Parameters<NonNullable<typeof menu>["add"]>) => {
+      act(() => menu?.add(...args));
+    },
+  };
+}
+const placed = () =>
+  ["--menu-left", "--menu-top"].map((edge) =>
+    Number.parseFloat(menu()?.style.getPropertyValue(edge) ?? ""),
+  );
+
+it.each([
+  ["above", 100, -400],
+  ["below", 100, 900],
+  ["left of", -500, 100],
+  ["right of", 4000, 100],
+])("stands whole inside the window for a point %s it", (_, x, y) => {
+  size(200, 140);
+  framed({ x, y });
+  const [left = Number.NaN, top = Number.NaN] = placed();
+  expect(left).toBeGreaterThanOrEqual(8);
+  expect(left).toBeLessThanOrEqual(1000 - 200 - 8);
+  expect(top).toBeGreaterThanOrEqual(8);
+  expect(top).toBeLessThanOrEqual(600 - 140 - 8);
+});
+
+it("puts late items after the others, and no item twice", () => {
+  const { add } = framed({ x: 10, y: 10 });
+  const top = placed();
+  press(active(), "ArrowDown");
+  add([
+    { key: "trace", label: "Trace path again", run: () => undefined },
+    { key: "late", label: "Split by brand", run: () => ran.push("late") },
+  ]);
+  expect(items().map((item) => item.textContent)).toEqual([
+    "Trace path",
+    "Preview rows",
+    "Copy name",
+    "Split by brand",
+  ]);
+  // Nothing moved: not the menu, and not the reader in it.
+  expect(placed()).toEqual(top);
+  expect(focused()).toBe("Preview rows");
+});
+
+it("stays, and takes the focus back, when the press that asked for it is told late", () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  framed({ x: 10, y: 10 });
+  const leave = () => {
+    (document.activeElement as HTMLElement).blur();
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+      vi.advanceTimersByTime(20);
+    });
+  };
+  leave();
+  expect(focused()).toBe("Trace path");
+  // Later it is the reader's next press in a drawing, and the menu goes.
+  vi.advanceTimersByTime(SETTLE_MS);
+  leave();
+  expect(menu()).toBeNull();
+});
+
+it("closes at once when the reader goes to another window", () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  framed({ x: 10, y: 10 });
+  act(() => {
+    window.dispatchEvent(new Event("blur"));
   });
   expect(menu()).toBeNull();
 });

@@ -160,10 +160,10 @@ import {
   useRowFilter,
 } from "./row-filter";
 import {
-  rowNumbers,
+  rowsNumbers,
   useRowMenu,
   useRowMenuDrawn,
-  type RowOffers,
+  type RowsOffers,
 } from "./row-menu";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
@@ -727,6 +727,9 @@ function SplitTable({
   const rowMenu = useRowMenu({
     on: useRowMenuDrawn(inputs.menu) && pictured === undefined,
     dataset: answer.data?.behind?.dataset,
+    // Whether a script draws the parts of a row nobody can tell, so the sheet
+    // splits a drawn table by its own breakdown.
+    own: script === undefined ? undefined : breakdown?.by,
     grouped: [
       text(inputs.rows),
       breakdown?.by,
@@ -1495,12 +1498,22 @@ function SplitTable({
       </a>
     );
   };
-  // What a row is called where its parts are named after it.
+  // What a row is called where its parts or its menu are named after it: the
+  // words of its first cell, a month or a date as that writes it.
   const rowName = (row: TableRow) => {
     const name = shownLabel === undefined ? "" : text(row[shownLabel]);
     const field = name === "" ? text(inputs.rows) : (shownLabel ?? "");
-    const value = name === "" ? text(row[field] ?? row[key]) : name;
-    return value === "" ? "No value" : nameOf(value, fieldOf(field));
+    const value = name === "" ? (row[field] ?? row[key]) : name;
+    const stored = text(value);
+    if (stored === "") return "No value";
+    const words = datesOf(field)?.(stored) ?? nameOf(stored, fieldOf(field));
+    return words === stored
+      ? text(
+          formatResultCell(value, {
+            semantic_type: answer.data.types[field] ?? undefined,
+          }),
+        )
+      : words;
   };
   const partWords =
     breakdown === undefined ? "" : label(breakdown.by).toLowerCase();
@@ -1522,50 +1535,55 @@ function SplitTable({
     while (next.length > 1 && tooLong()) next.shift();
     set({ [toggled]: next.length === 0 ? undefined : next });
   };
+  const numbersOf = rowsNumbers({
+    answer: answer.data,
+    columns: declared,
+    nameOf: (column) => heading(column, declared.indexOf(column)),
+    shown: (column) => withheld(column) === undefined,
+    reach: (column) =>
+      reach(
+        column.dataset ?? answer.data.behind?.dataset,
+        figureMetric(column.name),
+      ),
+    behind: (column, groups) =>
+      behind(column, declared.indexOf(column), groups),
+    descriptors,
+    undated: inputs.period === false || inputs.dates === "all",
+  });
   /** What a row's menu offers, for the number in a column or its first with rows (row-menu.tsx). */
-  const offers =
-    (row: TableRow): RowOffers =>
-    (at) => {
-      const rowsName = text(inputs.rows);
-      const named =
-        answer.data.masked?.includes(rowsName) !== true &&
-        withheld(declared[0]) === undefined;
-      const narrow = typeof inputs.filter === "string" ? filterRow : narrowRow;
-      return {
-        name: rowName(row),
-        open: rowPage(row),
-        parts:
-          // A drawing that does not listen draws no parts.
-          breakdown === undefined || plain
-            ? undefined
-            : {
-                words: partWords,
-                open: isOpen(row),
-                toggle: () => {
-                  toggle(row);
-                },
+  const offers: RowsOffers = (row) => (at) => {
+    const rowsName = text(inputs.rows);
+    // A hash names no row to this reader, and nothing it leads to is its own.
+    if (
+      [rowsName, key, shownLabel].some(
+        (name) => name !== undefined && answer.data.masked?.includes(name),
+      ) ||
+      withheld(declared[0]) !== undefined
+    )
+      return null;
+    const narrow = typeof inputs.filter === "string" ? filterRow : narrowRow;
+    return {
+      name: rowName(row),
+      open: rowPage(row),
+      parts:
+        breakdown === undefined || script !== undefined
+          ? undefined
+          : {
+              words: partWords,
+              open: isOpen(row),
+              toggle: () => {
+                toggle(row);
               },
-        splits: rowMenu.splits.map((field) => ({
-          field,
-          words: (meanings.label(field) ?? label(field)).toLowerCase(),
-        })),
-        filter: named ? narrow(rowFilterValue(row[rowsName])) : undefined,
-        ...rowNumbers(row, at, {
-          answer: answer.data,
-          columns: declared,
-          nameOf: (column) => heading(column, declared.indexOf(column)),
-          shown: (column) => withheld(column) === undefined,
-          repeats: (column) =>
-            reach(
-              column.dataset ?? answer.data.behind?.dataset,
-              figureMetric(column.name),
-            ).some(({ kind }) => kind === "rows"),
-          behind: (column, groups) =>
-            behind(column, declared.indexOf(column), groups),
-          descriptors,
-        }),
-      };
+            },
+      splits: rowMenu.splits.map((field) => ({
+        field,
+        words: (meanings.label(field) ?? label(field)).toLowerCase(),
+      })),
+      filter: narrow(rowFilterValue(row[rowsName])),
+      ...numbersOf(row, at),
     };
+  };
+  const rowMenus = rowMenu.for(offers);
   const headed = (name: string) => {
     const index = declared.findIndex((each) => each.name === name);
     const column = declared[index];
@@ -2217,14 +2235,19 @@ function SplitTable({
               chosen={plain ? NOTHING : chosen}
               choices={plain ? NOTHING : offered}
               choose={pick}
-              menus={byRecord.some((row) => rowMenu.has(offers(row)))}
+              menus={byRecord.some(rowMenus.has)}
               menu={(asked, ...place) => {
                 // The frame's word for a row counts only where this block gave
-                // it that row, and not while another split's rows are read.
-                const row = leaving
-                  ? undefined
-                  : byRecord.find((each) => text(each[key]) === asked);
-                return row !== undefined && rowMenu.open(offers(row), ...place);
+                // it that row, and not while another split's rows are read. A
+                // key two rows share says neither of them.
+                const [row, ...others] = leaving
+                  ? []
+                  : byRecord.filter((each) => text(each[key]) === asked);
+                return (
+                  row !== undefined &&
+                  others.length === 0 &&
+                  rowMenus.open(row, ...place)
+                );
               }}
               onListening={onListening}
               figures={{
@@ -2878,7 +2901,7 @@ function SplitTable({
                 <DataRow
                   key={name}
                   linked={page !== null}
-                  menu={rowMenu.of(offers(row), pressing(row) !== undefined)}
+                  menu={rowMenus.of(row, pressing(row) !== undefined)}
                   fold={
                     breakdown && {
                       open: isOpen(row),

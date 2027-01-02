@@ -292,6 +292,8 @@ const metric = (label: string, format: string, tags: string[]) => ({
   format,
   tags,
   values: { date: "shop.ordered_at" },
+  // One shop's number is the metric filtered to it, and it has rows.
+  row: { own: true, listed: true },
 });
 const DESCRIPTORS = {
   "shop.sales": metric("Net sales", "€#,##0", [
