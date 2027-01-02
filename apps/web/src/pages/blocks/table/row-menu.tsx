@@ -500,6 +500,22 @@ export function useRowMenu({
         }),
       };
     },
+    /** Whether a row has a menu, its splits aside: they come later. */
+    has: (offers: RowOffers): boolean => {
+      const offer = drawn ? offers() : null;
+      return contentOf(offer && { ...offer, splits: [] }) !== null;
+    },
+    /** A row's menu from a drawing of the table, at a place on the page. */
+    open: (
+      offers: RowOffers,
+      at: { x: number; y: number },
+      back: Element | null,
+      restore: () => void,
+    ): boolean => {
+      const content = drawn ? contentOf(offers()) : null;
+      return content !== null && show(content, at.x, at.y, back, restore);
+    },
+    arm,
     element: drawn && (
       <>
         {element}

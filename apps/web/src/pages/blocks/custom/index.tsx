@@ -61,6 +61,7 @@ import {
 import {
   DrawingStream,
   type DrawnFigures,
+  type DrawnMenus,
   type NameShown,
   FIRST_DRAW_MS,
   FIT_SETTLES_MS,
@@ -137,9 +138,12 @@ export function CustomFrame({
   figures,
   onListening,
   framed = false,
+  menus = false,
+  menu,
   ...props
 }: BlockProps &
-  DrawnChoices & {
+  DrawnChoices &
+  DrawnMenus & {
     script: string;
     data: unknown;
     /** The block around the drawing has the download and the (?). */
@@ -223,10 +227,14 @@ export function CustomFrame({
   const withCards = hintsDrawn && !previewed;
   const blockKind =
     typeof props.inputs.block === "string" ? props.inputs.block : "custom";
-  const rowsFrom = useRef({ rowsOpener, props, figures, withCards, blockKind });
-  rowsFrom.current = { rowsOpener, props, figures, withCards, blockKind };
+  const now = { rowsOpener, props, figures, withCards, blockKind, menu };
+  const rowsFrom = useRef(now);
+  rowsFrom.current = now;
   // The frame is told when the card closes, and whether the focus goes back.
-  const nameBus = useRef<{ closed?: (back: boolean) => void }>({}).current;
+  const nameBus = useRef<{
+    closed?: (back: boolean) => void;
+    returned?: () => void;
+  }>({}).current;
   const closeName = useCallback(
     (back = false) => {
       setNamed(null);
@@ -261,6 +269,31 @@ export function CustomFrame({
       return true;
     },
     [foreignDialog],
+  );
+  // A marked row's menu, over the page: the block's own, at a place held to
+  // the drawing's box, whatever the frame said.
+  const showMenu = useCallback(
+    (key: string, at: { x: number; y: number }) => {
+      const { menu: openMenu, withCards: reading } = rowsFrom.current;
+      const box = drawingRect(frame.current, mounted.current?.frame);
+      if (openMenu === undefined || box === null || !reading || foreignDialog())
+        return false;
+      const within = (value: number, least: number, most: number) =>
+        Math.min(most, Math.max(least, value));
+      return openMenu(
+        key,
+        {
+          x: within(box.left + at.x, box.left, box.right),
+          y: within(box.top + at.y, box.top, box.bottom),
+        },
+        frame.current,
+        () => {
+          nameBus.returned?.();
+          mounted.current?.frame.focus({ preventScroll: true });
+        },
+      );
+    },
+    [foreignDialog, nameBus],
   );
   // A dialog that opens while a card stands closes it: watched before the card
   // is shown, and looked at once, as a dialog opened in the same commit has no
@@ -405,8 +438,9 @@ export function CustomFrame({
       figures: written,
       filters: props.filters,
       inputs: given,
+      menus,
     }),
-    [data, chosen, choices, pending, written, props.filters, given],
+    [data, chosen, choices, pending, written, props.filters, given, menus],
   );
   const latest = useRef(update);
   latest.current = update;
@@ -546,6 +580,8 @@ export function CustomFrame({
               showName,
               showRows,
               showTip,
+              showMenu,
+              menus: now.menus,
               nameBus,
             },
           ),
@@ -685,6 +721,7 @@ export function CustomFrame({
     showName,
     showRows,
     showTip,
+    showMenu,
     nameBus,
   ]);
   useEffect(() => {
@@ -908,7 +945,8 @@ export function DrawnMarks({
   data,
   ...props
 }: BlockProps &
-  DrawnChoices & {
+  DrawnChoices &
+  DrawnMenus & {
     script: string;
     data: unknown;
     pending?: boolean;

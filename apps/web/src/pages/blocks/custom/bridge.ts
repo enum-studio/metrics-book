@@ -463,6 +463,26 @@ function boxOf(value: unknown): NameBox | undefined {
     : undefined;
 }
 
+/** The longest row key a frame may name. */
+const ROW_KEY_MOST = 10_000;
+
+/** A row's key and a place in the frame; whatever else a frame sends with them is not read. */
+function rowAt(
+  value: unknown,
+): { key: string; at: { x: number; y: number } } | undefined {
+  if (!record(value)) return undefined;
+  const { key, x, y } = value;
+  return typeof key === "string" &&
+    key !== "" &&
+    key.length <= ROW_KEY_MOST &&
+    typeof x === "number" &&
+    Number.isFinite(x) &&
+    typeof y === "number" &&
+    Number.isFinite(y)
+    ? { key, at: { x, y } }
+    : undefined;
+}
+
 /** At most three `{field, value}` groups; anything else is refused whole. */
 function groupsOf(value: unknown): RowsGroup[] | undefined {
   if (value === undefined) return [];
@@ -554,7 +574,19 @@ export function blockPlugin(
      */
     showName?: (shown: NameShown | null) => boolean;
     /** Lets the host tell the frame its card closed, and whether the focus goes back to the name. */
-    nameBus?: { closed?: (back: boolean) => void };
+    nameBus?: {
+      closed?: (back: boolean) => void;
+      /** The focus went back into the drawing from a menu of the page's. */
+      returned?: () => void;
+    };
+    /** Whether a row the script marks opens a menu. */
+    menus?: boolean;
+    /**
+     * Opens the page's own menu for a row, by its key, at a place in the frame.
+     * False where the block was given no such row, or the row has none. Absent
+     * where a block has no rows with menus, `block.menu` answers false.
+     */
+    showMenu?: (key: string, at: { x: number; y: number }) => boolean;
     /**
      * Opens the rows behind a number: the metric (`dataset.metric`), the
      * groups it is read for and the days it covers, when the script says. False
@@ -584,6 +616,8 @@ export function blockPlugin(
     showName,
     showRows,
     showTip,
+    showMenu,
+    menus = false,
     nameBus,
   } = drawn;
   // What the drawing is told of now: a newer answer may carry newer figures.
@@ -689,12 +723,20 @@ export function blockPlugin(
             if (back) entered = drawing;
             context.emit("block.nameclosed", { back });
           };
+        // As with the card: Escape in the menu puts the reader back in here.
+        if (nameBus !== undefined)
+          nameBus.returned = () => {
+            entered = drawing;
+          };
         return () => {
           stop();
           stopUndrawn();
           stopShown();
           stopInteractive();
-          if (nameBus !== undefined) nameBus.closed = undefined;
+          if (nameBus !== undefined) {
+            nameBus.closed = undefined;
+            nameBus.returned = undefined;
+          }
           detach?.();
           deaf();
           unheard?.();
@@ -867,6 +909,27 @@ export function blockPlugin(
             const opened = showRows(request.key, groups, days ?? undefined);
             if (opened) latest.used = true;
             return opened;
+          },
+        },
+        // The page's own menu for a row the script marked, as on a plain table's
+        // row. The frame says which row and where, and nothing else of it is read:
+        // the host finds the key among the rows it gave this block, keeps the
+        // place inside the frame and writes every item itself. It opens on the
+        // reader's own press in this drawing, one press for one thing.
+        menu: {
+          frame: true,
+          handler: (request: unknown) => {
+            const row = rowAt(request);
+            if (row === undefined)
+              throw forbidden("A menu needs a row's key and a place");
+            if (showMenu === undefined) return false;
+            if (!arrived() || !pressed() || latest === undefined)
+              throw forbidden(
+                "A row's menu opens only on the reader's own press",
+              );
+            if (latest.used) throw forbidden("One press opens one thing");
+            latest.used = true;
+            return showMenu(row.key, row.at);
           },
         },
         // A hover box over the page, which this frame's edge would cut. Its words
@@ -1122,6 +1185,81 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
         await heard;
         return context.call("block.rows", { key, groups, days });
       };
+      // A row the script marks with data-mb-key, its key as the data gives it,
+      // opens the page's menu for it: from a right click, the menu key or Shift
+      // and F10, and a held finger as it lifts, since a browser counts a touch
+      // as the reader's press only then. What is not sent stays with the
+      // browser: a field, a link, text the reader has selected, a row without a key.
+      let menus = ${JSON.stringify(menus)};
+      let onText = false;
+      let finger;
+      let menuSince = -1000;
+      const rowOf = event => {
+        const at = event.target;
+        if (!menus || event.isTrusted !== true || !(at instanceof context.window.Element)) return "";
+        if (at.closest("input, textarea, select, a[href], [contenteditable]") !== null) return "";
+        return at.closest("[data-mb-key]")?.getAttribute("data-mb-key") ?? "";
+      };
+      const selectedAt = ({ clientX: x, clientY: y }) => {
+        const selection = context.window.getSelection();
+        if (selection === null || selection.isCollapsed) return false;
+        return Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index)).some(range => [...range.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom));
+      };
+      const askMenu = async (key, x, y) => {
+        hideName();
+        hideTip();
+        await heard;
+        try { await context.call("block.menu", { key, x, y }); } catch { /* the page opened none */ }
+      };
+      const letGo = () => { clearTimeout(finger?.timer); finger = undefined; };
+      context.window.addEventListener("pointerdown", event => {
+        letGo();
+        // Asked now: some browsers select the word under the pointer before they tell of the menu.
+        onText = selectedAt(event);
+        const key = event.pointerType === "touch" ? rowOf(event) : "";
+        if (key === "") return;
+        const mine = { id: event.pointerId, key, x: event.clientX, y: event.clientY, held: false };
+        mine.timer = setTimeout(() => { mine.held = true; }, 500);
+        finger = mine;
+      }, true);
+      context.window.addEventListener("pointermove", event => {
+        if (finger !== undefined && event.pointerId === finger.id && Math.hypot(event.clientX - finger.x, event.clientY - finger.y) > 8) letGo();
+      }, true);
+      context.window.addEventListener("pointercancel", letGo, true);
+      context.window.addEventListener("pointerup", event => {
+        const was = finger;
+        letGo();
+        if (was === undefined || !was.held || event.pointerId !== was.id) return;
+        menuSince = event.timeStamp;
+        void askMenu(was.key, was.x, was.y);
+      }, true);
+      // The click that ends a held touch is not the script's.
+      context.window.addEventListener("click", event => {
+        if (event.timeStamp - menuSince < 1000) { event.preventDefault(); event.stopImmediatePropagation(); }
+      }, true);
+      context.window.addEventListener("contextmenu", event => {
+        if (finger !== undefined) { finger.held = true; event.preventDefault(); return; }
+        const key = onText ? "" : rowOf(event);
+        onText = false;
+        if (key === "") return;
+        event.preventDefault();
+        void askMenu(key, event.clientX, event.clientY);
+      }, true);
+      context.window.addEventListener("keydown", event => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        const key = rowOf(event);
+        if (key === "") return;
+        event.preventDefault();
+        const at = event.target.getBoundingClientRect();
+        void askMenu(key, at.left + 12, at.bottom - 4);
+      }, true);
+      // A row with a menu is for the keyboard too, so the reader may Tab in.
+      const marking = new context.window.MutationObserver(() => {
+        if (!menus || page.querySelector("[data-mb-key]") === null) return;
+        marking.disconnect();
+        interactive();
+      });
+      marking.observe(page, {subtree: true, childList: true, attributes: true, attributeFilter: ["data-mb-key"]});
       const block = { ...data, action, open };
       // A drawing that listens draws each later answer in place, in the same
       // document, so nothing reloads and the page does not move.
@@ -1145,6 +1283,7 @@ ${HEARD_PRESSES}      const choose = async (name, value) => { await heard; retur
         }
         if (update.filters !== undefined) block.filters = update.filters;
         if (update.inputs !== undefined) block.inputs = update.inputs;
+        if (update.menus !== undefined) menus = update.menus;
         hideName();
         hideTip();
         for (const draw of [...listeners]) void run(draw);

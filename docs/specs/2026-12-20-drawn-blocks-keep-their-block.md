@@ -315,6 +315,10 @@ needs. The frame provides, each optional:
   every drawing's numbers open the same way and a project keeps no copy of the code.
   Built in contract 1.9. It was planned as `mb.tip(element, read)`, drawn inside the
   frame; there the edge of a low drawing cut the box, so the page draws it.
+- `data-mb-key`: an attribute, not a call. An element of a table's drawing that carries
+  a row's key opens the table's own row menu, on a right click, the menu key or a held
+  finger. Built in contract 1.10. The script sends a key and a place; the page writes
+  every item.
 - `mb.meaning(name)`: the governed name and first sentence of a metric or
   dimension, as the block shows them on hover. Built for the table in
   contract 1.2, with `mb.format`; so are a column's `full_name`, `unit`,
@@ -543,10 +547,10 @@ shows in the template, never into an old visual only.
 | 3 (1.7) | The `figures` contract: tiles with breakdowns, the to-date week, a notice that hides at 0 hides its drawing | the `tiles` template | a |
 | 4 (1.8) | The `places` contract: points, heat and clusters, category, view and place pickers, notes | the `map` template (in the page: tiles) | a |
 | 5 (1.9) | `matrix` (a pivot: heat steps, per-metric refusal), `steps` (a waterfall: each step's parts as rows, days cut as `completed_days`), `statement` (profit and loss: signed lines and shares, the print lines); then the guide and list blocks: bridge and drivers data, figures for equation, areas and metrics, alerts and records with their empty states and the action form | one default template each; a page that prints on one A4 sheet | a |
-| 6 (1.10) | One setting per metric for few cases and estimate against actual, read by every contract: groups under N marked, out of rankings and still in totals | the few-data mark in the kit | b |
-| 7 (1.11) | The `rows` contract for a free block: declared `reads` with roles (key, date and step, span, cell), completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and the text version | | c |
-| 8 (1.12) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | an inputs template | c |
-| 9 (1.13) | Saved scenarios and what moved since; agents run the calculation | | c |
+| 6 (1.11) | One setting per metric for few cases and estimate against actual, read by every contract: groups under N marked, out of rankings and still in totals | the few-data mark in the kit | b |
+| 7 (1.12) | The `rows` contract for a free block: declared `reads` with roles (key, date and step, span, cell), completeness and source totals; a selection that reaches other blocks; "may I" per row; the core's states and the text version | | c |
+| 8 (1.13) | Inputs, the calculation, answers, states (today, best, yours), "no answer", the tipping point, reload | an inputs template | c |
+| 9 (1.14) | Saved scenarios and what moved since; agents run the calculation | | c |
 
 Each step also adds to the sample shop one template a person would not expect from
 a BI tool, built only on the contract and the kit, so it doubles as the worked

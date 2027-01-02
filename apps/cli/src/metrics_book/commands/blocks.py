@@ -12,7 +12,7 @@ from metrics_book.project.pages import block_catalog
 # The version of what a drawing reads and may ask for. It only grows. The web
 # app's `DRAWING_CONTRACT` (blocks/drawn-marks.ts) is the same string, which a
 # test holds equal.
-DRAWING_CONTRACT = "1.9"
+DRAWING_CONTRACT = "1.10"
 
 # What every drawing, whatever its block, may read of the metrics it uses. It
 # is the semantic layer's own definition, in the words a table column reads,
@@ -82,6 +82,12 @@ TABLE_DRAWING = {
     "the page's hint and the large view alone: its rows come in no set order, "
     "chosen and choices are empty, mb.choose refuses, a withheld "
     "column refuses the drawing, and it is started again for each new answer",
+    "row_mark": "from 1.10: give the element that draws a row the attribute "
+    "data-mb-key with that row's key (row[data.key]), and a right click, the menu "
+    "key or a held finger on it opens the table's own row menu; a link, a field "
+    "and selected text keep the browser's menu. Give the element tabindex=0 when "
+    "nothing in it takes the focus. The page writes every item, and a key that is "
+    "none of the table's rows opens nothing",
     "data": {
         "key": "the name the rows hold their own key under, which open takes",
         "rows": "every row the table lists, in the order it shows them",

@@ -196,7 +196,18 @@ const METRICS = `
 })();
 mb.onData(() => {});
 `;
+/**
+ * Marks each row with its key and lets the keyboard stop at it. Before anybody
+ * presses, it plays a right click of its own, which is none.
+ */
+const MENU = `${SCRIPT.replace(
+  "line.append(name, marks);",
+  "line.dataset.mbKey = String(row[data.key]); line.tabIndex = 0; line.append(name, marks);",
+)}
+setTimeout(() => document.querySelector("[data-mb-key]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })), 200);
+`;
 const SCRIPTS: Readonly<Record<string, string>> = {
+  menu: MENU,
   deaf: DEAF,
   late: LATE,
   later: LATER,
@@ -487,6 +498,14 @@ function seed(client: QueryClient) {
       },
       csv: "/api/v1/query-results/result.csv",
       capped: false,
+      ...(WHICH === "menu" && {
+        behind: {
+          dataset: "shop",
+          dates: { shop: "shop.ordered_at" },
+          groups: ["shop.id", "shop.name"],
+          blank: [],
+        },
+      }),
     },
   );
 }

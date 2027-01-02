@@ -1756,6 +1756,24 @@ file and grants no read or write operation.
   page takes the mouse for one still over the drawing until its first event on the page after
   the button is let go: a click where the drag ended, with no move before it, passes through a
   box that stands there. A script gains no press, no data and no access by any of these.
+  `block.menu` opens the page's own menu for one row of a drawn table, where the script
+  marked an element with the row's key (`data-mb-key`). The plugin's code in the frame hears
+  the right click, the menu key or the held finger, and the script can send the same message
+  itself, so the host trusts none of it. It reads a key, as text of at most 10,000 characters,
+  and two finite numbers, and nothing else that is sent: no label, item or address. It asks
+  for a press as `block.choose` does, the reader's latest and in that drawing, and one press
+  opens one thing. The table looks the key up among the rows it gave this drawing, by exact
+  match, and answers false for any other, for a row whose value came masked or withheld, and
+  while the rows of another split are read. The place is clamped to the drawing's frame. Every
+  item is the page's own, the one a plain table offers on that row, and each does only what
+  the reader could do with the page's filters and the table's own numbers; every read behind
+  one is decided by the api as any other. No menu opens over a dialog the drawing is not in, nor
+  in an export, a print, Present or a preview.
+  What is left: after a real press in its frame, a script can open the menu of another of its
+  rows than the one pressed, or at another place in its frame. The menu is headed by the name
+  of the row it is for, and an item needs a press of its own, but the second click of a double
+  one may land on it: that opens the row's page, its rows or the sheet, or sets or clears a
+  page filter. It writes nothing and tells the script nothing but whether a menu opened.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
@@ -1767,7 +1785,11 @@ file and grants no read or write operation.
   `pages/blocks/custom/tip_security_test.tsx` (what a hover box may hold, and when it closes),
   `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a
   browser, a script that keeps asking once the mouse is on the page or over another frame, a tap
-  and a double tap on the box).
+  and a double tap on the box),
+  `pages/blocks/custom/row_menu_security_test.tsx` (a menu without a press, a second one for the
+  same press, a place outside the frame, labels and addresses sent along),
+  `pages/blocks/table/row-menu-drawn_security_test.tsx` (a made-up key, a masked row, the page's
+  own items).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

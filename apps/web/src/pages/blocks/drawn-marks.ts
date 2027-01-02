@@ -55,8 +55,9 @@ export const scriptWithheld = () =>
  * The version of what a drawing reads and may ask for. It only grows: a key is
  * never renamed, removed or given another meaning, so a script written against
  * an older version keeps drawing (docs/specs/2026-12-20-drawn-blocks-keep-their-block.md).
+ * Its parts are whole numbers: 1.10 comes after 1.9.
  */
-export const DRAWING_CONTRACT = "1.9";
+export const DRAWING_CONTRACT = "1.10";
 
 /** The height of a drawing that has not set one: its block's `height`, or 320 px. */
 export const frameHeight = (height: unknown) =>
@@ -109,6 +110,21 @@ export type DrawnChoices = {
   /** Makes a choice; answers why not where the block does not take it. */
   choose?: (name: string, value: unknown) => string | undefined;
 };
+
+/**
+ * Opens the page's own menu for one row of a drawn table, at a place on the
+ * page. False where the key is none of its rows or the row has no menu. `back`
+ * is the drawing's frame, and `restore` gives the focus back into it.
+ */
+export type DrawnMenu = (
+  key: string,
+  at: { x: number; y: number },
+  back: Element | null,
+  restore: () => void,
+) => boolean;
+
+/** A drawn table's menus: whether its rows have any, and how one opens. */
+export type DrawnMenus = { menus?: boolean; menu?: DrawnMenu };
 
 /**
  * What a drawing reads to write the block's names and numbers as the block
@@ -180,6 +196,8 @@ export type DrawingUpdate = {
   filters?: unknown;
   /** The block's inputs, as a split changes its rows. */
   inputs?: unknown;
+  /** Whether a marked row opens a menu now (`data-mb-key`); the script is not told. */
+  menus?: boolean;
 };
 
 /**

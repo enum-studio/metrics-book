@@ -508,3 +508,32 @@ it.skipIf(SHOTS === undefined)(
   },
   120_000,
 );
+
+it("opens the page's menu for a marked row, from a right click and from the keyboard", async () => {
+  const page = await open(1280, "#menu");
+  await drawn(page);
+  const menu = page.getByRole("menu");
+  // Longer than the script waits with the right click it plays itself.
+  await page.waitForTimeout(1000);
+  expect(await menu.count()).toBe(0);
+  const row = drawing(page).locator("[data-mb-key]").nth(1);
+  const box = await row.boundingBox();
+  await row.click({ button: "right", position: { x: 40, y: 10 } });
+  await menu.waitFor();
+  expect(await menu.getAttribute("aria-label")).toBe("Actions for Birch & Co");
+  expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
+    "Show over time",
+    "Show the rows behind Net sales",
+  ]);
+  // Beside the pointer, over the page, not inside the drawing's own frame.
+  const at = await menu.boundingBox();
+  expect(Math.abs((at?.x ?? 0) - (box?.x ?? 0) - 48)).toBeLessThan(2);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => menu.count()).toBe(0);
+  // The reader is back in the drawing, so its next key is a press in it.
+  await row.focus();
+  await page.keyboard.press("Shift+F10");
+  await menu.waitFor();
+  expect(await menu.getAttribute("aria-label")).toBe("Actions for Birch & Co");
+  await page.close();
+}, 120_000);

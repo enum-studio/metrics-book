@@ -1535,7 +1535,8 @@ function SplitTable({
         name: rowName(row),
         open: rowPage(row),
         parts:
-          breakdown === undefined
+          // A drawing that does not listen draws no parts.
+          breakdown === undefined || plain
             ? undefined
             : {
                 words: partWords,
@@ -2216,6 +2217,15 @@ function SplitTable({
               chosen={plain ? NOTHING : chosen}
               choices={plain ? NOTHING : offered}
               choose={pick}
+              menus={byRecord.some((row) => rowMenu.has(offers(row)))}
+              menu={(asked, ...place) => {
+                // The frame's word for a row counts only where this block gave
+                // it that row, and not while another split's rows are read.
+                const row = leaving
+                  ? undefined
+                  : byRecord.find((each) => text(each[key]) === asked);
+                return row !== undefined && rowMenu.open(offers(row), ...place);
+              }}
               onListening={onListening}
               figures={{
                 formats: {
@@ -2800,7 +2810,11 @@ function SplitTable({
               }
             >
               {refusal}
-              <div className={refusal === false ? undefined : UNSEEN}>
+              <div
+                className={refusal === false ? undefined : UNSEEN}
+                onPointerEnter={rowMenu.arm}
+                onFocus={rowMenu.arm}
+              >
                 {drawing}
               </div>
               {totals !== undefined &&
