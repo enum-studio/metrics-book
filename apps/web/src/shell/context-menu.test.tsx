@@ -536,6 +536,30 @@ it("takes a key and a screen reader's press after a click that came too soon", (
   }
 });
 
+it("takes a screen reader's press after a key that came too soon was let go", () => {
+  vi.useFakeTimers();
+  const { seen, enter } = clock();
+  framed({ x: 10, y: 10 });
+  seen(0);
+  const [first] = items();
+  const at = (made: number, event: Event) => {
+    Object.defineProperty(event, "timeStamp", { value: made });
+    act(() => {
+      first?.dispatchEvent(event);
+    });
+  };
+  enter(first, 100);
+  // A browser that presses the item as the key is let go: still the refused one.
+  at(2900, new KeyboardEvent("keyup", { bubbles: true, key: "Enter" }));
+  at(2900, new MouseEvent("click", { bubbles: true }));
+  expect(ran).toEqual([]);
+  act(() => {
+    vi.runAllTimers();
+  });
+  at(3000, new MouseEvent("click", { bubbles: true }));
+  expect(ran).toEqual(["trace"]);
+});
+
 it("gives an item that came late to a drawing's menu its own time", () => {
   const { seen, press, enter } = clock();
   const { add } = framed({ x: 10, y: 10 });

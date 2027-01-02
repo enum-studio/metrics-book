@@ -484,6 +484,8 @@ function planOf(
       value.kind === "name" && !texts.has(value.name) ? value.name : null;
     const fields = placed([value]);
     if (fields === null) return none("not_modelled", aql);
+    // A total inside one is of other rows than the group's: rowFacts tells them apart.
+    if (guarded && totals(value)) return none("nested_totals", aql);
     // An aggregate of an aggregate, or of anything that is no plain field.
     if (
       value.kind === "pipe" ||

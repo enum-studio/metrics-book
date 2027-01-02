@@ -394,6 +394,17 @@ describe("what a table's row menu may lead to", () => {
     },
   );
 
+  it.each([
+    "sum(lines, case(when: share > 0.1, then: lines.net))",
+    "sum(lines, lines.net * share)",
+    "sum(lines, percent_of_total(lines.net))",
+    "avg(orders, round(average_order_value, 1))",
+  ])("does not say so of a total inside an aggregate: %s", (definition) => {
+    expect(rowFacts(guard(definition) as ShowDataset, "guarded")).toMatchObject(
+      { own: false },
+    );
+  });
+
   it("reads a metric once for a dataset's definitions, and again for new ones", () => {
     const shown = guard("round(net_sales, 1)") as ShowDataset;
     const first = rowFacts(shown, "guarded");

@@ -451,6 +451,12 @@ export function ContextMenu({
         early.current = tooSoon(event, itemAt(event));
       }}
       onKeyDown={keys}
+      onKeyUp={() => {
+        // The press of a refused key may come with its release, so after that.
+        window.setTimeout(() => {
+          early.current = false;
+        });
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
       }}
