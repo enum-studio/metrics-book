@@ -229,7 +229,8 @@ it("asks for the rows' dataset with the first menu, and splits by the table's ow
       models: [{ name: "partners", fields: [{ name: "city" }] }],
     } as never);
   });
-  await act(() => Promise.resolve());
+  // The answer reaches the table a turn later.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   expect(items()).toEqual([...before, "Split by city"]);
   vi.unstubAllGlobals();
 });

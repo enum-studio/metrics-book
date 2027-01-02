@@ -87,7 +87,7 @@ TABLE_DRAWING = {
     "key or a held finger on it opens the table's own row menu; a link, a field "
     "and selected text keep the browser's menu. Give the element tabindex=0 when "
     "nothing in it takes the focus. The page writes every item, and a key that is "
-    "none of the table's rows opens nothing",
+    "none of the table's rows, or that two of them share, opens nothing",
     "data": {
         "key": "the name the rows hold their own key under, which open takes",
         "rows": "every row the table lists, in the order it shows them",
@@ -118,7 +118,8 @@ TABLE_DRAWING = {
         "pending": "true while a newer answer is read; data is the last one",
         "filters": "the filters data was read under",
         "inputs": "the table's inputs from the page file",
-        "contract": "the version of all this, also mb.contract",
+        "contract": "the version of all this, also mb.contract: compare it part by "
+        "part, as 1.10 comes after 1.9",
     },
     "column_fields": {
         "name": "the key the rows hold the column's cells under",

@@ -2033,6 +2033,13 @@ list the rows behind a number, filter the page to it.
   file can offer something that does not work. `menu: false` is the one setting.
 - **An item that cannot work is left out**, never greyed. A row with no item keeps the
   browser's own menu, as do a link that is not the row's, a field and selected text.
+- **A number it leads to is the row's own, looked at further.** A row becomes a filter of
+  the page, and a share of a total filtered to its row is 100%. The api reads each metric's
+  definition as it does for the rows behind a number (`metric-rows-plan.ts`, `rowFacts`) and
+  says in the page's `metric_descriptors` whether one row's number is the metric filtered to
+  it, and whether it has rows to list. What it cannot tell has no trend and no split, and so
+  has a metric whose own date is not the table's. A definition withheld from the reader, or
+  one anfra does not give within half a second, says nothing.
 - **At most four splits beside the table's own**, from the page's other filters that the
   main dataset holds. A page's filters are what its readers already ask by, and a list of
   every field would be a search, not a menu. The api is asked as for any table, so a split
@@ -2041,7 +2048,8 @@ list the rows behind a number, filter the page to it.
   The sheet adds the row to the page's filters, and shows nothing that filtering would not.
 - **A drawn table says which row, and nothing more.** Its script marks a row with the row's
   key (`data-mb-key`). The frame sends the key and the place, the page finds the row among
-  those it gave the drawing and writes every item. A script that could send its own items
+  those it gave the drawing and writes every item. A key two rows share opens none. No page
+  can tell whether a script draws a row's parts, so its `breakdown` splits in the sheet. A script that could send its own items
   would put a project's words, and its links, outside its frame.
   `docs/security/threat_model.md`, `block.menu`, has the checks.
 - **Pivots and maps have none yet.** A pivot's cell has two groups and a map's point

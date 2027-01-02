@@ -90,27 +90,27 @@ the biggest one: the largest group always leads on size alone. `change_min: 1000
 with `percent` shows no percent for a group whose comparison is below it. A rate
 moves in points. A group with nothing left this period keeps its row.
 
-`filter: market` on a table narrows the whole page from a row: a press on a row's
-name sets the page filter `market` to the row's value (the stored value, not its
-label), and a second press takes it off. It is the filter bar's own value, so the
-chip shows it, every block reads it, a link carries it and Back undoes it. The
-page must list the filter (`pages.click_filter_unknown`) and `rows` must be its
-dimension (`pages.click_filter_dimension`). With a list of `rows`, write it in
-the entry it belongs to. It does not go beside `link`, which opens a page
-instead (`pages.click_filter_with_link`). A press only narrows to a row the
-reader already sees; a row with no value or a masked one has no button, so a
-hash or a withheld value never reaches the address or another page's filter, and
-the rows behind its numbers still open. A drawn table (`draw`) has no such press; its
-row menu, below, sets the filter. One that listens and has `link` opens a row's page with `mb.open(key)`
-(`Anfra.block.open(key)` in the SDK) on the reader's own press.
+`filter: market` on a table narrows the whole page from a row: a press on a row's name sets the page filter `market`
+to the row's value (the stored value, not its label), and a second press takes it off. It is the filter bar's own
+value, so the chip shows it, every block reads it, a link carries it and Back undoes it. The page must list the filter
+(`pages.click_filter_unknown`) and `rows` must be its dimension (`pages.click_filter_dimension`). With a list of
+`rows`, write it in the entry it belongs to. It does not go beside `link`, which opens a page instead
+(`pages.click_filter_with_link`). A press only narrows to a row the reader already sees; a row with no value or a
+masked one has no button, so a hash or a withheld value never reaches the address or another page's filter, and the
+rows behind its numbers still open. A drawn table (`draw`) has no such press; its row menu, below, sets the filter.
+One that listens and has `link` opens a row's page with `mb.open(key)` (`Anfra.block.open(key)` in the SDK) on the
+reader's own press.
 
-Every table has a row menu, and nothing declares it: a right click, the menu key, a held finger or a phone's
-button opens what works for that row. That is its `link` or `open` target, a split, a trend, the rows behind a
-number and the page narrowed to it. It splits by the table's `breakdown` in place, and in a sheet at the side by up
-to four fields of the page's other filters. Narrowing needs a page filter on the `rows` dimension, not `filter:`,
-and works beside `link`. To put more in it, list a filter or add a `breakdown`; never build a menu. A masked row
-gets no sheet, rows or filter; parts, pivots, maps, prints, files and `get_page` have no menu. `menu: false` turns
-it off. A drawn table has it where its script marks its rows (`page-scripts.md`).
+Every table has a row menu, and nothing declares it: a right click, the menu key, a held finger or a phone's button
+opens what works for that row: its `link` or `open` target, a split, a trend, the rows behind a number and the page
+narrowed to it. It splits by the table's `breakdown` in place, and in a side sheet by up to four fields of the page's
+other filters. Narrowing needs a page filter on the `rows` dimension, not `filter:`, and works beside `link`. To put
+more in it, list a filter or add a `breakdown`; never build a menu. A masked row, parts, pivots, maps, prints, files
+and `get_page` have none, and `menu: false` turns it off. A drawn table has it where its script marks its rows
+(`page-scripts.md`), and splits by its `breakdown` in the sheet. A trend and a split need a metric whose number in a
+row is the metric filtered to it: sums, counts, averages and medians of rows, and what is worked out from them. A
+share of a total, a running total, another period, a latest day, an average of totals, a dataset with row rules and a
+metric on another date than the table's have neither.
 
 `open: {app: purchasing, name: supplier}` on a table makes a row's name a link
 into an app: the entry under `opens` in `apps/purchasing.yml`, with the row's key

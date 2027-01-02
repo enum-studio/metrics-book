@@ -7,8 +7,8 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
-- **Right-click a row of a table to see what you can do with it.** A small menu opens its page, splits it, shows it over time, lists the rows behind a number, or filters the whole page to it. The trend and the split open in a sheet at the side, with the page's filters, period and comparison. The menu key, a held finger and, on a phone, a button at the end of the row's name open it too. It holds only what works for that row, and a project declares nothing. [Open a row's menu](/docs/guides/pages/#open-a-rows-menu).
-- **Upgrade notes.** Every table gets the menu. Write `menu: false` on one that should keep the browser's own. A table a script draws gets it once the script marks each row with its key, `data-mb-key` (drawing contract 1.10); until then it works as before.
+- **Right-click a row of a table to see what you can do with it.** A small menu opens its page, splits it, shows it over time, lists the rows behind a number, or filters the whole page to it. The trend and the split open in a sheet at the side, with the page's filters, period and comparison. The menu key, a held finger and, on a phone, a button at the end of the row's name open it too. It holds only what works for that row, and a project declares nothing. A share of a total, a running total and any number Metrics Book cannot tell to be the row's own has no trend and no split. [Open a row's menu](/docs/guides/pages/#open-a-rows-menu).
+- **Upgrade notes.** Every table gets the menu. Write `menu: false` on one that should keep the browser's own. A table a script draws gets it once the script marks each row with its key, `data-mb-key` (drawing contract 1.10); until then it works as before. `mb.contract` is a version, so a script compares it part by part: as a number, 1.10 is less than 1.9. Write `const [major, minor] = mb.contract.split(".").map(Number)`, or ask for the call itself, such as `typeof mb.tip === "function"`.
 
 ## 0.10.1 (2027-01-01)
 

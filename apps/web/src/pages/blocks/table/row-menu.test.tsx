@@ -120,7 +120,7 @@ const show = ({
         ...page,
       });
       if (dataset !== null)
-        client.setQueryData(datasetQuery("shop").queryKey, dataset);
+        client.setQueryData(datasetQuery("shop").queryKey, dataset as never);
       client.setQueryData(
         tableQuery(
           inputs,
@@ -435,7 +435,7 @@ it("splits by what came while the finger was held", async () => {
   hold();
   await wait(100);
   act(() => {
-    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET);
+    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET as never);
   });
   await wait(450);
   expect(items()[0]).toBe("Split by channel");
@@ -452,8 +452,8 @@ it("puts the splits that come later last, under the items that stand", async () 
     "Filter the page to DK",
   ]);
   act(() => {
-    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET);
+    client.setQueryData(datasetQuery("shop").queryKey, SHOP_DATASET as never);
   });
-  await wait(0);
+  await wait(20);
   expect(items()).toEqual([...before, "Split by channel"]);
 });
