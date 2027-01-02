@@ -58733,6 +58733,10 @@
                                 "required": ["own", "listed"],
                                 "type": "object"
                               },
+                              "row_unread": {
+                                "const": true,
+                                "type": "boolean"
+                              },
                               "tags": {
                                 "items": {
                                   "type": "string"

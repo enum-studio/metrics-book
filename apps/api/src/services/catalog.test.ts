@@ -111,6 +111,7 @@ describe("pageMetricDescriptors", () => {
       .slice("metric:".length)
       .split(".");
     const name = `${dataset}.${metric}`;
+    let late = false;
     const service = createCatalogService({
       commit: "0000000000000000000000000000000000000000",
       reports: reportsFor(),
@@ -119,26 +120,35 @@ describe("pageMetricDescriptors", () => {
       catalog: fixture.datasetCatalog,
       audit: createAuditLog(auditPool, accessPool),
       definitionOf: (asked) =>
-        Promise.resolve({
-          kind: "dataset",
-          name: asked,
-          models: [{ name: "orders", fields: [] }],
-          metrics: [{ name: metric, definition: "sum(orders.net)" }],
-        } as unknown as ShowDataset),
+        late
+          ? Promise.reject(new Error("too late"))
+          : Promise.resolve({
+              kind: "dataset",
+              name: asked,
+              models: [{ name: "orders", fields: [] }],
+              metrics: [{ name: metric, definition: "sum(orders.net)" }],
+            } as unknown as ShowDataset),
     });
-    const row = async (options?: { row: boolean }) =>
+    const row = async (options?: { row: string[] }) =>
       (await service.pageMetricDescriptors(caller(), [name], options))[name];
     // The fixture's AQL names a model nobody sees.
-    expect(await row({ row: true })).toBeDefined();
-    expect(await row({ row: true })).not.toHaveProperty("row");
+    const hidden = await row({ row: [name] });
+    expect(hidden).toBeDefined();
+    expect(hidden).not.toHaveProperty("row");
+    expect(hidden).not.toHaveProperty("row_unread");
     await fixture.db.query(
       "update catalog_node set attrs = attrs - 'aql' - 'formula' where id = $1",
       [fixture.id.netSales],
     );
-    expect(await row({ row: true })).toMatchObject({
+    expect(await row({ row: [name] })).toMatchObject({
       row: { own: true, listed: true },
     });
     expect(await row()).not.toHaveProperty("row");
+    // One that does not come in time says so, and nothing of the metric.
+    late = true;
+    const unread = await row({ row: [name] });
+    expect(unread).toMatchObject({ row_unread: true });
+    expect(unread).not.toHaveProperty("row");
   });
 });
 

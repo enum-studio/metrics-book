@@ -309,7 +309,10 @@ describe("how many rows a list has", () => {
 });
 
 describe("what a table's row menu may lead to", () => {
-  const facts = (metric: string) => rowFacts(plan(metric));
+  const facts = (metric: string) => {
+    const { own, listed } = rowFacts(DEFINITION, metric);
+    return { own, listed };
+  };
   it.each([
     "net_sales",
     "in_thousands",
@@ -328,7 +331,6 @@ describe("what a table's row menu may lead to", () => {
     ["running", false],
     ["last_year", false],
     ["daily_average", false],
-    ["flag", false],
     ["odd", false],
     ["missing", false],
     // It leaves a filter out, whatever the field; and a latest day is each row's own.
@@ -337,6 +339,72 @@ describe("what a table's row menu may lead to", () => {
     ["units_on_hand", true],
   ])("does not say so of %s", (metric, listed) => {
     expect(facts(metric)).toEqual({ own: false, listed });
+  });
+
+  // A rate kept back for few cases, rounded or held off a division by zero. The
+  // rows panel lists none of them but the last, as before.
+  const GUARDED: [string, (part: string) => string, boolean][] = [
+    [
+      "a case",
+      (part) => `case(when: orders < 20, then: null, else: ${part})`,
+      false,
+    ],
+    [
+      "a condition",
+      (part) =>
+        `case(when: orders > 20 and not (${part} is null), then: orders)`,
+      false,
+    ],
+    ["round", (part) => `round(${part}, 1)`, false],
+    ["abs", (part) => `abs(${part})`, false],
+    ["nullif", (part) => `orders / nullif(${part}, 0)`, true],
+    ["a third argument", (part) => `safe_divide(${part}, orders, 0)`, false],
+    [
+      "one in another",
+      (part) =>
+        `round(case(when: orders < 20, then: null, else: safe_divide(${part}, orders)), 1) * 100`,
+      false,
+    ],
+  ];
+  const guard = (definition: string) => ({
+    ...DEFINITION,
+    metrics: [...(DEFINITION.metrics ?? []), { name: "guarded", definition }],
+  });
+  it.each(GUARDED)(
+    "says so of numbers of the row's own in %s, and of no other in there",
+    (_, round, listed) => {
+      const read = (part: string) =>
+        rowFacts(guard(round(part)) as ShowDataset, "guarded");
+      for (const part of ["net_sales", "safe_divide(net_sales, orders)"])
+        expect(read(part), part).toMatchObject({ own: true, listed });
+      // The definitions it was read from are asked of the reader too.
+      expect(read("average_order_value").metrics).toEqual(
+        expect.arrayContaining(["guarded", "average_order_value", "orders"]),
+      );
+      for (const part of [
+        "share",
+        "running",
+        "(net_sales | of_all(orders.channel))",
+        "last_year",
+        "units_on_hand",
+        "odd",
+        "orders.channel",
+      ])
+        expect(read(part).own, part).toBe(false);
+    },
+  );
+
+  it("reads a metric once for a dataset's definitions, and again for new ones", () => {
+    const shown = guard("round(net_sales, 1)") as ShowDataset;
+    const first = rowFacts(shown, "guarded");
+    expect(rowFacts(shown, "guarded")).toBe(first);
+    expect(rowFacts(guard("running") as ShowDataset, "guarded")).toMatchObject({
+      own: false,
+    });
+  });
+
+  it("says so of a flag, and lists no rows of it", () => {
+    expect(facts("flag")).toEqual({ own: true, listed: false });
   });
 
   it("does not say so of the sample shop's share of total net sales", () => {
@@ -360,9 +428,7 @@ describe("what a table's row menu may lead to", () => {
         { name: "total_net_sales_excl_vat", definition: "sum(lines.net)" },
       ],
     } as unknown as ShowDataset;
-    const read = (metric: string) =>
-      rowFacts(planRows(shown, metric, new Map()));
-    expect(read("total_net_sales_excl_vat").own).toBe(true);
-    expect(read(name)).toEqual({ own: false, listed: false });
+    expect(rowFacts(shown, "total_net_sales_excl_vat").own).toBe(true);
+    expect(rowFacts(shown, name)).toMatchObject({ own: false, listed: false });
   });
 });

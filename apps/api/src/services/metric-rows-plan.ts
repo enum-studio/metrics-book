@@ -342,10 +342,31 @@ const unique = <T>(values: readonly T[]) => [...new Set(values)];
  * The plan of one metric. `keys` is each model's primary key field, so a
  * distinct count of a key is the count it is.
  */
-export function planRows(
+export const planRows = (
   definition: ShowDataset,
   metric: string,
   keys: ReadonlyMap<string, string>,
+): RowPlan => planOf(definition, metric, keys, false);
+
+/** What only reshapes the numbers it is given: each row's, from that row's alone. */
+const GUARDS: ReadonlySet<string> = new Set([
+  "case",
+  "round",
+  "abs",
+  "nullif",
+  "safe_divide",
+]);
+
+/**
+ * `planRows`, and for `rowFacts` alone also the numbers inside a guard, its
+ * conditions too (`guarded`). They say what the number is made of. They are no
+ * list of its rows, so the rows panel never reads a plan made this way.
+ */
+function planOf(
+  definition: ShowDataset,
+  metric: string,
+  keys: ReadonlyMap<string, string>,
+  guarded: boolean,
 ): RowPlan {
   const models = new Set((definition.models ?? []).map(({ name }) => name));
   const texts = new Map<string, string | undefined>([
@@ -702,6 +723,13 @@ export function planRows(
     return { kind: "parts", parts: shapes.flatMap(partsOf) };
   };
 
+  const madeOf = (aql: string, shapes: readonly Shape[]): Shape => {
+    const parts = shapes.flatMap(partsOf);
+    return parts.length === 0
+      ? { kind: "constant", aql }
+      : { kind: "parts", parts };
+  };
+
   function read(node: Node, text: string, depth: number): Shape {
     if (depth > MAX_DEPTH) return none("not_modelled", text);
     const aql = text.slice(node.from, node.to);
@@ -746,10 +774,16 @@ export function planRows(
             return { kind: "parts", parts: shapes.flatMap(partsOf) };
           }
           default:
-            return none("not_modelled", aql);
+            // A comparison, or several of them, in a guard's condition.
+            return guarded ? madeOf(aql, shapes) : none("not_modelled", aql);
         }
       }
       case "call": {
+        if (guarded && GUARDS.has(node.name))
+          return madeOf(
+            aql,
+            node.args.map((arg) => read(arg.node, text, depth + 1)),
+          );
         const why = NO_LIST[node.name];
         if (why !== undefined) return none(why, aql);
         if (node.name in AGGREGATES) return aggregate(node, text, null);
@@ -844,28 +878,50 @@ export function planRows(
   return { kind: "parts", parts, metrics };
 }
 
+/** What a table's row menu may lead to, and every governed metric it was read from. */
+export type RowFacts = { own: boolean; listed: boolean; metrics: string[] };
+
+// A dataset's definitions are replaced, never changed, when anfra shows them
+// again, so each metric is read once per definition object, not on every view.
+const factsOf = new WeakMap<ShowDataset, Map<string, RowFacts>>();
+
 /**
  * What a table's row menu may lead to (`row` of a page's metric descriptor).
  * `own`: the number of one group is what the metric gives when the page is
  * filtered to that group, so a trend or a split of the row is of that number.
  * It holds for sums, counts, averages and the like of rows, and what is worked
- * out from them. A share, a running total, a step that leaves a filter out
+ * out from them, a guard such as `case(when: orders < 20, ...)` or `round`
+ * included. A share, a running total, a step that leaves a filter out
  * (`of_all`), a latest day and anything this reading does not model do not say so.
  * `listed`: some list of rows is behind the number, so the api does not refuse
  * every one (NO_LIST).
+ *
+ * The same for every reader: whether this one may be told is the caller's to
+ * ask, of each of `metrics`.
  */
-export function rowFacts(plan: RowPlan): { own: boolean; listed: boolean } {
-  const parts = plan.kind === "whole" ? [plan.part] : plan.parts;
-  return {
-    own: parts.every(
+export function rowFacts(definition: ShowDataset, metric: string): RowFacts {
+  let known = factsOf.get(definition);
+  if (known === undefined)
+    factsOf.set(definition, (known = new Map<string, RowFacts>()));
+  const kept = known.get(metric);
+  if (kept !== undefined) return kept;
+  const plan = planRows(definition, metric, new Map());
+  const inside = planOf(definition, metric, new Map(), true);
+  const facts = {
+    own: everyPart(inside).every(
       (part) =>
         part.kind === "list" &&
         part.number === part.aql &&
         part.pins.length === 0,
     ),
-    listed: parts.some((part) => part.kind === "list"),
+    listed: everyPart(plan).some((part) => part.kind === "list"),
+    metrics: unique([...plan.metrics, ...inside.metrics]),
   };
+  known.set(metric, facts);
+  return facts;
 }
+const everyPart = (plan: RowPlan) =>
+  plan.kind === "whole" ? [plan.part] : plan.parts;
 
 /** Every join one of these sets, or null where one of them cannot be read. */
 const bothOf = (lists: readonly (ModelPair[] | null)[]): ModelPair[] | null =>

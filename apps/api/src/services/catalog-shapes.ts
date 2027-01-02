@@ -55,10 +55,15 @@ export const pageMetricDescriptor = z.object({
    * `own`: one row's number is the metric filtered to that row, so its trend and
    * its split are of that number; false for a share of a total, a running total
    * and whatever the api cannot tell. `listed`: the number has rows to list.
-   * Left out where the definition could not be read, or is withheld from the
-   * reader: then neither is offered.
+   * Left out for a metric of no table, and where the definition is withheld from
+   * the reader or could not be read: then neither is offered.
    */
   row: z.object({ own: z.boolean(), listed: z.boolean() }).optional(),
+  /**
+   * `row` is left out because the definition did not come in time. Reading the
+   * page again asks again.
+   */
+  row_unread: z.literal(true).optional(),
 });
 export type PageMetricDescriptor = z.infer<typeof pageMetricDescriptor>;
 

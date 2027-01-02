@@ -30615,6 +30615,8 @@ export interface operations {
                     listed: boolean;
                     own: boolean;
                   };
+                  /** @constant */
+                  row_unread?: true;
                   tags: string[];
                   values: {
                     date: string | null;

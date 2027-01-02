@@ -101,7 +101,7 @@ import {
   type CatalogVisibility,
 } from "./visibility.js";
 import type { ReportVisibility } from "./reports.js";
-import { planRows, rowFacts, type RowPlan } from "./metric-rows-plan.js";
+import { rowFacts, type RowFacts } from "./metric-rows-plan.js";
 import type { ShowDataset } from "../semantic/types.js";
 import { cutToSummary } from "./metric-links.js";
 import {
@@ -461,6 +461,12 @@ export type CatalogDeps = {
   ) => Promise<ModelTestsAnswer>;
 };
 
+/** A metric, `dataset.metric`, and every other its facts were read from, named so too. */
+const readFrom = (name: string, { metrics }: RowFacts) => [
+  name,
+  ...metrics.map((each) => `${name.slice(0, name.indexOf("."))}.${each}`),
+];
+
 /** A page waits this long for definitions nobody has read yet; its row menus offer less without them. */
 const ROW_FACTS_MS = 500;
 
@@ -562,8 +568,8 @@ export interface CatalogService {
   pageMetricDescriptors(
     principal: Principal,
     names: readonly string[],
-    /** `row`: also what a table's row menu may lead to, which reads the definitions. */
-    options?: { row?: boolean },
+    /** `row`: those of them a table's row menu may lead on from, which reads their definitions. */
+    options?: { row?: readonly string[] },
   ): Promise<Record<string, PageMetricDescriptor>>;
   /**
    * What the named metrics and dimensions mean, a sentence each, for a page to
@@ -1062,29 +1068,33 @@ function catalogService(
   }
 
   /**
-   * How each of these metrics, `dataset.metric`, is worked out (`planRows`), for
-   * those whose definition anfra gives in time. Read before a snapshot takes its
-   * connection.
+   * What a row's menu may lead to from each of these metrics, `dataset.metric`
+   * (`rowFacts`): null for one whose definition anfra does not give in time. Read
+   * before a snapshot takes its connection. The facts are every reader's, so the
+   * caller asks what this one may be told of them (`hiddenDefinitions`).
    */
-  async function rowPlans(names: readonly string[]) {
-    const plans = new Map<string, RowPlan>();
+  async function rowsFacts(names: readonly string[]) {
+    const facts = new Map<string, RowFacts | null>();
+    const { definitionOf } = deps;
+    if (definitionOf === undefined) return facts;
     const signal = AbortSignal.timeout(ROW_FACTS_MS);
     await Promise.all(
       [...Map.groupBy(names, (name) => name.slice(0, name.indexOf(".")))].map(
         async ([dataset, own]) => {
-          const definition = await deps
-            .definitionOf?.(dataset, signal)
-            .catch(() => undefined);
-          if (definition === undefined) return;
+          const definition = await definitionOf(dataset, signal).catch(
+            () => undefined,
+          );
           for (const name of own)
-            plans.set(
+            facts.set(
               name,
-              planRows(definition, name.slice(dataset.length + 1), new Map()),
+              definition === undefined
+                ? null
+                : rowFacts(definition, name.slice(dataset.length + 1)),
             );
         },
       ),
     );
-    return plans;
+    return facts;
   }
 
   /** A metric's Values block as this caller may use it: a breakdown not offered cannot be asked for. */
@@ -1822,12 +1832,13 @@ function catalogService(
             await visibleDatasets(authorizer, catalog, principal, "query"),
           );
           const shared = allowed.filter((name) => queryable.has(name));
-          const plans = await rowPlans(
-            options.row === true
-              ? names.filter((name) =>
-                  shared.includes(name.slice(0, name.indexOf("."))),
-                )
-              : [],
+          const asked = new Set(options.row);
+          const facts = await rowsFacts(
+            names.filter(
+              (name) =>
+                asked.has(name) &&
+                shared.includes(name.slice(0, name.indexOf("."))),
+            ),
           );
           return snapshot(async (db) => {
             const policies = await publishedRowPolicies(db, catalog, shared);
@@ -1838,12 +1849,9 @@ function catalogService(
             // either, nor does one on the way to it: as its rows do.
             const hidden = await hiddenDefinitions(db, visible, [
               ...new Set(
-                [...plans].flatMap(([name, { metrics }]) => [
-                  name,
-                  ...metrics.map(
-                    (each) => `${name.slice(0, name.indexOf("."))}.${each}`,
-                  ),
-                ]),
+                [...facts].flatMap(([name, known]) =>
+                  known === null ? [] : readFrom(name, known),
+                ),
               ),
             ]);
             const { rows } = await db.query<{
@@ -1870,15 +1878,7 @@ function catalogService(
               if (!parsed.success) continue;
               const attrs = parsed.data;
               const name = row.id.slice("metric:".length);
-              const plan = plans.get(name);
-              const known =
-                plan !== undefined &&
-                [
-                  name,
-                  ...plan.metrics.map(
-                    (each) => `${String(row.dataset)}.${each}`,
-                  ),
-                ].every((each) => !hidden.has(each));
+              const known = facts.get(name);
               answer[name] = {
                 label: row.label,
                 format: attrs.format,
@@ -1889,7 +1889,14 @@ function catalogService(
                 ),
                 values:
                   attrs.values === null ? null : { date: attrs.values.date },
-                ...(known && { row: rowFacts(plan) }),
+                ...(known === null
+                  ? { row_unread: true as const }
+                  : known !== undefined &&
+                    readFrom(name, known).every(
+                      (each) => !hidden.has(each),
+                    ) && {
+                      row: { own: known.own, listed: known.listed },
+                    }),
               };
             }
             return {

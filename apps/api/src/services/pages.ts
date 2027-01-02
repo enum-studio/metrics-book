@@ -65,6 +65,7 @@ import {
   descriptorMetricNames,
   drawnMetricWants,
   type PageNames,
+  tableMetricNames,
   withHeaderMetrics,
 } from "./page-metric-names.js";
 import {
@@ -1906,7 +1907,7 @@ export function createPageService({
                 : catalogService.pageMetricDescriptors(
                     principal,
                     nativeMetrics,
-                    { row: true },
+                    { row: tableMetricNames(measured) },
                   ),
               shownNames.metrics.length + shownNames.dimensions.length === 0
                 ? undefined
