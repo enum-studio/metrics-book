@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   LONG_PRESS_MS,
-  SETTLE_MS,
   useContextMenu,
   type MenuContent,
 } from "./context-menu";
