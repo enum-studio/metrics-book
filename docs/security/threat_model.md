@@ -1773,21 +1773,25 @@ file and grants no read or write operation.
   value came masked or withheld, and while the rows of another split are read. The place is
   clamped to what of the drawing's frame is in the window, and a frame wholly outside it opens
   none; the menu itself always stands whole inside the window, and one taller than it scrolls
-  in itself. Every
+  in itself. On a page zoomed with two fingers that is the whole window, not the part in view, so
+  some of the menu may be out of sight until the reader moves the page. Every
   item is the page's own, the one a plain table offers on that row, and each does only what
   the reader could do with the page's filters and the table's own numbers; every read behind
   one is decided by the api as any other. No menu opens over a dialog the drawing is not in, nor
   in an export, a print, Present or a preview.
-  A menu a drawing asked for takes no press for its first half second: neither a click that
-  ends then or that began then, nor Enter or Space. A key that repeats because it is held
-  chooses nothing in any menu.
+  An item of a menu a drawing asked for takes no press until it has been on the screen for half
+  a second: neither a click that ends before that or that began before it, nor Enter or Space.
+  The time runs from the first frame after the item was painted, one that comes late has its own,
+  and a press counts by when it was made, not by when the page hears of it, so a page held up
+  lets none through. A key that repeats because it is held chooses nothing in any menu.
   What is left, after a real press in its frame: a script can open the menu of another of its
   rows than the one pressed, or at another place in its frame, so that an item of its choice
   stands under the pointer (a placed item). It can wait with the message for as long as the
-  browser counts that press, some seconds, so the menu may open when the pointer has gone on to
+  browser counts a press in its frame, some seconds, which each Tab in the frame renews while the
+  press itself stays unused. So the menu may open when the pointer has gone on to
   the page beside the frame, where part of it may stand, unless the page was pressed or took the
   focus meanwhile (a late menu). The menu takes the focus, so an Enter or a click that the
-  reader makes for something else more than half a second after it opened may choose an item;
+  reader makes for something else more than half a second after it was seen may choose an item;
   one held since before does not (a held Enter). The menu is headed by the name of the row it is
   for, and the worst an item does is open the row's page, its rows or the sheet, or set or clear
   a page filter, which Back undoes. It writes nothing and tells the script nothing but whether a
@@ -1795,7 +1799,10 @@ file and grants no read or write operation.
   What the page's answer says of a metric for these menus (`metric_descriptors`, `row`) is two
   yes or no answers read from its definition. They go only to a reader who may query every
   dataset the metric reads, and not where the metric's definition, or that of a metric on the way
-  to it, is withheld from them (`hiddenDefinitions`, the rule of the rows behind a number).
+  to it, is withheld from them (`hiddenDefinitions`, the rule of the rows behind a number). The
+  answers are kept per definition and are every reader's; that check is made for each reader on
+  every read and never kept. A definition that did not come in time is said so (`row_unread`),
+  with nothing of the metric.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
@@ -1812,7 +1819,8 @@ file and grants no read or write operation.
   same press, a place outside the frame or the window, labels and addresses sent along),
   `pages/blocks/table/row-menu-drawn_security_test.tsx` (a made-up key, a shared key, a masked
   row, the page's own items, a press and a held key as the menu opens),
-  `shell/context-menu.test.tsx` (the menu whole inside the window), `services/catalog.test.ts`
+  `shell/context-menu.test.tsx` (the menu whole inside the window, a press made too soon and heard
+  late, a late item), `services/catalog.test.ts`
   (nothing said of a definition withheld from the reader).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script

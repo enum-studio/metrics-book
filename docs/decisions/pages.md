@@ -2037,9 +2037,14 @@ list the rows behind a number, filter the page to it.
   the page, and a share of a total filtered to its row is 100%. The api reads each metric's
   definition as it does for the rows behind a number (`metric-rows-plan.ts`, `rowFacts`) and
   says in the page's `metric_descriptors` whether one row's number is the metric filtered to
-  it, and whether it has rows to list. What it cannot tell has no trend and no split, and so
-  has a metric whose own date is not the table's. A definition withheld from the reader, or
-  one anfra does not give within half a second, says nothing.
+  it, and whether it has rows to list. It reads through a guard, such as a rate kept back under
+  20 orders or rounded, where every number inside is itself the row's own. What it cannot tell
+  has no trend and no split, and so has a metric whose own date is not the table's. A table of
+  every date has splits, of every date too, and no trend: its number is not the period's. A
+  definition withheld from the reader says nothing. One anfra does not give within half a second
+  says only that (`row_unread`), and a reload then reads the page again.
+- **A menu and its sheet name the whole row.** Where two rows share their first value, the heading
+  has the other values that tell them apart ("DK, Web"). The page's filter is on the first alone.
 - **At most four splits beside the table's own**, from the page's other filters that the
   main dataset holds. A page's filters are what its readers already ask by, and a list of
   every field would be a search, not a menu. The api is asked as for any table, so a split

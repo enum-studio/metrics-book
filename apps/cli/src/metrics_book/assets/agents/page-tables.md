@@ -108,9 +108,10 @@ other filters. Narrowing needs a page filter on the `rows` dimension, not `filte
 more in it, list a filter or add a `breakdown`; never build a menu. A masked row, parts, pivots, maps, prints, files
 and `get_page` have none, and `menu: false` turns it off. A drawn table has it where its script marks its rows
 (`page-scripts.md`), and splits by its `breakdown` in the sheet. A trend and a split need a metric whose number in a
-row is the metric filtered to it: sums, counts, averages and medians of rows, and what is worked out from them. A
-share of a total, a running total, another period, a latest day, an average of totals, a dataset with row rules and a
-metric on another date than the table's have neither.
+row is the metric filtered to it: sums, counts, averages and medians of rows, and what is worked out from them, also
+in a `case`, `round`, `abs` or `nullif`. A share of a total, a running total, another period, a latest day, an average
+of totals, a dataset with row rules and a metric on another date than the table's have neither. A table of every date
+(`period: false`) has no trend, and its splits read every date.
 
 `open: {app: purchasing, name: supplier}` on a table makes a row's name a link
 into an app: the entry under `opens` in `apps/purchasing.yml`, with the row's key
