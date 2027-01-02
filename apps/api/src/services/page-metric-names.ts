@@ -7,6 +7,26 @@ import type { CatalogPage } from "../access/page-catalog.js";
 
 const CAP = 64;
 
+/** The metrics of the page's tables, drawn or not: the only blocks whose rows have a menu. */
+export const tableMetricNames = (sections: CatalogPage["sections"]) => [
+  ...new Set(
+    sections.flatMap(({ blocks }) =>
+      blocks.flatMap(({ table }) =>
+        Array.isArray(table?.columns) ? table.columns.flatMap(nameOf) : [],
+      ),
+    ),
+  ),
+];
+
+const nameOf = (entry: string | object) =>
+  typeof entry === "object" &&
+  "metric" in entry &&
+  typeof entry.metric === "string" &&
+  "dataset" in entry &&
+  typeof entry.dataset === "string"
+    ? [`${entry.dataset}.${entry.metric}`]
+    : [];
+
 /**
  * The metrics whose descriptor the page's blocks read, at most 64: tiles and
  * trends (drawn by a custom block or not) over the whole page first, then
@@ -17,16 +37,8 @@ const CAP = 64;
 export function descriptorMetricNames(sections: CatalogPage["sections"]) {
   const names = new Set<string>();
   const full = (entries: readonly (string | object)[]) => {
-    for (const entry of entries) {
-      if (
-        typeof entry !== "object" ||
-        !("metric" in entry) ||
-        typeof entry.metric !== "string" ||
-        !("dataset" in entry) ||
-        typeof entry.dataset !== "string"
-      )
-        continue;
-      names.add(`${entry.dataset}.${entry.metric}`);
+    for (const name of entries.flatMap(nameOf)) {
+      names.add(name);
       if (names.size === CAP) return true;
     }
     return false;

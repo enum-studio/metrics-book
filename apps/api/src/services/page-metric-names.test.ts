@@ -9,6 +9,7 @@ import {
   describedDimensionNames,
   descriptorMetricNames,
   drawnMetricWants,
+  tableMetricNames,
 } from "./page-metric-names.js";
 
 const ref = (metric: string) => ({ dataset: "shop", metric });
@@ -41,6 +42,8 @@ it("names every metric a block reads a descriptor for, drawn or not", () => {
     "shop.f",
     "shop.g",
   ]);
+  // Only a table's rows have a menu, so only its metrics are asked what it may lead to.
+  expect(tableMetricNames(sections)).toEqual(["shop.e"]);
 });
 
 it("stops at 64 names", () => {

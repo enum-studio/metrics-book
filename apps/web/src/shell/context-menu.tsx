@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type SyntheticEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,11 +41,40 @@ const EDGE = 8;
 export const LONG_PRESS_MS = 500;
 /** A touch that moves further than this is a pan, not a press. */
 const PRESS_SLOP = 8;
+/**
+ * An item of a menu a drawing asked for takes no press until it has been on the
+ * screen this long: where and when the menu opens is the script's to choose, so it
+ * may land under a press meant for something else, as the second of a double click.
+ */
+export const SETTLE_MS = 500;
 
-type Opened = MenuContent & { x: number; y: number; back: Element | null };
+/** How a menu is opened from a drawing's frame. */
+type FromDrawing = {
+  /** Gives the focus back into the frame, which cannot take it itself. */
+  restore: () => void;
+};
+
+type Opened = MenuContent & {
+  /** Another for each menu, so none takes over what the last one was counting. */
+  id: number;
+  x: number;
+  y: number;
+  back: Element | null;
+  drawing?: FromDrawing | undefined;
+};
+
+/** The key of the item an event is on. */
+const itemAt = ({ target }: SyntheticEvent) =>
+  (target instanceof Element ? target : null)
+    ?.closest("[data-menu-item]")
+    ?.getAttribute("data-menu-item") ?? undefined;
 
 /** Focus the object a menu was opened from, or the first control inside it. */
-function focusBack(back: Element | null) {
+function focusBack({ back, drawing }: Opened) {
+  if (drawing !== undefined) {
+    drawing.restore();
+    return;
+  }
   if (!(back instanceof HTMLElement) || !back.isConnected) return;
   const target = back.matches("a[href], button, [tabindex]")
     ? back
@@ -58,7 +88,8 @@ function focusBack(back: Element | null) {
  * the menu key on a focused object. Spread `trigger(build)` on the object; text
  * and links outside such objects keep the browser's own menu. Render `element`
  * once. `build` returns null, or no items, when the object has nothing to offer,
- * and then the browser's menu stays.
+ * and then the browser's menu stays. `add` puts items that came late after the
+ * others of the open menu, so none moves from under a pointer.
  */
 export function useContextMenu() {
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -70,24 +101,42 @@ export function useContextMenu() {
   } | null>(null);
   /** When a held touch last opened a menu, so the click and `contextmenu` that follow it are swallowed. */
   const pressed = useRef(0);
+  const count = useRef(0);
 
   const show = useCallback(
-    (content: MenuContent, x: number, y: number, back: Element | null) => {
+    (
+      content: MenuContent,
+      x: number,
+      y: number,
+      back: Element | null,
+      drawing?: FromDrawing,
+    ) => {
       if (content.items.length === 0) return false;
-      setOpened({ ...content, x, y, back });
+      count.current += 1;
+      setOpened({ ...content, id: count.current, x, y, back, drawing });
       return true;
     },
     [],
   );
+  const add = useCallback((items: readonly MenuItem[]) => {
+    setOpened((was) => {
+      const late = items.filter(
+        ({ key }) => was?.items.some((each) => each.key === key) === false,
+      );
+      return was === null || late.length === 0
+        ? was
+        : { ...was, items: [...was.items, ...late] };
+    });
+  }, []);
   const current = useRef<Opened | null>(null);
   useEffect(() => {
     current.current = opened;
   }, [opened]);
   const close = useCallback((restore: boolean) => {
-    const back = current.current?.back ?? null;
+    const was = current.current;
     current.current = null;
     setOpened(null);
-    if (restore) focusBack(back);
+    if (restore && was !== null) focusBack(was);
   }, []);
 
   const trigger = useCallback(
@@ -186,24 +235,26 @@ export function useContextMenu() {
     () =>
       opened === null ? null : (
         <ContextMenu
+          key={opened.id}
           title={opened.title}
           {...(opened.name !== undefined ? { name: opened.name } : {})}
           items={opened.items}
           x={opened.x}
           y={opened.y}
           back={opened.back}
+          settles={opened.drawing !== undefined}
           onClose={close}
         />
       ),
     [opened, close],
   );
-  return { element, show, close, trigger, open: opened !== null };
+  return { element, show, add, close, trigger, open: opened !== null };
 }
 
 /**
  * The menu itself: `role="menu"`, headed by the object's name, 8px off the
- * point it opened from, flipped up or left where there is no room, always
- * inside the window. Arrow keys, Home, End and a first letter move between
+ * point it opened from, flipped up or left where there is no room, always whole
+ * inside the window: one taller than it scrolls in itself. Arrow keys, Home, End and a first letter move between
  * items; Escape and Tab close it and return focus to the object. A click
  * outside closes it and leaves focus where the click put it. A wheel, a resize
  * or a scroll that moves the object close it too, and return focus to the
@@ -218,17 +269,46 @@ export function ContextMenu({
   x,
   y,
   back = null,
+  settles = false,
   onClose,
 }: MenuContent & {
   x: number;
   y: number;
   /** The object the menu opened on, when there is one. */
   back?: Element | null;
+  /** A drawing asked for it, so no item takes a press at first (SETTLE_MS). */
+  settles?: boolean;
   onClose: (restore: boolean) => void;
 }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const opening = useRef({ x, y, back });
+  // From when each item takes a press, and whether the last one began before that.
+  const from = useRef(new Map<string, number>());
+  const early = useRef(false);
+  /**
+   * Whether a press was made before its item took any, by the time of the press
+   * itself: a page that was held up hears of it late.
+   */
+  const tooSoon = ({ nativeEvent }: SyntheticEvent, key: string | undefined) =>
+    settles &&
+    key !== undefined &&
+    nativeEvent.timeStamp < (from.current.get(key) ?? Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    if (!settles) return;
+    // The next frame draws the items and the one after it comes once they are
+    // seen. Until then there is no press of theirs. One that came late has its own.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const at = performance.now() + SETTLE_MS;
+        for (const { key } of items)
+          if (!from.current.has(key)) from.current.set(key, at);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [items, settles]);
   useEffect(() => {
     opening.current = { x, y, back };
   }, [x, y, back]);
@@ -241,14 +321,17 @@ export function ContextMenu({
     if (element === null) return;
     const width = element.offsetWidth,
       height = element.offsetHeight;
-    const left = Math.max(
-      EDGE,
-      Math.min(x + NUDGE, window.innerWidth - width - EDGE),
-    );
-    const top =
+    // Whatever point it is given, above, below or beside the window too.
+    const within = (at: number, size: number, room: number) =>
+      Math.max(EDGE, Math.min(at, room - size - EDGE));
+    const left = within(x + NUDGE, width, window.innerWidth);
+    const top = within(
       y + NUDGE + height > window.innerHeight - EDGE
-        ? Math.max(EDGE, y - height - NUDGE)
-        : y + NUDGE;
+        ? y - height - NUDGE
+        : y + NUDGE,
+      height,
+      window.innerHeight,
+    );
     element.style.setProperty("--menu-left", `${String(left)}px`);
     element.style.setProperty("--menu-top", `${String(top)}px`);
     element
@@ -318,6 +401,12 @@ export function ContextMenu({
       rows[(next + rows.length) % rows.length]?.focus();
     };
     switch (event.key) {
+      // A key held since before the menu stood chooses nothing in it.
+      case "Enter":
+      case " ":
+        early.current = event.repeat || tooSoon(event, itemAt(event));
+        if (early.current) event.preventDefault();
+        return;
       case "Escape":
       case "Tab":
         event.preventDefault();
@@ -358,7 +447,16 @@ export function ContextMenu({
       aria-label={`Actions for ${name ?? title}`}
       className="context-menu"
       data-material-layer="panel"
+      onPointerDown={(event) => {
+        early.current = tooSoon(event, itemAt(event));
+      }}
       onKeyDown={keys}
+      onKeyUp={() => {
+        // The press of a refused key may come with its release, so after that.
+        window.setTimeout(() => {
+          early.current = false;
+        });
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
       }}
@@ -373,7 +471,11 @@ export function ContextMenu({
           role="menuitem"
           tabIndex={-1}
           data-menu-item={key}
-          onClick={() => {
+          onClick={(event) => {
+            // Of this press alone: the next may be a key, or a screen reader's.
+            const began = early.current;
+            early.current = false;
+            if (began || tooSoon(event, key)) return;
             onClose(true);
             run();
           }}
@@ -383,6 +485,8 @@ export function ContextMenu({
         </button>
       ))}
     </div>,
-    document.body,
+    // Over a modal dialog, such as a block's large view, only what stands in
+    // that dialog is seen and can be pressed.
+    back?.closest("dialog[open]") ?? document.body,
   );
 }

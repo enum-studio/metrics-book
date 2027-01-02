@@ -573,6 +573,9 @@ function catalogServices(base: typeof services) {
     }),
     allowAnonymousModelPaths: config.anonymous !== null,
     reverseEtl,
+    // Built below; a page asks for it when it is read.
+    definitionOf: async (dataset, signal) =>
+      queries.definitionOf?.(dataset, signal),
     heldRoles: heldRoles(limiterPool, config.access),
   });
   return { reportService, modelTests, catalogService };

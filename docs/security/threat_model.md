@@ -1760,6 +1760,49 @@ file and grants no read or write operation.
   page takes the mouse for one still over the drawing until its first event on the page after
   the button is let go: a click where the drag ended, with no move before it, passes through a
   box that stands there. A script gains no press, no data and no access by any of these.
+  `block.menu` opens the page's own menu for one row of a drawn table, where the script
+  marked an element with the row's key (`data-mb-key`). The plugin's code in the frame hears
+  the right click, the menu key or the held finger, and the script can send the same message
+  itself, so the host trusts none of it. It reads a key, as text of at most 10,000 characters,
+  and two finite numbers, and nothing else that is sent: no label, item or address. It asks
+  for a press as `block.choose` does, the reader's latest and in that drawing, and one press
+  opens one thing. Unlike a choice it does not wait until the click that brought the reader to
+  the page has lapsed: that click was made before this drawing was there, so it is never a press
+  in it, and only a press heard in this drawing opens the menu. The table looks the key up among the rows it gave this drawing, by exact
+  match, and answers false for any other, for one that two of its rows share, for a row whose
+  value came masked or withheld, and while the rows of another split are read. The place is
+  clamped to what of the drawing's frame is in the window, and a frame wholly outside it opens
+  none; the menu itself always stands whole inside the window, and one taller than it scrolls
+  in itself. On a page zoomed with two fingers that is the whole window, not the part in view, so
+  some of the menu may be out of sight until the reader moves the page. Every
+  item is the page's own, the one a plain table offers on that row, and each does only what
+  the reader could do with the page's filters and the table's own numbers; every read behind
+  one is decided by the api as any other. No menu opens over a dialog the drawing is not in, nor
+  in an export, a print, Present or a preview.
+  An item of a menu a drawing asked for takes no press until it has been on the screen for half
+  a second: neither a click that ends before that or that began before it, nor Enter or Space.
+  The time runs from the first frame after the item was painted, one that comes late has its own,
+  and a press counts by when it was made, not by when the page hears of it, so a page held up
+  lets none through. A key that repeats because it is held chooses nothing in any menu.
+  What is left, after a real press in its frame: a script can open the menu of another of its
+  rows than the one pressed, or at another place in its frame, so that an item of its choice
+  stands under the pointer (a placed item). It can wait with the message for as long as the
+  browser counts a press in its frame, some seconds, which each Tab in the frame renews while the
+  press itself stays unused. So the menu may open when the pointer has gone on to
+  the page beside the frame, where part of it may stand, unless the page was pressed or took the
+  focus meanwhile (a late menu). The menu takes the focus, so an Enter or a click that the
+  reader makes for something else more than half a second after it was seen may choose an item;
+  one held since before does not (a held Enter). The menu is headed by the name of the row it is
+  for, and the worst an item does is open the row's page, its rows or the sheet, or set or clear
+  a page filter, which Back undoes. It writes nothing and tells the script nothing but whether a
+  menu opened.
+  What the page's answer says of a metric for these menus (`metric_descriptors`, `row`) is two
+  yes or no answers read from its definition. They go only to a reader who may query every
+  dataset the metric reads, and not where the metric's definition, or that of a metric on the way
+  to it, is withheld from them (`hiddenDefinitions`, the rule of the rows behind a number). The
+  answers are kept per definition and are every reader's; that check is made for each reader on
+  every read and never kept. A definition that did not come in time is said so (`row_unread`),
+  with nothing of the metric.
   Tests: `services/catalog_security_test.ts` (the statement against Postgres:
   visibility, masking with and without the role, a lineage lock that changes
   nothing, a dataset with row rules, a metric over a dataset the reader may not
@@ -1771,7 +1814,14 @@ file and grants no read or write operation.
   `pages/blocks/custom/tip_security_test.tsx` (what a hover box may hold, and when it closes),
   `pages/blocks/custom/drawing_tip_security_test.ts` (the box over a low drawing in a
   browser, a script that keeps asking once the mouse is on the page or over another frame, a tap
-  and a double tap on the box).
+  and a double tap on the box),
+  `pages/blocks/custom/row_menu_security_test.tsx` (a menu without a press, a second one for the
+  same press, a place outside the frame or the window, labels and addresses sent along),
+  `pages/blocks/table/row-menu-drawn_security_test.tsx` (a made-up key, a shared key, a masked
+  row, the page's own items, a press and a held key as the menu opens),
+  `shell/context-menu.test.tsx` (the menu whole inside the window, a press made too soon and heard
+  late, a late item), `services/catalog.test.ts`
+  (nothing said of a definition withheld from the reader).
   A block's `settings` are plain text, numbers and booleans from the page file.
   They enter the frame as JSON with `<` escaped, so no value can end the script
   it stands in. The browser's host refuses a dataset, page or action only a

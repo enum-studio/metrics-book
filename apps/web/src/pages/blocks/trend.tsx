@@ -759,7 +759,7 @@ function StepSwitch({
 const CHOICES = 6;
 
 /** The trend's metrics as one row of buttons, or as a menu where that row has no room. */
-function MetricChoice({
+export function MetricChoice({
   choices,
   chosen,
   choose,

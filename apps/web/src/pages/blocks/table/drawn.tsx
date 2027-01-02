@@ -3,6 +3,7 @@ import {
   DrawnMarks,
   type DrawnChoices,
   type DrawnFigures,
+  type DrawnMenu,
 } from "../drawn-marks";
 import type { BlockProps } from "../types";
 import { BlockSkeleton } from "../skeleton";
@@ -26,6 +27,8 @@ export function DrawnTable({
   choose,
   onListening,
   pending,
+  menus,
+  menu,
   ...props
 }: BlockProps &
   Required<DrawnChoices> & {
@@ -35,6 +38,9 @@ export function DrawnTable({
     /** A newer answer is being read; the drawing keeps the last one. */
     pending: boolean;
     onListening: (listens: boolean) => void;
+    /** Whether a row of it has a menu, and how the page opens one by its key. */
+    menus: boolean;
+    menu: DrawnMenu;
   }) {
   // Each on its own: a sort changes the rows and not what the frame starts from.
   const given = {
@@ -46,10 +52,14 @@ export function DrawnTable({
     filters: useSteady(props.filters),
     parameter: useSteady(props.parameter),
   };
-  const latest = useRef(choose);
-  latest.current = choose;
+  const latest = useRef({ choose, menu });
+  latest.current = { choose, menu };
   const stable = useCallback(
-    (name: string, value: unknown) => latest.current(name, value),
+    (name: string, value: unknown) => latest.current.choose(name, value),
+    [],
+  );
+  const openMenu = useCallback<DrawnMenu>(
+    (...asked) => latest.current.menu(...asked),
     [],
   );
   return (
@@ -65,6 +75,8 @@ export function DrawnTable({
         choose={stable}
         onListening={onListening}
         pending={pending}
+        menus={menus}
+        menu={openMenu}
       />
     </Suspense>
   );

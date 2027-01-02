@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ShowDataset } from "../semantic/types.js";
 import {
   countOf,
   type Part,
   planRows,
+  rowFacts,
   type RowPlan,
 } from "./metric-rows-plan.js";
 
@@ -303,5 +305,141 @@ describe("how many rows a list has", () => {
 
   it("is not known where no one condition picks them", () => {
     expect(counted("two_joins")).toBeNull();
+  });
+});
+
+describe("what a table's row menu may lead to", () => {
+  const facts = (metric: string) => {
+    const { own, listed } = rowFacts(DEFINITION, metric);
+    return { own, listed };
+  };
+  it.each([
+    "net_sales",
+    "in_thousands",
+    "customers",
+    "average_order_value",
+    "net_of_orders_and_lines",
+    "shipping_median",
+    "web_sales",
+    "recipient_sales",
+  ])("says one row's %s is the metric filtered to that row", (metric) => {
+    expect(facts(metric)).toEqual({ own: true, listed: true });
+  });
+
+  it.each([
+    ["share", false],
+    ["running", false],
+    ["last_year", false],
+    ["daily_average", false],
+    ["odd", false],
+    ["missing", false],
+    // It leaves a filter out, whatever the field; and a latest day is each row's own.
+    ["web_sales_of_all", true],
+    ["sales_at_grain", true],
+    ["units_on_hand", true],
+  ])("does not say so of %s", (metric, listed) => {
+    expect(facts(metric)).toEqual({ own: false, listed });
+  });
+
+  // A rate kept back for few cases, rounded or held off a division by zero. The
+  // rows panel lists none of them but the last, as before.
+  const GUARDED: [string, (part: string) => string, boolean][] = [
+    [
+      "a case",
+      (part) => `case(when: orders < 20, then: null, else: ${part})`,
+      false,
+    ],
+    [
+      "a condition",
+      (part) =>
+        `case(when: orders > 20 and not (${part} is null), then: orders)`,
+      false,
+    ],
+    ["round", (part) => `round(${part}, 1)`, false],
+    ["abs", (part) => `abs(${part})`, false],
+    ["nullif", (part) => `orders / nullif(${part}, 0)`, true],
+    ["a third argument", (part) => `safe_divide(${part}, orders, 0)`, false],
+    [
+      "one in another",
+      (part) =>
+        `round(case(when: orders < 20, then: null, else: safe_divide(${part}, orders)), 1) * 100`,
+      false,
+    ],
+  ];
+  const guard = (definition: string) => ({
+    ...DEFINITION,
+    metrics: [...(DEFINITION.metrics ?? []), { name: "guarded", definition }],
+  });
+  it.each(GUARDED)(
+    "says so of numbers of the row's own in %s, and of no other in there",
+    (_, round, listed) => {
+      const read = (part: string) =>
+        rowFacts(guard(round(part)) as ShowDataset, "guarded");
+      for (const part of ["net_sales", "safe_divide(net_sales, orders)"])
+        expect(read(part), part).toMatchObject({ own: true, listed });
+      // The definitions it was read from are asked of the reader too.
+      expect(read("average_order_value").metrics).toEqual(
+        expect.arrayContaining(["guarded", "average_order_value", "orders"]),
+      );
+      for (const part of [
+        "share",
+        "running",
+        "(net_sales | of_all(orders.channel))",
+        "last_year",
+        "units_on_hand",
+        "odd",
+        "orders.channel",
+      ])
+        expect(read(part).own, part).toBe(false);
+    },
+  );
+
+  it.each([
+    "sum(lines, case(when: share > 0.1, then: lines.net))",
+    "sum(lines, lines.net * share)",
+    "sum(lines, percent_of_total(lines.net))",
+    "avg(orders, round(average_order_value, 1))",
+  ])("does not say so of a total inside an aggregate: %s", (definition) => {
+    expect(rowFacts(guard(definition) as ShowDataset, "guarded")).toMatchObject(
+      { own: false },
+    );
+  });
+
+  it("reads a metric once for a dataset's definitions, and again for new ones", () => {
+    const shown = guard("round(net_sales, 1)") as ShowDataset;
+    const first = rowFacts(shown, "guarded");
+    expect(rowFacts(shown, "guarded")).toBe(first);
+    expect(rowFacts(guard("running") as ShowDataset, "guarded")).toMatchObject({
+      own: false,
+    });
+  });
+
+  it("says so of a flag, and lists no rows of it", () => {
+    expect(facts("flag")).toEqual({ own: true, listed: false });
+  });
+
+  it("does not say so of the sample shop's share of total net sales", () => {
+    const shop = readFileSync(
+      new URL(
+        "../../../../examples/ecommerce/semantic/datasets/templates/ecommerce/ecommerce_sales.dataset.aml",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const name = "share_of_total_net_sales_excl_vat";
+    const own = shop.slice(shop.indexOf(`metric ${name} {`));
+    const definition = /definition: @aql (.*?) ;;/u.exec(own)?.[1] ?? "";
+    expect(definition).toContain("total_net_sales_excl_vat");
+    const shown = {
+      kind: "dataset",
+      name: "shop",
+      models: [{ name: "lines", fields: [] }],
+      metrics: [
+        { name, definition },
+        { name: "total_net_sales_excl_vat", definition: "sum(lines.net)" },
+      ],
+    } as unknown as ShowDataset;
+    expect(rowFacts(shown, "total_net_sales_excl_vat").own).toBe(true);
+    expect(rowFacts(shown, name)).toMatchObject({ own: false, listed: false });
   });
 });
