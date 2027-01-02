@@ -153,7 +153,18 @@ import {
   type Offered,
 } from "../drawn-marks";
 import { DrawnTable } from "./drawn";
-import { RowFilterButton, rowFilterValue, useRowFilter } from "./row-filter";
+import {
+  RowFilterButton,
+  rowFilterValue,
+  useDimensionFilter,
+  useRowFilter,
+} from "./row-filter";
+import {
+  rowNumbers,
+  useRowMenu,
+  useRowMenuDrawn,
+  type RowOffers,
+} from "./row-menu";
 import { describeChange } from "../custom/metric-figures";
 import { useMeanings } from "../../meanings";
 import { PreviewIdentity } from "../../preview-context";
@@ -385,6 +396,7 @@ function SplitTable({
   const reach = useReach();
   const valueNames = usePageValueNames();
   const filterRow = useRowFilter(inputs.filter, filters);
+  const narrowRow = useDimensionFilter(inputs.rows, filters);
   const fieldOf = (name: string) => qualifiedField(inputs.rows, name);
   // The first column shows the label when there is one, and sorts by it; a
   // declared sort on the rows key still orders by the key.
@@ -712,6 +724,18 @@ function SplitTable({
       ? { ...partsQuery, enabled: false }
       : partsQuery,
   );
+  const rowMenu = useRowMenu({
+    on: useRowMenuDrawn(inputs.menu) && pictured === undefined,
+    dataset: answer.data?.behind?.dataset,
+    grouped: [
+      text(inputs.rows),
+      breakdown?.by,
+      parameter?.dimension,
+      ...(answer.data?.behind?.groups ?? []),
+    ],
+    filters,
+    sheet: { parameter, theme: asked.theme, inputs },
+  });
   // The columns that hold a value in some row. A zero is a value, except on
   // paper where its column asks to be left out, and a column withheld from this
   // reader stays marked, as it shows.
@@ -1498,6 +1522,49 @@ function SplitTable({
     while (next.length > 1 && tooLong()) next.shift();
     set({ [toggled]: next.length === 0 ? undefined : next });
   };
+  /** What a row's menu offers, for the number in a column or its first with rows (row-menu.tsx). */
+  const offers =
+    (row: TableRow): RowOffers =>
+    (at) => {
+      const rowsName = text(inputs.rows);
+      const named =
+        answer.data.masked?.includes(rowsName) !== true &&
+        withheld(declared[0]) === undefined;
+      const narrow = typeof inputs.filter === "string" ? filterRow : narrowRow;
+      return {
+        name: rowName(row),
+        open: rowPage(row),
+        parts:
+          breakdown === undefined
+            ? undefined
+            : {
+                words: partWords,
+                open: isOpen(row),
+                toggle: () => {
+                  toggle(row);
+                },
+              },
+        splits: rowMenu.splits.map((field) => ({
+          field,
+          words: (meanings.label(field) ?? label(field)).toLowerCase(),
+        })),
+        filter: named ? narrow(rowFilterValue(row[rowsName])) : undefined,
+        ...rowNumbers(row, at, {
+          answer: answer.data,
+          columns: declared,
+          nameOf: (column) => heading(column, declared.indexOf(column)),
+          shown: (column) => withheld(column) === undefined,
+          repeats: (column) =>
+            reach(
+              column.dataset ?? answer.data.behind?.dataset,
+              figureMetric(column.name),
+            ).some(({ kind }) => kind === "rows"),
+          behind: (column, groups) =>
+            behind(column, declared.indexOf(column), groups),
+          descriptors,
+        }),
+      };
+    };
   const headed = (name: string) => {
     const index = declared.findIndex((each) => each.name === name);
     const column = declared[index];
@@ -2797,6 +2864,7 @@ function SplitTable({
                 <DataRow
                   key={name}
                   linked={page !== null}
+                  menu={rowMenu.of(offers(row), pressing(row) !== undefined)}
                   fold={
                     breakdown && {
                       open: isOpen(row),
@@ -2933,6 +3001,7 @@ function SplitTable({
               }}
             />
           )}
+          {!whole && rowMenu.element}
         </>
       )}
     </LargeBlock>

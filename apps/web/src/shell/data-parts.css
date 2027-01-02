@@ -58,6 +58,25 @@
     }
   }
 
+  /* A row's menu on a phone: at the end of its name, in no room of its own. */
+  .data-menu-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .data-menu-title > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .data-menu-title > button {
+    width: var(--tap);
+    height: var(--tap);
+    margin-block: -0.625rem;
+    margin-inline-end: -0.75rem;
+  }
+
   .table tbody.data-parts > tr:is(.data-part, .data-note) {
     background: var(--mb-sunken);
   }

@@ -48,6 +48,10 @@
   text-align: start;
   cursor: pointer;
 }
+.context-menu [role="menuitem"] > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 .context-menu [role="menuitem"] > svg {
   flex: none;
   color: var(--mb-ink-muted);

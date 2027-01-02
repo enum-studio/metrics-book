@@ -41,10 +41,20 @@ export const LONG_PRESS_MS = 500;
 /** A touch that moves further than this is a pan, not a press. */
 const PRESS_SLOP = 8;
 
-type Opened = MenuContent & { x: number; y: number; back: Element | null };
+type Opened = MenuContent & {
+  x: number;
+  y: number;
+  back: Element | null;
+  /** Gives the focus back where `back` cannot take it itself, as a drawing's frame. */
+  restore?: (() => void) | undefined;
+};
 
 /** Focus the object a menu was opened from, or the first control inside it. */
-function focusBack(back: Element | null) {
+function focusBack({ back, restore }: Opened) {
+  if (restore !== undefined) {
+    restore();
+    return;
+  }
   if (!(back instanceof HTMLElement) || !back.isConnected) return;
   const target = back.matches("a[href], button, [tabindex]")
     ? back
@@ -72,9 +82,15 @@ export function useContextMenu() {
   const pressed = useRef(0);
 
   const show = useCallback(
-    (content: MenuContent, x: number, y: number, back: Element | null) => {
+    (
+      content: MenuContent,
+      x: number,
+      y: number,
+      back: Element | null,
+      restore?: () => void,
+    ) => {
       if (content.items.length === 0) return false;
-      setOpened({ ...content, x, y, back });
+      setOpened({ ...content, x, y, back, restore });
       return true;
     },
     [],
@@ -84,10 +100,10 @@ export function useContextMenu() {
     current.current = opened;
   }, [opened]);
   const close = useCallback((restore: boolean) => {
-    const back = current.current?.back ?? null;
+    const was = current.current;
     current.current = null;
     setOpened(null);
-    if (restore) focusBack(back);
+    if (restore && was !== null) focusBack(was);
   }, []);
 
   const trigger = useCallback(
@@ -383,6 +399,8 @@ export function ContextMenu({
         </button>
       ))}
     </div>,
-    document.body,
+    // Over a modal dialog, such as a block's large view, only what stands in
+    // that dialog is seen and can be pressed.
+    back?.closest("dialog[open]") ?? document.body,
   );
 }

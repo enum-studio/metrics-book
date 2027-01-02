@@ -57,6 +57,7 @@ sections:
           page_size: 10
           sortable: true
           screen: collapsed
+          menu: false
           totals: true
           exports: [present]
       # A column an app's own server answers, after the table's own.
