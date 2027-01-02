@@ -126,17 +126,19 @@ type AppEntry = ReturnType<typeof shellAppEntry>[number] & {
 const isGoals = (entry: ShellEntry | AppEntry) =>
   "app" in entry && entry.app === "goals";
 /** Goals without its folder, where the folder holds nothing else. */
-const goalsOutsideFolders = (entries: readonly (ShellEntry | AppEntry)[]) =>
+const goalsOutsideFolders = (
+  entries: readonly (ShellEntry | AppEntry)[],
+): (ShellEntry | AppEntry)[] =>
   entries.map((entry) => {
     if (
       !isGoals(entry) ||
       entries.some(
-        (other) =>
-          !isGoals(other) && other.folder?.name === entry.folder?.name,
+        (other) => !isGoals(other) && other.folder?.name === entry.folder?.name,
       )
     )
       return entry;
-    const { folder: _, ...goals } = entry;
+    const goals = { ...entry };
+    delete goals.folder;
     return goals;
   });
 
@@ -1310,7 +1312,9 @@ export function createPageService({
           // in a team's group, it shows to that team and admins only.
           .map((group) => ({
             ...group,
-            pages: theirs(group) ? group.pages : goalsOutsideFolders(group.pages),
+            pages: theirs(group)
+              ? group.pages
+              : goalsOutsideFolders(group.pages),
           }))
           .filter(
             (group) =>

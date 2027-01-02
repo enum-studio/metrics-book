@@ -35808,6 +35808,11 @@ export interface operations {
                       dataset: string;
                       metric: string;
                     } | null;
+                    /** @description The folder of its group the menu shows the entry in. A frontend that draws no folders lists the entry as any other. */
+                    folder?: {
+                      icon?: string;
+                      name: string;
+                    };
                     icon: string | null;
                     /** @enum {string} */
                     kind: "dashboard" | "guide";
@@ -35822,6 +35827,11 @@ export interface operations {
                   }
                 | {
                     app: string;
+                    /** @description The folder of its group the menu shows the entry in. A frontend that draws no folders lists the entry as any other. */
+                    folder?: {
+                      icon?: string;
+                      name: string;
+                    };
                     icon: string | null;
                     label: string;
                     path: string;
