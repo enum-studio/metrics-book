@@ -6,6 +6,7 @@ import {
   pagesOf,
   type ShellAppEntry,
 } from "../../apps/contract";
+import { segmentKey } from "@metrics-book/charts/page-filters";
 import { noEntity } from "@metrics-book/charts/page-queries";
 import type { OwnHome } from "../../home/data";
 import {
@@ -62,13 +63,16 @@ export type NavInput = {
   home?: OwnHome;
   /** Folds the person made, by entry id. */
   open: Readonly<Record<string, boolean>>;
-  /** What the person did to folders by hand, by folder id (folders.ts). */
-  folds?: Readonly<Record<string, string>>;
+  /** The folders of groups the person folded or unfolded at this address, by id. */
+  folds?: ReadonlyMap<string, boolean>;
   /** The open address as `useOpenAddress` writes it. */
   path: string;
   /** The `folder` search param of the person's space. */
   folder?: string;
-  /** The open page's definition, which names an entity page and its key. */
+  /**
+   * The open page's definition, which names an entity page and its key. Until it
+   * is read, the address and the shell's own paths say which entry is open.
+   */
   entity?: {
     path: string;
     parameter?: { name: string; value: string } | null;
@@ -174,6 +178,50 @@ function goalsEntry(input: NavInput): NavEntry {
   };
 }
 
+/**
+ * The entity page or tab an address opens, such as `products/[product]` for
+ * /pages/products/shoes, as the api picks it: a page of that very address comes
+ * first, then the one whose other segments are the same.
+ */
+function entityAt(
+  shell: Shell | undefined,
+  path: string,
+): NonNullable<NavInput["entity"]> | undefined {
+  const paths = (shell?.groups ?? []).flatMap(({ pages }) =>
+    pagesOf<ShellPage>(pages).flatMap((page) => [
+      page.path,
+      ...page.subpages.map((tab) => tab.path),
+    ]),
+  );
+  if (
+    !path.startsWith("/pages/") ||
+    paths.some((to) => path === pageAddress(to))
+  )
+    return undefined;
+  const parts = path.slice(pageAddress("").length).split("/");
+  for (const to of paths) {
+    const segments = to.split("/");
+    const at = segments.findIndex((segment) => /^\[[^\]]+\]$/u.test(segment));
+    const key = parts[at];
+    if (
+      key !== undefined &&
+      key !== "" &&
+      segments.length === parts.length &&
+      segments.every(
+        (segment, index) => index === at || segment === parts[index],
+      )
+    )
+      return {
+        path: to,
+        parameter: {
+          name: segments[at]?.slice(1, -1) ?? "",
+          value: segmentKey(key),
+        },
+      };
+  }
+  return undefined;
+}
+
 function pageEntry(page: ShellPage, input: NavInput): NavEntry {
   const { path, entity } = input;
   // An entity page's tabs are read for the open entity, so they show while
@@ -222,6 +270,8 @@ function pageEntry(page: ShellPage, input: NavInput): NavEntry {
   };
 }
 
+const savedId = (kind: string, target: string) => `saved:${kind}/${target}`;
+
 function spaceEntries(input: NavInput): NavEntry[] {
   const folders = input.space?.folders ?? [];
   const items = input.space?.items ?? [];
@@ -238,7 +288,7 @@ function spaceEntries(input: NavInput): NavEntry[] {
         // not one the navigation opens: both open their section.
         const href = item.kind === "block" ? undefined : local(item.href);
         return {
-          id: `saved:${item.kind}/${item.target}`,
+          id: savedId(item.kind, item.target),
           kind: "item",
           label: item.label,
           icon: SAVED_ICONS[item.kind],
@@ -289,15 +339,17 @@ function spaceEntries(input: NavInput): NavEntry[] {
 /** This many of the pages opened last stand in the navigation. */
 const RECENT_SHOWN = 5;
 
-/** The pages the person opened last, without those their own space lists. */
+/**
+ * The pages the person opened before the open one, without those drawn in their
+ * own space just above, so that no page is marked or listed twice for it.
+ */
 function recentEntry(
   input: NavInput,
   groups: readonly Group[],
+  space: readonly NavEntry[],
 ): NavEntry | undefined {
-  const pinned = new Set(
-    input.space?.items.flatMap(({ kind, target }) =>
-      kind === "page" ? [target] : [],
-    ),
+  const drawn = new Set(
+    space.flatMap(({ entries = [] }) => entries.map(({ id }) => id)),
   );
   const icons = new Map(
     groups.flatMap(({ pages }) =>
@@ -310,7 +362,11 @@ function recentEntry(
     ),
   );
   const rows = (input.recent ?? [])
-    .filter(({ target }) => !pinned.has(target))
+    .filter(
+      ({ target }) =>
+        input.path !== pageAddress(target) &&
+        !drawn.has(savedId("page", target)),
+    )
     .slice(0, RECENT_SHOWN)
     .map(({ target, label }): NavEntry => ({
       id: `recent:${target}`,
@@ -318,7 +374,6 @@ function recentEntry(
       label,
       icon: icons.get(target) ?? SAVED_ICONS.page,
       href: pageHref(target),
-      ...marked(input.path === pageAddress(target) ? "page" : undefined),
     }));
   const id = "core:recent";
   return rows.length === 0
@@ -328,7 +383,6 @@ function recentEntry(
         kind: "space",
         label: WORDS.recent,
         open: input.open[id] ?? true,
-        ...holding(rows),
         entries: rows,
       };
 }
@@ -533,12 +587,15 @@ function frozen<T>(value: T): T {
  * guide can never take one of their ids.
  */
 export function navObject(given: NavInput): NavObject {
+  const entity = given.entity ?? entityAt(given.shell, given.path);
   // The narrow column shows every group and no number, and keeps the folds for
   // later. Only the bell's count stays, and a folder's fold: its icon stands for
   // the pages in it.
-  const input: NavInput = given.compact
-    ? { ...given, open: {}, counts: {} }
-    : given;
+  const input: NavInput = {
+    ...given,
+    ...(given.compact && { open: {}, counts: {} }),
+    ...(entity !== undefined && { entity }),
+  };
   // The api already leaves apps out for anyone but a person on their own
   // account, so a person or a view not yet read hides none. An open demo's
   // visitor keeps those it lists for a guest.
@@ -623,8 +680,10 @@ export function navObject(given: NavInput): NavObject {
       }),
     };
   });
-  // A narrow column has no room for it, and a pinned page never stands twice:
-  // it waits until the person's own space, where one is shown, is read.
+  const spaces =
+    withGroups && space && selected === "" ? spaceEntries(input) : [];
+  // A narrow column has no room for it. Where the person's own space is drawn it
+  // waits until that is read, so a page saved there never shows twice.
   const recent =
     input.person === "person" &&
     input.viewing === false &&
@@ -632,7 +691,7 @@ export function navObject(given: NavInput): NavObject {
     shows("recent") &&
     !input.compact &&
     (!space || selected !== "" || input.space !== undefined)
-      ? recentEntry(input, groups)
+      ? recentEntry(input, groups, spaces)
       : undefined;
 
   const home: NavEntry = {
@@ -665,11 +724,7 @@ export function navObject(given: NavInput): NavObject {
     ...(sectionOn(ui, "home") && shows("home") ? [home] : []),
     ...sent,
     ...(withGroups
-      ? [
-          ...(space && selected === "" ? spaceEntries(input) : []),
-          ...(recent === undefined ? [] : [recent]),
-          ...pageGroups,
-        ]
+      ? [...spaces, ...(recent === undefined ? [] : [recent]), ...pageGroups]
       : []),
     ...(resources === undefined ? [] : [resources]),
   ];

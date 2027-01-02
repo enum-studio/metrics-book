@@ -295,18 +295,60 @@ def test_the_object_a_script_changed_is_read_as_data() -> None:
     assert len(nav_render.plain(label)) == 120
 
 
-def test_a_page_in_a_folded_folder_is_not_missed() -> None:
+def test_a_closed_folder_is_asked_for_with_the_pages_it_holds() -> None:
     def page(name: str, folder: object) -> dict[str, object]:
         return {"id": name, "href": f"/{name}", "folder": folder}
 
     group = {
         "id": "g",
         "open": True,
-        "entries": [page("a", "shut"), page("b", "wide"), page("c", ["odd"])],
-        "folders": [{"id": "shut", "open": False}, {"id": "wide", "open": True}, 7],
+        "entries": [
+            page("a", "shut"),
+            page("b", "wide"),
+            page("c", ["odd"]),
+            page("d", "shut"),
+        ],
+        "folders": [
+            {"id": "shut", "label": "Shut", "open": False},
+            {"id": "wide", "open": True},
+            # Nothing in it opens, so there is nothing to lose.
+            {"id": "empty", "open": False},
+            7,
+        ],
     }
-    names = [each["id"] for each in nav_render.wanted({"entries": [group]})]
-    assert names == ["b", "c"]
+    items = nav_render.wanted({"entries": [group]})
+    assert [(each["kind"], each["id"]) for each in items] == [
+        ("folder", "shut"),
+        ("entry", "b"),
+        ("entry", "c"),
+    ]
+    inside = items[0]["inside"]
+    assert isinstance(inside, list)
+    assert (items[0]["label"], items[0]["href"]) == ("Shut", None)
+    assert [(each["id"], each["href"]) for each in inside] == [("a", "/a"), ("d", "/d")]
+    # A group that is folded itself has neither.
+    assert nav_render.wanted({"entries": [{**group, "open": False}]}) == []
+
+
+def test_a_closed_folder_nothing_stands_for_is_named_with_its_fix() -> None:
+    nav = good()
+    nav["wanted"].append(item("folder:Sales/Late", kind="folder", href=None, inside=[]))
+    nav["standing"].append({"found": False, "current": None})
+    nav["opened"].append(None)
+    (finding,) = found(nav)
+    assert finding.code == "nav.every_entry_reachable"
+    assert finding.value == "folder:Sales/Late"
+    assert "Tab reaches 2 of 3 entries, closed folders and tools." in finding.rule
+    assert "mb.fold(id, true)" in str(finding.suggestion)
+    asked = nav_render.asked_of(nav)
+    assert (asked["entries_and_tools"], asked["closed_folders"]) == (2, 1)
+
+    # A control for it, or its pages, is a stop that stands for it.
+    nav["stops"].append(stop(2, 0, 100))
+    assert found(nav) == []
+    # Enter is tried on what opens an address, and a folder is not counted there.
+    (shut,) = found({**nav, "opened": [None, False, None]})
+    assert "Enter opens 1 of 2 entries and tools." in shut.rule
 
 
 def tool(name: str) -> dict[str, object]:

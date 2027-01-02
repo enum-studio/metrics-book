@@ -176,8 +176,7 @@ describe("the template side", () => {
     });
 
     it("says what a folded one holds: the open page, and that something has a number", () => {
-      const orders = folderId("Supply", "Orders");
-      const folds = { [orders]: "closed:page:orders/late" };
+      const folds = new Map([[folderId("Supply", "Orders"), false]]);
       draw(navObject(input({ ...given, folds })));
       expect(folder("Orders")?.getAttribute("aria-current")).toBe("true");
       expect(folder("Orders")?.querySelector("[data-folder-dot]")).toBeNull();

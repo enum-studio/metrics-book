@@ -11,9 +11,9 @@ settings:
     of: [search, alerts, help, home, groups, resources, teams, space, recent]
     says: >-
       Buttons and lists to leave out. groups are the project's pages and apps,
-      space is the person's own saved things, recent is the pages they opened last,
-      resources are the catalog and the
-      guides, help is the help for the open page
+      space is the person's own saved things, recent is the last ordinary pages they
+      opened, resources are the catalog and the guides, help is the help for the open
+      page
   order:
     type: list
     of: [search, home, teams, space, recent, groups, resources]
@@ -68,7 +68,10 @@ rules:
   - id: nav.every_entry_reachable
     says: >-
       Every entry and tool is reached with Tab and opened with Enter, in reading order.
-      In place menu a drawing may leave out search, alerts and help, which the host's bar has
+      In place menu a drawing may leave out search, alerts and help, which the host's bar has.
+      A closed folder needs a control with its label, or else every entry in it. The
+      preview does not press that control, and one with the label that is for something
+      else, such as a group's heading, passes for it
     why: A person who cannot use a mouse has no other way out of a screen.
     checked_by: preview
   - id: nav.current_marked
@@ -152,13 +155,13 @@ runtime:
       keep it.
       nav.place is side, top or menu, and nav.compact is true or false. An entry
       the person may not open is not in it. Draw label, title and count words as
-      given, and a group's or page's entries only while its open is true. A group
-      with folders names them in folders, each with id, label, icon, open, current
-      and dot, and each entry in one has that id in folder. entries hold them all, so
-      a drawing that leaves folders out shows every page: to draw them, draw an
-      entry with a folder under it, while the folder's open is true. Nothing
-      you draw reaches past the frame, so a top drawing has no room for a menu
-      below itself.
+      given, and a group's or page's entries only while its open is true. A group with
+      folders names them in folders, each with id, label, icon, open, current and dot
+      (never in a compact column), and each entry in one has that id in folder.
+      entries hold them all, so a drawing that leaves folders out shows every page: to
+      draw them, draw an entry with a folder under it, while the folder's open is
+      true. Nothing you draw reaches past the frame, so a top drawing has no room for
+      a menu below itself.
   - call: mb.onNav(draw)
     says: >-
       Calls draw(Anfra.nav) now and again on every change, width and height
@@ -172,7 +175,9 @@ runtime:
       Opens search, alerts, help, settings or new_section, or switches light and
       dark (theme). A tool only opens or shows something.
   - call: mb.fold(id, open)
-    says: Folds or unfolds a group, a folder or a page's tabs, remembered for the person.
+    says: >-
+      Folds or unfolds a group, remembered for the person, a page's tabs, or a folder,
+      which holds until another address opens.
   - call: mb.compact(bool)
     says: >-
       Narrows the navigation to icons, or back, remembered for the person. Only

@@ -225,7 +225,7 @@
           "const": "parent"
         },
         "dot": {
-          "description": "It is folded, and something inside has a count: a mark, with its words for a screen reader.",
+          "description": "It is folded, and something inside has a count: a mark, with its words for a screen reader. Never in compact mode, which has no counts.",
           "type": "object",
           "additionalProperties": false,
           "required": ["says"],

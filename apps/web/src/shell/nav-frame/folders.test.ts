@@ -7,7 +7,6 @@ import { FOLDERED, input } from "../nav-contract/fixture";
 import { folderId } from "../nav-contract/folders";
 import { navObject } from "../nav-contract/nav-object";
 import { framed } from "./fixture";
-import { actOf } from "./mount";
 
 /*
  * Folders in a drawing of the project's own. One made before there were folders
@@ -113,13 +112,4 @@ describe("the copy of ours", () => {
       1,
     );
   });
-});
-
-it("folds a folder the object has, and no other", () => {
-  const nav = given();
-  const ask = (id: string) => actOf(nav, { do: "fold", id, open: true });
-  expect(ask(SUPPLIERS)).toEqual({ do: "fold", id: SUPPLIERS, open: true });
-  expect(ask(folderId("Supply", "Takeover plans"))).toBeUndefined();
-  // A folder is no place, so nothing opens by its id.
-  expect(actOf(nav, { do: "go", id: SUPPLIERS })).toBeUndefined();
 });

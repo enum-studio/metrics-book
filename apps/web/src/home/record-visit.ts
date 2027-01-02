@@ -50,8 +50,8 @@ function opened(
  * It posts once each time the page shows a new target, so going back to an
  * earlier one moves it up again, and only for a person's own sign-in: never
  * while viewing as someone, never for the demo's visitor. A recorded visit
- * marks the home's read stale, so Recent shows it on the next visit home; a
- * page is first in the navigation's Recent at once.
+ * marks the home's read stale, so Recent shows it on the next visit home; the
+ * navigation's Recent has a page as soon as the person opens another.
  * A failure is silent; Recent is a convenience, not a record.
  */
 export function useRecordVisit(

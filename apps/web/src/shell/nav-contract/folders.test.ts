@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { count, FOLDERED, input, page } from "./fixture";
-import { folderId, keptFold, passedFolds } from "./folders";
+import { count, FOLDERED, input, page, SPACE } from "./fixture";
+import { folderId } from "./folders";
 import { navObject, type NavInput } from "./nav-object";
 
 /* Folders in a menu group, and the pages the person opened last. */
@@ -76,31 +76,58 @@ describe("a folder of a group", () => {
     expect(folder(SUPPLIERS, late)?.current).toBeUndefined();
   });
 
-  it("stays as the person left it by hand, and says that it holds the open page", () => {
-    const opened = keptFold(made(late), SUPPLIERS, true);
-    expect(folder(SUPPLIERS, { folds: { [SUPPLIERS]: opened } })?.open).toBe(
-      true,
-    );
-    const closed = { [ORDERS]: keptFold(made(late), ORDERS, false) };
-    expect(folder(ORDERS, { ...late, folds: closed })).toMatchObject({
+  it("is as the person folded it by hand, and says that it holds the open page", () => {
+    const folds = new Map([
+      [SUPPLIERS, true],
+      [ORDERS, false],
+    ]);
+    expect(folder(SUPPLIERS, { ...late, folds })?.open).toBe(true);
+    expect(folder(ORDERS, { ...late, folds })).toMatchObject({
       open: false,
       current: "parent",
     });
   });
 
-  it("never opens a page out of sight in a folder folded by hand", () => {
-    const folds = { [ORDERS]: keptFold(made(late), ORDERS, false) };
-    // To another page of the folder it opens at once.
-    expect(folder(ORDERS, { path: "/pages/orders/new", folds })?.open).toBe(
-      true,
-    );
-    // The fold is dropped on the way, so the same page opens it again later.
-    expect(passedFolds(made(late), folds)).toEqual([]);
-    expect(passedFolds(made({ path: "/pages/front" }), folds)).toEqual([
-      ORDERS,
+  it("is open for an entity page before the page is read, and marks its tab", () => {
+    const loading = (path: string) => {
+      const { entries = [], folders = [] } = supply({ path });
+      const product = entries.find(
+        ({ id }) => id === "page:products/[product]",
+      );
+      return [
+        folders.flatMap(({ label, open }) => (open ? [label] : [])),
+        product?.current,
+        product?.entries?.map(({ href, current }) => [href, current]),
+      ];
+    };
+    expect(loading("/pages/products/shoes")).toEqual([
+      ["Suppliers"],
+      "page",
+      [["/pages/products/shoes/sales", undefined]],
     ]);
-    // Closing one a person only looked into leaves nothing to drop.
-    expect(keptFold(made(late), SUPPLIERS, false)).toBe("");
+    // A key may hold a slash, which an address writes as %2F.
+    expect(loading("/pages/products/a%2Fb/sales")).toEqual([
+      ["Suppliers"],
+      "parent",
+      [["/pages/products/a%252Fb/sales", "page"]],
+    ]);
+    // A page of that very address is that page, and another shape is none.
+    expect(loading("/pages/products/stock")).toEqual([
+      ["Suppliers"],
+      undefined,
+      undefined,
+    ]);
+    for (const path of ["/pages/products", "/pages/shops/shoes/sales"])
+      expect(loading(path)).toEqual([[], undefined, undefined]);
+  });
+
+  it("is where the page says it is, once the page is read", () => {
+    // A page that no menu lists looks like a product until then.
+    const path = "/pages/products/compare";
+    expect(folder(SUPPLIERS, { path })?.open).toBe(true);
+    expect(
+      folder(SUPPLIERS, { path, entity: { path: "products/compare" } })?.open,
+    ).toBe(false);
   });
 
   it("says with a dot and its words that something in it has a number, while folded", () => {
@@ -108,7 +135,7 @@ describe("a folder of a group", () => {
     expect(folder(SUPPLIERS, { counts })?.dot?.says).toBe("Numbers inside");
     expect(folder(ORDERS, { counts })?.dot).toBeUndefined();
     expect(
-      folder(SUPPLIERS, { counts, folds: { [SUPPLIERS]: "open" } })?.dot,
+      folder(SUPPLIERS, { counts, folds: new Map([[SUPPLIERS, true]]) })?.dot,
     ).toBeUndefined();
     const none = { "app:purchasing/orders": count(0, "orders to approve") };
     expect(folder(SUPPLIERS, { counts: none })?.dot).toBeUndefined();
@@ -119,8 +146,11 @@ describe("a folder of a group", () => {
     expect(supply(narrow).open).toBe(true);
     expect(folder(ORDERS, narrow)?.open).toBe(false);
     expect(
-      folder(ORDERS, { ...narrow, folds: { [ORDERS]: "open" } })?.open,
+      folder(ORDERS, { ...narrow, folds: new Map([[ORDERS, true]]) })?.open,
     ).toBe(true);
+    // No number is read for it, so there is no dot either.
+    const counts = { "app:purchasing/orders": count(3, "orders to approve") };
+    expect(folder(SUPPLIERS, { ...narrow, counts })?.dot).toBeUndefined();
   });
 
   it("is not there when nothing in it is shown", () => {
@@ -151,9 +181,53 @@ describe("the pages opened last", () => {
       .entries.find(({ id }) => id === "core:recent")
       ?.entries?.map(({ label }) => label);
 
-  it("are the newest five the person's own space does not list", () => {
-    // products/stock is pinned in the fixture's space.
+  it("are the newest five that the person's own space does not draw", () => {
+    // products/stock is saved in the fixture's space.
     expect(shown()).toEqual(["orders/late", "orders/new", "a", "b", "c"]);
+  });
+
+  it.each([
+    ["with a team chosen", { team: "supply" }],
+    [
+      "in a section inside another, which the navigation draws as a row",
+      {
+        space: {
+          ...SPACE,
+          items: SPACE.items.map((item) => ({ ...item, folder_id: "f2" })),
+        },
+      },
+    ],
+    [
+      "where the project hides the space",
+      {
+        shell: {
+          ...FOLDERED,
+          parts: {
+            nav: { template: "side", hide: ["space"], order: [] },
+          },
+        },
+      },
+    ],
+  ] satisfies [string, Partial<NavInput>][])(
+    "list a saved page too %s, where nothing else draws it",
+    (_, more) => {
+      expect(shown(more)?.slice(0, 2)).toEqual([
+        "orders/late",
+        "products/stock",
+      ]);
+    },
+  );
+
+  it("leave out the open page, so nothing in them is marked", () => {
+    const path = "/pages/orders/late";
+    expect(shown({ path })).toEqual(["orders/new", "a", "b", "c", "d"]);
+    const entries = navObject(
+      input({ shell: FOLDERED, recent, path, team: "supply" }),
+    ).entries;
+    const section = entries.find(({ id }) => id === "core:recent");
+    expect(section?.current).toBeUndefined();
+    expect(JSON.stringify(section)).not.toContain("current");
+    expect(section?.entries?.[0]?.href).toBe("/pages/products/stock");
   });
 
   it("stand after the person's space and before the groups", () => {
@@ -163,16 +237,6 @@ describe("the pages opened last", () => {
     const at = ids.indexOf("core:recent");
     expect(ids[at - 1]).toBe("core:loose");
     expect(ids[at + 1]).toMatch(/^group:/u);
-  });
-
-  it("open a page and mark the open one", () => {
-    const section = navObject(
-      input({ recent, path: "/pages/orders/late" }),
-    ).entries.find(({ id }) => id === "core:recent");
-    expect(section?.entries?.[0]).toMatchObject({
-      href: "/pages/orders/late",
-      current: "page",
-    });
   });
 
   it.each([

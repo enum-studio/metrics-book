@@ -340,6 +340,31 @@ it("records a visit once per target, newest first, and keeps 30", async () => {
   expect((await readHome(me)).recent?.items).toEqual([]);
 });
 
+it("answers every visit the table keeps, for the navigation's pages among them", async () => {
+  const me = await person();
+  await ok(await visit(me, "page", "sales/overview"));
+  const many = Array.from(
+    { length: 12 },
+    (_, index) => `${visible}.visited_${String(index)}`,
+  );
+  await migrator.query(
+    `insert into catalog_node(id,kind,layer,name,label,dataset,datasets)
+     select 'metric:' || key, 'metric', 'semantic', split_part(key, '.', 2), null, $2, array[$2]
+       from unnest($1::text[]) key`,
+    [many, visible],
+  );
+  try {
+    for (const key of many) await ok(await visit(me, "metric", key));
+    const items = (await readHome(me)).recent?.items ?? [];
+    expect(items).toHaveLength(13);
+    expect(items.at(-1)?.target).toBe("sales/overview");
+  } finally {
+    await migrator.query("delete from catalog_node where id = any($1)", [
+      many.map((key) => `metric:${key}`),
+    ]);
+  }
+});
+
 it("refuses a visit past 120 a minute with recents.rate_limited", async () => {
   const me = await person();
   // The limiter counts in windows on the database clock's whole minutes. A

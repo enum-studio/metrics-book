@@ -177,10 +177,11 @@ it("says nothing of a folder of app screens the reader does not hold", async () 
   expect(JSON.stringify(plain)).not.toContain(orders.name);
 });
 
-const TEAM: Group[] = [
+/** Goals beside one page in a folder, in a group of the team or of nobody. */
+const withGoals = (teams?: string[]): Group[] => [
   {
     name: "Supply",
-    teams: ["supply"],
+    ...(teams !== undefined && { teams }),
     pages: [
       "front",
       { page: "takeover/plan", folder: secret },
@@ -189,26 +190,37 @@ const TEAM: Group[] = [
   },
 ];
 
-it("puts Goals outside a team's folder for who may open nothing else in it", async () => {
-  const { web, all } = await told(person("viewer"), TEAM, [
-    "page:takeover/plan",
-  ]);
-  expect(folders(web)).toEqual([
-    ["front", undefined],
-    ["goals", undefined],
-  ]);
-  expect(all).not.toContain(secret.name);
-});
-
-it.each([["supply"], ["admin"]])(
-  "keeps Goals in a team's folder for the role %s",
-  async (role) => {
-    const { web } = await told(person(role), TEAM, ["page:takeover/plan"]);
-    expect(folders(web)).toContainEqual(["goals", secret.name]);
+it.each([
+  ["a person of another team", person("viewer"), ["supply"]],
+  ["the team's own member", person("supply"), ["supply"]],
+  ["a person, in a group of no team", person("viewer"), undefined],
+  ["a visitor, in a group of no team", visitor, undefined],
+])(
+  "puts Goals outside a folder in which %s may open nothing else",
+  async (_, who, teams) => {
+    const { web, all } = await told(who, withGoals(teams), [
+      "page:takeover/plan",
+    ]);
+    expect(folders(web)).toEqual([
+      ["front", undefined],
+      ["goals", undefined],
+    ]);
+    expect(all).not.toContain(secret.name);
+    expect(all).not.toContain(secret.icon);
   },
 );
 
-it("keeps Goals in a team's folder for a reader who may open a page there", async () => {
-  const { web } = await told(person("viewer"), TEAM);
+it("keeps Goals in its folder for an admin", async () => {
+  const { web } = await told(person("admin"), withGoals(["supply"]), [
+    "page:takeover/plan",
+  ]);
   expect(folders(web)).toContainEqual(["goals", secret.name]);
 });
+
+it.each([[["supply"]], [undefined]])(
+  "keeps Goals in its folder for a reader who may open a page there, teams: %s",
+  async (teams) => {
+    const { web } = await told(person("viewer"), withGoals(teams));
+    expect(folders(web)).toContainEqual(["goals", secret.name]);
+  },
+);

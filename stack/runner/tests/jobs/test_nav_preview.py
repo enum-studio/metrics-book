@@ -60,11 +60,11 @@ def policy() -> Any:
     return SimpleNamespace(own=True, shelled=True, answered=0.0)
 
 
-def host(drawing: str, ground: str = "#ffffff") -> str:
+def host(drawing: str, ground: str = "#ffffff", nav: object = NAV) -> str:
     """The app: a drawing's click goes to the top page as a message, as the host's
     does, and changes the address. The column's ground is behind both frames."""
     script = (
-        f"var Anfra = {{nav: {json.dumps(NAV)}}};"
+        f"var Anfra = {{nav: {json.dumps(nav)}}};"
         "function go(href) { parent.parent.postMessage(href, '*'); }"
         "document.addEventListener('click', (event) => {"
         "  const link = event.target.closest('a[href]');"
@@ -100,16 +100,16 @@ def opened(browser: Browser, body: str, *, has_touch: bool = False) -> Page:
 
 
 def shot_of(
-    browser: Browser, drawing: str, ground: str = "#ffffff"
+    browser: Browser, drawing: str, ground: str = "#ffffff", nav: object = NAV
 ) -> tuple[dict[str, Any], list[str]]:
     """The facts of a drawing with the keys pressed, and the codes found."""
-    page = opened(browser, host(drawing, ground))
+    page = opened(browser, host(drawing, ground, nav))
     try:
         page.frame_locator("iframe").frame_locator("iframe").locator("body").wait_for()
-        nav = NavDrawing({"scene": OWN, "theme": "light", "width": 1280, "keys": True})
-        nav.policy = policy()
-        nav.drawn = "own"
-        facts = nav.measure(page, SCRIPT.read_text())
+        shot = NavDrawing({"scene": OWN, "theme": "light", "width": 1280, "keys": True})
+        shot.policy = policy()
+        shot.drawn = "own"
+        facts = shot.measure(page, SCRIPT.read_text())
     finally:
         page.context.close()
     found = nav_findings(
@@ -145,6 +145,53 @@ def test_a_foot_under_a_list_that_scrolls_is_no_step_back(browser: Browser) -> N
     # Further down in its list than the foot stands on the screen.
     assert last["top"] > foot["bottom"]
     assert [each["bottom"] <= foot["top"] for each in last["lists"]] == [True]
+
+
+FOLDERED = {
+    "tools": NAV["tools"],
+    "entries": [
+        *NAV["entries"][:2],
+        {
+            "id": "group:Sales",
+            "label": "Sales",
+            "open": True,
+            "folders": [{"id": "folder:Sales/Late", "label": "Late", "open": False}],
+            "entries": [
+                {"id": name, "label": name, "href": f"/{name}", "folder": folder}
+                for name, folder in (
+                    ("returns", "folder:Sales/Late"),
+                    ("refunds", "folder:Sales/Late"),
+                )
+            ],
+        },
+    ],
+}
+RETURNS, REFUNDS = (
+    f'<a style="{LINK}" data-mb-entry="{name}" href="/{name}">{name}</a>'
+    for name in ("returns", "refunds")
+)
+
+
+@pytest.mark.parametrize(
+    ("more", "missed"),
+    [
+        # A control with its name, whatever else it says.
+        (f'<button style="{LINK}" aria-expanded="false">Late, 3</button>', False),
+        # A drawing without folders: each of its pages.
+        (RETURNS + REFUNDS, False),
+        # Its pages are lost, or one of them.
+        ("", True),
+        (RETURNS, True),
+        # A name that nobody can press.
+        ("<p>Late</p>", True),
+    ],
+)
+def test_a_closed_folder_has_a_control_or_shows_its_pages(
+    browser: Browser, more: str, missed: bool
+) -> None:
+    facts, codes = shot_of(browser, DRAWN + more, nav=FOLDERED)
+    assert [each["kind"] for each in facts["nav"]["wanted"]][-1] == "folder"
+    assert codes == (["nav.every_entry_reachable"] if missed else [])
 
 
 @pytest.mark.parametrize(

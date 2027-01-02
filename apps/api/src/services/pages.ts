@@ -125,7 +125,10 @@ type AppEntry = ReturnType<typeof shellAppEntry>[number] & {
 
 const isGoals = (entry: ShellEntry | AppEntry) =>
   "app" in entry && entry.app === "goals";
-/** Goals without its folder, where the folder holds nothing else. */
+/**
+ * Goals without its folder, where the folder holds nothing else: everyone may
+ * open Goals, so it alone would name a folder whose pages a reader may not.
+ */
 const goalsOutsideFolders = (
   entries: readonly (ShellEntry | AppEntry)[],
 ): (ShellEntry | AppEntry)[] =>
@@ -1238,11 +1241,6 @@ export function createPageService({
           await visibleDatasets(authorizer, catalog, principal),
         );
         const admin = principal.roles.includes("admin");
-        /** Whether a group's names are this reader's to know: it is no team's, or theirs. */
-        const theirs = ({ teams }: { teams?: readonly string[] | undefined }) =>
-          teams === undefined ||
-          admin ||
-          teams.some((team) => principal.roles.includes(team));
         const groups = pages.shell.groups
           .map((group, position) => ({
             name: group.name,
@@ -1306,22 +1304,25 @@ export function createPageService({
               },
             ),
           }))
-          // The Goals entry is open to everyone, so on its own it would show
-          // a team's folder or group, its name and teams, to people outside the
-          // team. Alone in a folder there, it stands outside it for them. Alone
-          // in a team's group, it shows to that team and admins only.
+          // The Goals entry is open to everyone, so on its own it would name a
+          // folder to people who may open nothing in it. Alone in one, it stands
+          // outside it for everyone but an admin.
           .map((group) => ({
             ...group,
-            pages: theirs(group)
-              ? group.pages
-              : goalsOutsideFolders(group.pages),
+            pages: admin ? group.pages : goalsOutsideFolders(group.pages),
           }))
+          // It would also show a team's group, its name and teams, to people
+          // outside the team. Alone in a team's group, it shows to that team and
+          // admins only.
           .filter(
             (group) =>
               group.pages.some(
                 (page) => !("app" in page) || page.app !== "goals",
               ) ||
-              (group.pages.length > 0 && theirs(group)),
+              (group.pages.length > 0 &&
+                (group.teams === undefined ||
+                  admin ||
+                  group.teams.some((team) => principal.roles.includes(team)))),
           );
         // The name a team's home gives it, for the teams shown here that the
         // reader is in, or all of them for an admin. Like a home, for

@@ -113,7 +113,10 @@ export type NavFolder = {
   open: boolean;
   /** What is open is one of its entries, or inside one. */
   current?: "parent";
-  /** It is folded, and something inside has a count: a mark, with its words. */
+  /**
+   * It is folded, and something inside has a count: a mark, with its words. Never
+   * in compact mode, which has no counts.
+   */
   dot?: { says: string };
 };
 
