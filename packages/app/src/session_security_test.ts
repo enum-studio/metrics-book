@@ -654,6 +654,8 @@ describe("the app's page", () => {
     answering = (asking) => app.session(asking);
     screen.dispatchEvent(new Event("visibilitychange"));
     await until(() => posts() === 3);
+    // Its answer would set the cookie of the test after this one.
+    await settle();
   });
 
   it.each([
