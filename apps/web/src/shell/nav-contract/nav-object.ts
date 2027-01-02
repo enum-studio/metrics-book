@@ -15,7 +15,7 @@ import {
   shownSections,
 } from "../../guides/place";
 import { guidesOf } from "../../guides/types";
-import type { Shell, ShellPage } from "../../pages/data";
+import type { MenuFolder, Shell, ShellPage } from "../../pages/data";
 import { withEntity } from "../../pages/entity";
 import { teamChoice } from "../../pages/rail";
 import type { SavedFolder, SavedItem } from "../../saved/queries";
@@ -26,6 +26,7 @@ import { resourceSection, RESOURCE_SECTIONS } from "../section";
 import { pageAddress } from "../sub-pages";
 import { groupsOn, pathOn, sectionOn, uiOf } from "../ui";
 import { navChoice } from "./choice";
+import { folderId, foldersOf } from "./folders";
 import { pageIconName, RESOURCE_ICONS, SAVED_ICONS } from "./icons";
 import {
   CONTRACT,
@@ -61,6 +62,8 @@ export type NavInput = {
   home?: OwnHome;
   /** Folds the person made, by entry id. */
   open: Readonly<Record<string, boolean>>;
+  /** What the person did to folders by hand, by folder id (folders.ts). */
+  folds?: Readonly<Record<string, string>>;
   /** The open address as `useOpenAddress` writes it. */
   path: string;
   /** The `folder` search param of the person's space. */
@@ -80,6 +83,8 @@ export type NavInput = {
     folders: readonly SavedFolder[];
     items: readonly SavedItem[];
   };
+  /** The pages the person opened last that they may still open, newest first. */
+  recent?: readonly { target: string; label: string }[];
   /** The areas of the chosen team in the Metrics Book, once read. */
   bookAreas?: readonly { name: string; label: string }[];
   /** Counts by entry or tool id; one that is not there yet is left out. */
@@ -279,6 +284,53 @@ function spaceEntries(input: NavInput): NavEntry[] {
     ),
     ...(itemsIn(items, null).length > 0 ? [section(null, WORDS.loose)] : []),
   ];
+}
+
+/** This many of the pages opened last stand in the navigation. */
+const RECENT_SHOWN = 5;
+
+/** The pages the person opened last, without those their own space lists. */
+function recentEntry(
+  input: NavInput,
+  groups: readonly Group[],
+): NavEntry | undefined {
+  const pinned = new Set(
+    input.space?.items.flatMap(({ kind, target }) =>
+      kind === "page" ? [target] : [],
+    ),
+  );
+  const icons = new Map(
+    groups.flatMap(({ pages }) =>
+      pagesOf<ShellPage>(pages).flatMap((page) =>
+        [page, ...page.subpages].map((each): [string, string] => [
+          each.path,
+          pageIconName(page),
+        ]),
+      ),
+    ),
+  );
+  const rows = (input.recent ?? [])
+    .filter(({ target }) => !pinned.has(target))
+    .slice(0, RECENT_SHOWN)
+    .map(({ target, label }): NavEntry => ({
+      id: `recent:${target}`,
+      kind: "item",
+      label,
+      icon: icons.get(target) ?? SAVED_ICONS.page,
+      href: pageHref(target),
+      ...marked(input.path === pageAddress(target) ? "page" : undefined),
+    }));
+  const id = "core:recent";
+  return rows.length === 0
+    ? undefined
+    : {
+        id,
+        kind: "space",
+        label: WORDS.recent,
+        open: input.open[id] ?? true,
+        ...holding(rows),
+        entries: rows,
+      };
 }
 
 /** The Guides row and the tree under it, in the order `useGuideTree` draws. */
@@ -482,7 +534,8 @@ function frozen<T>(value: T): T {
  */
 export function navObject(given: NavInput): NavObject {
   // The narrow column shows every group and no number, and keeps the folds for
-  // later. Only the bell's count stays.
+  // later. Only the bell's count stays, and a folder's fold: its icon stands for
+  // the pages in it.
   const input: NavInput = given.compact
     ? { ...given, open: {}, counts: {} }
     : given;
@@ -546,13 +599,18 @@ export function navObject(given: NavInput): NavObject {
   );
   const pageGroups = shownGroups.map((group): NavEntry => {
     const id = `group:${group.name}`;
-    const entries = group.pages.map((page) =>
-      isAppEntry(page)
+    const named = new Map<string, MenuFolder>();
+    const entries = group.pages.map((page): NavEntry => {
+      const entry = isAppEntry(page)
         ? appEntry(page, input, openApp)
         : page.app === "goals"
           ? goalsEntry(input)
-          : pageEntry(page, input),
-    );
+          : pageEntry(page, input);
+      if (page.folder === undefined) return entry;
+      const folder = folderId(group.name, page.folder.name);
+      named.set(folder, page.folder);
+      return { ...entry, folder };
+    });
     return {
       id,
       kind: "group",
@@ -560,8 +618,22 @@ export function navObject(given: NavInput): NavObject {
       open: input.open[id] ?? true,
       ...holding(entries),
       entries,
+      ...(named.size > 0 && {
+        folders: foldersOf(named, entries, input.folds),
+      }),
     };
   });
+  // A narrow column has no room for it, and a pinned page never stands twice:
+  // it waits until the person's own space, where one is shown, is read.
+  const recent =
+    input.person === "person" &&
+    input.viewing === false &&
+    sectionOn(ui, "pages") &&
+    shows("recent") &&
+    !input.compact &&
+    (!space || selected !== "" || input.space !== undefined)
+      ? recentEntry(input, groups)
+      : undefined;
 
   const home: NavEntry = {
     id: "home",
@@ -595,6 +667,7 @@ export function navObject(given: NavInput): NavObject {
     ...(withGroups
       ? [
           ...(space && selected === "" ? spaceEntries(input) : []),
+          ...(recent === undefined ? [] : [recent]),
           ...pageGroups,
         ]
       : []),

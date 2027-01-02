@@ -295,6 +295,20 @@ def test_the_object_a_script_changed_is_read_as_data() -> None:
     assert len(nav_render.plain(label)) == 120
 
 
+def test_a_page_in_a_folded_folder_is_not_missed() -> None:
+    def page(name: str, folder: object) -> dict[str, object]:
+        return {"id": name, "href": f"/{name}", "folder": folder}
+
+    group = {
+        "id": "g",
+        "open": True,
+        "entries": [page("a", "shut"), page("b", "wide"), page("c", ["odd"])],
+        "folders": [{"id": "shut", "open": False}, {"id": "wide", "open": True}, 7],
+    }
+    names = [each["id"] for each in nav_render.wanted({"entries": [group]})]
+    assert names == ["b", "c"]
+
+
 def tool(name: str) -> dict[str, object]:
     return item(name, kind="tool")
 

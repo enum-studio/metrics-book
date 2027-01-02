@@ -6,16 +6,19 @@
  */
 import { ChevronRight, Minus, UsersRound } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import type {
-  NavCount,
-  NavEntry,
-  NavList,
-  NavObject,
-  NavTool,
+import {
+  ARIA_CURRENT,
+  type NavCount,
+  type NavEntry,
+  type NavFolder,
+  type NavList,
+  type NavObject,
+  type NavTool,
 } from "../nav-contract/types";
 import { WORDS } from "../nav-contract/words";
 import { BrandLink } from "./brand";
 import { CONTROL, ICON_ONLY, ITEM, NAV_HEADING, NAV_ROW } from "./classes";
+import { groupRows } from "./folders";
 import type { NavHost } from "./host";
 import { listOrder } from "./order";
 
@@ -163,6 +166,76 @@ function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
   );
 }
 
+/**
+ * A folder of a group: its icon and name, and its entries under it while it is
+ * open. In the narrow column its icon stands for them the same way.
+ */
+function Folder({
+  folder,
+  entries,
+  mb,
+  compact,
+}: Drawn & { folder: NavFolder; entries: readonly NavEntry[] }) {
+  const list = useId();
+  const Icon = mb.icon(folder.icon);
+  const { open } = folder;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={list}
+        aria-current={folder.current && ARIA_CURRENT[folder.current]}
+        title={folder.label}
+        className={`${NAV_ROW} w-full cursor-pointer text-left aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"}`}
+        onClick={() => {
+          mb.fold(folder.id, !open);
+        }}
+      >
+        <Icon
+          size={16}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          className="shrink-0"
+        />
+        <span className={compact ? "sr-only" : "min-w-0 flex-1 truncate"}>
+          {folder.label}
+        </span>
+        {folder.dot && (
+          <>
+            <span
+              data-folder-dot
+              className="size-1.5 shrink-0 rounded-full bg-ink-muted"
+            />
+            <span className="sr-only">{folder.dot.says}</span>
+          </>
+        )}
+        {!compact && (
+          <span className="shrink-0 text-ink-muted">
+            <Chevron open={open} />
+          </span>
+        )}
+      </button>
+      <ul
+        id={list}
+        hidden={!open}
+        className={
+          !open
+            ? undefined
+            : compact
+              ? "my-1 flex flex-col border-y border-border py-1"
+              : "mt-px mb-1 ml-2.5 flex flex-col border-l border-border pl-1"
+        }
+      >
+        {open &&
+          entries.map((entry) => (
+            <Row key={entry.id} entry={entry} mb={mb} compact={compact} />
+          ))}
+      </ul>
+    </li>
+  );
+}
+
 /** A group of pages, or a section of the person's own space. */
 function Section({
   entry,
@@ -198,9 +271,18 @@ function Section({
         className={open ? "flex flex-col" : undefined}
       >
         {open &&
-          entry.entries?.map((row) => (
-            <Row key={row.id} entry={row} mb={mb} compact={compact} />
-          ))}
+          groupRows(entry).map((row) =>
+            "folder" in row ? (
+              <Folder key={row.folder.id} {...row} mb={mb} compact={compact} />
+            ) : (
+              <Row
+                key={row.entry.id}
+                entry={row.entry}
+                mb={mb}
+                compact={compact}
+              />
+            ),
+          )}
       </ul>
     </section>
   );
@@ -371,8 +453,9 @@ function Teams({ nav, mb, compact }: Drawn & { nav: NavObject }) {
   );
 }
 
-/** The person's space and the project's groups share one block where they meet. */
-const inGroups = (list: NavList) => list === "space" || list === "groups";
+/** The person's own lists and the project's groups share one block where they meet. */
+const inGroups = (list: NavList) =>
+  list === "space" || list === "recent" || list === "groups";
 const together = (order: readonly NavList[]) =>
   order.reduce<NavList[][]>((parts, list) => {
     const last = parts.at(-1);
@@ -400,7 +483,10 @@ export function Side({
   const search = nav.tools.find(({ id }) => id === "search");
   const alerts = nav.tools.find(({ id }) => id === "alerts");
   const newSection = nav.tools.find(({ id }) => id === "new_section");
-  const spaces = nav.entries.filter(({ kind }) => kind === "space");
+  const recent = nav.entries.find(({ id }) => id === "core:recent");
+  const spaces = nav.entries.filter(
+    (entry) => entry.kind === "space" && entry !== recent,
+  );
   const groups = nav.entries.filter(({ kind }) => kind === "group");
   const pages = groups.filter(({ id }) => id.startsWith("group:"));
   const named = groups.filter(({ id }) => !id.startsWith("group:"));
@@ -458,6 +544,11 @@ export function Side({
         )}
       </nav>
     ),
+    recent: recent && (
+      <nav key="recent" aria-label={recent.label} className="mb-2">
+        <Section entry={recent} first chevron={14} {...drawn} />
+      </nav>
+    ),
     groups: pages.length > 0 && (
       <nav
         key="groups"
@@ -502,7 +593,7 @@ export function Side({
           <div className="thin-scroll relative min-h-0 flex-1 overflow-y-auto px-2">
             {together(order).map((part) =>
               part.every(inGroups)
-                ? nav.grouped && (
+                ? (nav.grouped || recent) && (
                     <div key={part.join()} className="flex flex-col gap-2 py-2">
                       {part.map((list) => lists[list])}
                     </div>

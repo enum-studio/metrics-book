@@ -64,7 +64,7 @@ STOPPED: Final = "stopped while it was used"
 # The value when a drawing below WIDE was not drawn as on a touch screen.
 NOT_TOUCH: Final = "not_a_touch_screen"
 
-LISTS: Final = ("home", "teams", "space", "groups", "resources")
+LISTS: Final = ("home", "teams", "space", "recent", "groups", "resources")
 TOOLS: Final = ("search", "alerts", "help")
 # What the host's bar holds below WIDE beside its menu button (PhoneBar in
 # apps/web/src/shell/nav.tsx), so a drawing in the menu may leave it out.
@@ -151,7 +151,8 @@ def badges(shell: Mapping[str, Any]) -> set[tuple[str, str]]:
 
 def wanted(nav: object, *, menu: bool = False) -> list[dict[str, object]]:
     """What a person has to be able to reach: the tools, and each entry with an
-    address that is not inside something folded, in the object's order. In the
+    address that is not inside something folded, a folder of its group included, in
+    the object's order. In the
     phone's menu a tool the host's bar holds is marked, and may be left out. Names
     are cut and kept printable, since a script can change the object it was given."""
     if not isinstance(nav, Mapping):
@@ -173,14 +174,21 @@ def wanted(nav: object, *, menu: bool = False) -> list[dict[str, object]]:
             }
         )
 
-    def walk(entries: object, depth: int = 0) -> None:
+    def walk(entries: object, folders: object = None, depth: int = 0) -> None:
+        folded = [
+            folder.get("id")
+            for folder in (folders if isinstance(folders, list) else ())
+            if isinstance(folder, Mapping) and folder.get("open") is not True
+        ]
         for entry in entries if isinstance(entries, list) and depth < 8 else ():
             if not isinstance(entry, Mapping):
+                continue
+            if entry.get("folder") is not None and entry["folder"] in folded:
                 continue
             if entry.get("href"):
                 add("entry", entry)
             if entry.get("open") is True:
-                walk(entry.get("entries"), depth + 1)
+                walk(entry.get("entries"), entry.get("folders"), depth + 1)
 
     for tool in nav["tools"] if isinstance(nav.get("tools"), list) else ():
         if isinstance(tool, Mapping):

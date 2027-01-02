@@ -81,7 +81,7 @@ parts:
   nav:
     template: side            # ours: side, none. Or the project's own shell/<name>.js
     settings:
-      hide: [resources, help] # also: search, alerts, teams, space
+      hide: [resources, help] # also: search, alerts, teams, space, recent
       order: [search, home, teams]
   home: {screen: {page: sales/overview}}
   goals: {screen: {app: planning, screen: targets}}
@@ -106,8 +106,8 @@ parts:
 - **`hide` takes a button or list out of the navigation.** Its screen still opens by
   address and from links. `ui.sections.off` keeps its meaning: a section that is off is
   not served at all, and is not in the navigation either.
-- **`order` puts lists first:** `search`, `teams`, `home`, `space`, `groups` and
-  `resources`, usually drawn in that order. The ones named come first, and the rest
+- **`order` puts lists first:** `search`, `teams`, `home`, `space`, `recent`, `groups`
+  and `resources`, usually drawn in that order. The ones named come first, and the rest
   follow as they usually stand.
 - **The navigation cannot be off.** Without it nobody can leave a screen. A project with
   one page uses `template: none`: the logo and the account button, no list.
@@ -159,10 +159,26 @@ and every navigation draws that:
   one, such as Guides while a guide is open. The first two are `aria-current="page"` and the last is `"true"`. A chosen team
   filters the groups before the template sees them.
 - **An `id` never clashes.** Names from the project follow a prefix (`group:`, `page:`,
-  `app:`, `guide:`, `area:`), and so does what a person saved (`space:`, `saved:`). The
-  core's fixed rows have their own (`core:`, `resource:`, `guides:`), and Home is `home`.
+  `app:`, `guide:`, `area:`, `folder:`), and so does what a person saved or opened
+  (`space:`, `saved:`, `recent:`). The core's fixed rows have their own (`core:`, `resource:`, `guides:`), and Home is `home`.
 - **`compact` is resolved in the object.** In a narrow column of icons every group is
-  open, and tabs, counts of entries and the catalog's panels are left out, as today.
+  open, and tabs, counts of entries, the pages opened last and the catalog's panels are
+  left out. A folder still folds: its icon stands for its pages.
+- **A folder stands beside the entries, never around them.** A group's `entries` list
+  every page in it, folded or not. An entry in a folder names it in `folder`, and the
+  group's `folders` say each one's `id`, `label`, `icon` and whether it is `open`, with
+  `current: parent` when it holds the open page and a `dot` when it is folded over a
+  count. So a drawing made before there were folders, or one that wants none, still
+  shows every page. `GET /api/v1/shell` is built the same way: each entry carries its
+  folder's name and icon, so a folder a person may open nothing in is nowhere in the
+  answer.
+- **A folder is open while the open page is in it.** Going to a page in another closes
+  the one the person only passed through. What they open or close by hand stays, in this
+  browser, except that going to a page in a folder always opens it.
+- **The pages a person opened last are a section of their own,** `core:recent`, drawn like
+  one of their space: the newest five that their space does not list. They come from the
+  visits the home's Recent reads, so nobody gets one they may no longer open, and a
+  visitor or an administrator viewing as someone gets none.
 - **An empty list keeps its place.** `grouped` says the project lists pages or apps in
   groups, and `own_space` that the person's own space is shown, also when the person
   sees nothing in them.

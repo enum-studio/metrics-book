@@ -17,6 +17,7 @@ import {
   createContext,
   type MouseEvent,
   useContext,
+  useLayoutEffect,
   useSyncExternalStore,
 } from "react";
 import { isAppEntry } from "../apps/contract";
@@ -39,6 +40,7 @@ import { useOwnSpace } from "../space/rail";
 import type { Brand } from "./brand";
 import { navIcon } from "./nav-icons";
 import { navChoice } from "./nav-contract/choice";
+import { folderId, keptFold, passedFolds } from "./nav-contract/folders";
 import { navObject, type NavInput } from "./nav-contract/nav-object";
 import {
   ARIA_CURRENT,
@@ -329,6 +331,7 @@ export function useNavigation(
       `space:${viewer}:${id}`,
     ]),
     ["core:loose", `space:${viewer}:loose`],
+    ["core:recent", `recent:${viewer}`],
     ...guidesOf(shell).map(({ key }): [string, string] => [
       `guides:${key}`,
       `guides:${viewer}:${key}`,
@@ -340,6 +343,22 @@ export function useNavigation(
     ...[...folds.folds].map(([path, unfolded]) => [`page:${path}`, unfolded]),
   ]) as Record<string, boolean>;
 
+  // A folder keeps more than open or closed (nav-contract/folders.ts).
+  const folders = [
+    ...new Set(
+      (shell?.groups ?? []).flatMap(({ name, pages }) =>
+        pages.flatMap(({ folder }) =>
+          folder === undefined ? [] : [folderId(name, folder.name)],
+        ),
+      ),
+    ),
+  ];
+  const folderFold = (id: string) => `${id}:${viewer}`;
+  const keptFolds = useRailPreferences(folders.map(folderFold));
+  const folderFolds = Object.fromEntries(
+    folders.map((id, index) => [id, keptFolds[index] ?? ""]),
+  );
+
   const input: NavInput = {
     shell,
     brand,
@@ -349,6 +368,7 @@ export function useNavigation(
     askedTeam: homeTeam,
     home,
     open,
+    folds: folderFolds,
     path: address,
     folder: typeof folder === "string" ? folder : undefined,
     entity: page && { path: page.path, parameter: page.parameter },
@@ -356,9 +376,21 @@ export function useNavigation(
     place,
     beside,
     space: own,
+    recent: home?.recent?.items.filter(({ kind }) => kind === "page"),
   };
+  const uncounted = navObject(input);
+  // Which page is open is not known before an entity page is read.
+  const passed =
+    page === undefined && address.startsWith("/pages/")
+      ? []
+      : passedFolds(uncounted, folderFolds).map(folderFold);
+  const left = JSON.stringify(passed);
+  useLayoutEffect(() => {
+    for (const fold of JSON.parse(left) as string[])
+      saveRailPreference(fold, "");
+  }, [left]);
   const counts = useCounts(
-    navObject(input),
+    uncounted,
     shell,
     brand,
     // The drawer draws no bell; on a phone the top bar has its own.
@@ -376,6 +408,8 @@ export function useNavigation(
       const name = preferences.find(([each]) => each === id)?.[1];
       if (name !== undefined)
         saveRailPreference(name, unfolded ? "" : "closed");
+      else if (folders.includes(id))
+        saveRailPreference(folderFold(id), keptFold(uncounted, id, unfolded));
       else if (id.startsWith("page:")) folds.set(id.slice(5), unfolded);
     },
     team: (team) => {

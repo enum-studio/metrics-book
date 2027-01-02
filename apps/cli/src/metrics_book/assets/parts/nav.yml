@@ -8,17 +8,18 @@ gives: nav.schema.json
 settings:
   hide:
     type: list
-    of: [search, alerts, help, home, groups, resources, teams, space]
+    of: [search, alerts, help, home, groups, resources, teams, space, recent]
     says: >-
       Buttons and lists to leave out. groups are the project's pages and apps,
-      space is the person's own saved things, resources are the catalog and the
+      space is the person's own saved things, recent is the pages they opened last,
+      resources are the catalog and the
       guides, help is the help for the open page
   order:
     type: list
-    of: [search, home, teams, space, groups, resources]
+    of: [search, home, teams, space, recent, groups, resources]
     says: >-
       The lists to put first, in this order. The others follow as usual, which is
-      search, teams, home, space, groups, resources
+      search, teams, home, space, recent, groups, resources
   place:
     type: choice
     of: [side, top]
@@ -151,7 +152,11 @@ runtime:
       keep it.
       nav.place is side, top or menu, and nav.compact is true or false. An entry
       the person may not open is not in it. Draw label, title and count words as
-      given, and a group's or page's entries only while its open is true. Nothing
+      given, and a group's or page's entries only while its open is true. A group
+      with folders names them in folders, each with id, label, icon, open, current
+      and dot, and each entry in one has that id in folder. entries hold them all, so
+      a drawing that leaves folders out shows every page: to draw them, draw an
+      entry with a folder under it, while the folder's open is true. Nothing
       you draw reaches past the frame, so a top drawing has no room for a menu
       below itself.
   - call: mb.onNav(draw)
@@ -167,7 +172,7 @@ runtime:
       Opens search, alerts, help, settings or new_section, or switches light and
       dark (theme). A tool only opens or shows something.
   - call: mb.fold(id, open)
-    says: Folds or unfolds a group, remembered for the person.
+    says: Folds or unfolds a group, a folder or a page's tabs, remembered for the person.
   - call: mb.compact(bool)
     says: >-
       Narrows the navigation to icons, or back, remembered for the person. Only
