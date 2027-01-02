@@ -822,6 +822,11 @@ and add a line under Changes. Do not delete the row.
 | `pages.table_splits` | current |
 | `pages.table_totals` | current |
 | `pages.top_band_over` | current |
+| `pages.folder_empty` | current |
+| `pages.folder_in_book` | current |
+| `pages.folder_nested` | current |
+| `pages.folder_repeated` | current |
+| `pages.listed_twice` | current |
 | `pages.unknown_icon` | current |
 | `pages.block_export_off` | current |
 | `pages.unknown_action` | current |

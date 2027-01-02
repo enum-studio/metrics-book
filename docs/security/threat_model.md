@@ -527,7 +527,11 @@ file and grants no read or write operation.
   (`pages-shell-parts_security_test.ts`). The Goals entry is open to everyone and needs no decision, so it
   never shows a team's group on its own: a group with `teams` whose only
   entry is Goals reaches only people who hold one of its teams, and admins.
-  Otherwise its name and teams would reach a person outside the team. A hidden page answers `page_not_found` with the bytes of a page that
+  Otherwise its name and teams would reach a person outside the team. A folder in a
+  group is a name on each of its entries and nowhere else in an answer, so one in which
+  the reader may open nothing is never named. Goals alone in a folder of a team's group
+  stands outside it for people of other teams
+  (`pages-shell-folders_security_test.ts`). A hidden page answers `page_not_found` with the bytes of a page that
   does not exist; an entity page is reached by value (`customers/C-1042`
   resolves to `customers/[customer]`). Its page answer, a sub page's, MCP and
   REST `get_page` and an export's `--parameter` then look the value up as the
