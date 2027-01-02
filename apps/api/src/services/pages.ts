@@ -26,6 +26,7 @@ import {
   type ProjectApp,
   catalogDigest,
   isServed,
+  type MenuFolder,
   linksOf,
   offeredAction,
   unresolvedMenuEntries,
@@ -114,9 +115,30 @@ type ShellEntry = {
   /** A lucide icon name `mb check` has allowed, or null for the web's guess. */
   icon: string | null;
   app?: "goals";
+  /** The folder of its group it stands in. */
+  folder?: MenuFolder;
 };
 /** One screen of a project's app that the reader may open. */
-type AppEntry = ReturnType<typeof shellAppEntry>[number];
+type AppEntry = ReturnType<typeof shellAppEntry>[number] & {
+  folder?: MenuFolder;
+};
+
+const isGoals = (entry: ShellEntry | AppEntry) =>
+  "app" in entry && entry.app === "goals";
+/** Goals without its folder, where the folder holds nothing else. */
+const goalsOutsideFolders = (entries: readonly (ShellEntry | AppEntry)[]) =>
+  entries.map((entry) => {
+    if (
+      !isGoals(entry) ||
+      entries.some(
+        (other) =>
+          !isGoals(other) && other.folder?.name === entry.folder?.name,
+      )
+    )
+      return entry;
+    const { folder: _, ...goals } = entry;
+    return goals;
+  });
 
 const GUIDE_SECTION_KEYS = ["start", "book", "read", "plan", "follow"] as const;
 const BOOK_TITLE = "Metrics Book";
@@ -1214,6 +1236,11 @@ export function createPageService({
           await visibleDatasets(authorizer, catalog, principal),
         );
         const admin = principal.roles.includes("admin");
+        /** Whether a group's names are this reader's to know: it is no team's, or theirs. */
+        const theirs = ({ teams }: { teams?: readonly string[] | undefined }) =>
+          teams === undefined ||
+          admin ||
+          teams.some((team) => principal.roles.includes(team));
         const groups = pages.shell.groups
           .map((group, position) => ({
             name: group.name,
@@ -1221,7 +1248,13 @@ export function createPageService({
             ...(group.book === true && { book: true }),
             pages: (pages.placed_apps?.[position] ?? group.pages).flatMap(
               (entry): (ShellEntry | AppEntry)[] => {
-                if (!isServed(entry)) return shellAppEntry(entry, opened, held);
+                const inFolder = typeof entry !== "string" &&
+                  entry.folder !== undefined && { folder: entry.folder };
+                if (!isServed(entry))
+                  return shellAppEntry(entry, opened, held).map((screen) => ({
+                    ...screen,
+                    ...inFolder,
+                  }));
                 if (typeof entry !== "string" && "app" in entry)
                   // The build catalog holds a plan only when one is deployed;
                   // the entry then needs no query, number or decision.
@@ -1236,6 +1269,7 @@ export function createPageService({
                           badge: null,
                           icon: null,
                           app: entry.app,
+                          ...inFolder,
                         },
                       ];
                 const path = typeof entry === "string" ? entry : entry.page;
@@ -1264,23 +1298,26 @@ export function createPageService({
                         : null,
                     icon:
                       typeof entry === "string" ? null : (entry.icon ?? null),
+                    ...inFolder,
                   },
                 ];
               },
             ),
           }))
           // The Goals entry is open to everyone, so on its own it would show
-          // a team's group, its name and teams, to people outside the team.
-          // Alone in a team's group, it shows to that team and admins only.
+          // a team's folder or group, its name and teams, to people outside the
+          // team. Alone in a folder there, it stands outside it for them. Alone
+          // in a team's group, it shows to that team and admins only.
+          .map((group) => ({
+            ...group,
+            pages: theirs(group) ? group.pages : goalsOutsideFolders(group.pages),
+          }))
           .filter(
             (group) =>
               group.pages.some(
                 (page) => !("app" in page) || page.app !== "goals",
               ) ||
-              (group.pages.length > 0 &&
-                (group.teams === undefined ||
-                  admin ||
-                  group.teams.some((team) => principal.roles.includes(team)))),
+              (group.pages.length > 0 && theirs(group)),
           );
         // The name a team's home gives it, for the teams shown here that the
         // reader is in, or all of them for an admin. Like a home, for

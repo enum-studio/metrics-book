@@ -167,15 +167,23 @@ const guideAnchor = z
 export const guideFeature = z.enum(["goals", "book"]);
 /** An app's name, or a name inside its file, as `mb check` holds them. */
 const appName = z.string().regex(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u);
-type ProjectAppEntry = { app: string; screen?: string | undefined };
+/**
+ * The folder of its group an entry stands in. Each entry carries it, and the
+ * group's list stays flat: whoever walks a group's pages meets every one, and a
+ * folder with nothing in it for a reader is nowhere in what they get.
+ */
+const menuFolder = z.strictObject({ name, icon: name.optional() });
+export type MenuFolder = z.infer<typeof menuFolder>;
+type InFolder = { folder?: MenuFolder | undefined };
+type ProjectAppEntry = InFolder & { app: string; screen?: string | undefined };
 type ServedEntry =
   | string
-  | { app: "goals" }
-  | {
+  | (InFolder & { app: "goals" })
+  | (InFolder & {
       page: string;
       badge?: z.infer<typeof metric> | undefined;
       icon?: string | undefined;
-    };
+    });
 /** Whether a shell entry is one of the core's own, not an app of the project. */
 export const isServed = (
   entry: ServedEntry | ProjectAppEntry,
@@ -233,15 +241,20 @@ const shell = z.strictObject({
         pages: z.array(
           z.union([
             name,
-            z.strictObject({ app: z.literal("goals") }),
+            z.strictObject({
+              app: z.literal("goals"),
+              folder: menuFolder.optional(),
+            }),
             z.strictObject({
               page: name,
               badge: metric.optional(),
               icon: name.optional(),
+              folder: menuFolder.optional(),
             }),
             z.strictObject({
               app: appName.refine((app) => app !== "goals"),
               screen: appName.optional(),
+              folder: menuFolder.optional(),
             }),
           ]),
         ),
