@@ -29,6 +29,9 @@ from metrics_book.semantic_rules.aml import (
 )
 from metrics_book.semantic_rules.apps import check_apps
 from metrics_book.semantic_rules.areas import check_areas
+from metrics_book.semantic_rules.average_of_averages import (
+    check_average_of_averages,
+)
 from metrics_book.semantic_rules.block_about import check_block_about
 from metrics_book.semantic_rules.block_question_drift import (
     check_block_question_drift,
@@ -57,6 +60,7 @@ RULE_SETS = (
     check_raw_sql,
     section_warnings,
     text_habit_warnings,
+    check_average_of_averages,
     breakdown_metric_warnings,
     ai_context_warnings,
     unique_source_warnings,

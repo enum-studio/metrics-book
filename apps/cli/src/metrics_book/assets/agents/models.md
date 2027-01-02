@@ -22,6 +22,9 @@ No AML field points at a list or JSON column. `.metrics_book/standards/modeling.
 
 For models:
 
+- A mart keeps the top and the bottom as columns, never only the result of a ratio over many rows:
+  the metric divides their totals, and `mb check` cannot see a rate a model worked out. A rate one
+  row is valued at (VAT, an exchange rate, an expected return rate) is a column like any other.
 - A model goes in `transform/models/<package>/<layer>/` (`staging`,
   `intermediate`, `marts`). Its schema is the layer's name, from
   `transform/macros/generate_schema_name.sql`. Its materialization is set in

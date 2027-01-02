@@ -920,6 +920,7 @@ secrets.unknown_name
 secrets.value_on_command_line
 secrets.value_too_large
 semantic.ai_context_unread
+semantic.average_of_averages
 semantic.bracket_open
 semantic.breakdown_metric
 semantic.file_linked

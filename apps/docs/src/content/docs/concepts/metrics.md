@@ -23,6 +23,10 @@ definition: @aql fct_orders_base__order_lines.total_net_sales_excl_vat ;;
 
 Create a new metric when a business question needs a different calculation, such as sales before refunds. For a period comparison, query the same metric for two periods. For a breakdown, such as orders by channel, query the same metric with the field. Its definition stays the same, and neither is a metric of its own. `mb check` warns with `semantic.breakdown_metric` when a metric repeats another one for a single value of a field.
 
+A ratio divides the total of the top by the total of the bottom, `safe_divide(sum(a), sum(b))`. The average of several ratios weighs a small group as much as a large one, so `mb check` refuses a metric that averages or sums a ratio, an average or a median (`semantic.average_of_averages`). An average of totals, such as the average day, is fine. So is an amount of each row without VAT or in another currency, and the sum of a discount shared out over the lines of an order.
+
+The check reads AQL, and of SQL only a dimension that is one division of two columns. It cannot see a rate that a dbt model or any other `@sql` field has already worked out: keep the top and the bottom of such a rate as columns, and divide their totals in the metric.
+
 ## Describe how to use the number
 
 A metric description starts with three non-empty sections, each once and in this order.

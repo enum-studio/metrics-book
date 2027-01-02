@@ -341,6 +341,7 @@ and add a line under Changes. Do not delete the row.
 | `schedule_source_unknown` | current |
 | `schedule_sources_job` | current |
 | `semantic.ai_context_unread` | current |
+| `semantic.average_of_averages` | current |
 | `semantic.bracket_open` | current |
 | `semantic.breakdown_metric` | current |
 | `semantic.file_linked` | current |
@@ -1542,6 +1543,11 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 ## Changes
 
+- 2027-01-02: `semantic.average_of_averages` added. A metric, measure or
+  dimension averages or sums a ratio, an average or a median. Divide the total of
+  the top by the total of the bottom instead. It cannot see a rate that a model or
+  an `@sql` field has already worked out, except an `@sql` dimension that is one
+  division of two columns.
 - 2026-12-28: `semantic.metric_link_spelling` added, with project format 7: a link to a
   metric in the description of a metric, field, model or dataset, or in a term, is spelled
   another way than `[words](/catalog/metrics/<dataset>/<metric>)`. The `[[metric_key]]` of
@@ -2184,6 +2190,7 @@ Metric reading metadata refuses these forms:
 | Code | Rule |
 |---|---|
 | semantic.ai_context_unread | A warning, not a refusal: move the note into the description, where agents and people both read it, and remove `ai_context`. |
+| semantic.average_of_averages | Divide the total of the top by the total of the bottom, `safe_divide(sum(a), sum(b))`, at the level the number is read. One case meant as it is goes under `exceptions` in `conventions.yml` with its reason. |
 | semantic.breakdown_metric | A warning, not a refusal: remove the metric and query the one it names by the field it names, in the page, the report or AQL. |
 | semantic.file_linked | Replace the symlinked `.aml` file with a regular file. The project image follows no link. |
 | semantic.format_invalid | Write a format of at most 4 sections whose brackets are one condition such as [>=2], one status of [status:better], [status:warning] or [status:worse], or a currency such as [$€], and order conditions so every section can be reached. |

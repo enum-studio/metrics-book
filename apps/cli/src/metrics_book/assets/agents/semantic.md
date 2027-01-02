@@ -26,6 +26,8 @@ For the semantic layer:
 - A metric goes in the dataset of its domain (`semantic/datasets/`), over a
   hidden measure on the mart's model (`semantic/models/`). Its `domain:` tag may
   nest, `domain:sales.orders`, and the catalog's tree shows each part as a level.
+- Never `avg` or `sum` a ratio, an average or a median: a small group would weigh as much as a
+  large one. Write `safe_divide(sum(a), sum(b))`; `mb check` refuses `semantic.average_of_averages`.
 - One metric, many fields: a breakdown is never a metric. Query the metric by a
   field, `explore { dimensions { <model>.<field> } measures { <metric> } }`, and
   give a page the same two in a `table`, `pivot` or `trend`. Never add

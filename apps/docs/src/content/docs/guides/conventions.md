@@ -80,6 +80,7 @@ An omitted setting keeps its default.
 | `metrics.rate_suffix` | `_rate` | One suffix | Yes |
 | `metrics.ratio_suffix` | `_ratio` | One suffix | Yes |
 | `metrics.required_tags` | None | Extra tag keys, each required once per project metric | No |
+| `semantic.average_of_averages` | On | Required; exceptions only | No |
 | `semantic.label_matches_name` | On | Off only | Yes |
 | `semantic.look_alike_links` | On | Off only | Yes |
 | `semantic.label_folds` | None | Lowercase non-ASCII letter to 1-3 lowercase ASCII letters | No |
@@ -154,6 +155,7 @@ and one exact target; wildcards are refused.
 | `models.date_ordered_prefixes` | `name: <model>` |
 | `columns.*` | `name: <model>.<column>` or `<model>.<dimension>` |
 | `metrics.*`, `semantic.look_alike_links` | `name: <dataset>.<metric>` |
+| `semantic.average_of_averages` | `name: <dataset>.<metric>`, `<model>.<measure>` or `<model>.<dimension>` |
 | `semantic.label_matches_name` | `name: <model>.<dimension>` or `<dataset>.<metric>` |
 | `sql.*` except `sql.line_length` | `path: <source-file>` |
 | `pages.prose_blocks` | `path: pages/<page>.yml` |
