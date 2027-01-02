@@ -131,9 +131,8 @@ class _Reader:
         return node
 
     def piped(self) -> Node:
-        """A pipe gives the sum before it to the function after it. anfra joins it
-        before a comparison and after arithmetic, so it reads `a | f(x) - b` as
-        `a | (f(x) - b)`; the value is the same as of `(a | f(x)) - b`, read here."""
+        """A pipe gives the sum before it to the function after it. Arithmetic after
+        that function is read as `(a | f(x)) - b`."""
         node = self.sum(self.product(self.primary()))
         while self.skip("|"):
             call = self.primary()
@@ -306,18 +305,6 @@ def _constant(node: Node) -> bool:
     return False
 
 
-def _factors(node: Node) -> int:
-    """How many values that are no constant a product multiplies."""
-    node = _bare(node)
-    if _constant(node):
-        return 0
-    if node.kind == "*":
-        return sum(_factors(arg) for _, arg in node.args)
-    if node.kind in ("/", "negate"):
-        return _factors(node.args[0][1])
-    return 1
-
-
 class _Fields:
     def __init__(self, blocks: Sequence[AmlBlock]) -> None:
         self.named: dict[str, list[AmlField]] = {}
@@ -376,7 +363,9 @@ class _Fields:
         """What makes a value a ratio, an average or a median; None for any other.
 
         Under a sum, money shared out per row is no ratio: a product of two values
-        over a third, such as an order's discount times a line's part of it."""
+        over a third, such as an order's discount times a line's part of it. Under an
+        average the order of writing decides: `a * b / c` may be a ratio of each row,
+        so it is one, and `a / c * b` is an amount."""
 
         def of(child: Node) -> str | None:
             return self.quotient(child, aliases, reader, summed)
@@ -392,7 +381,7 @@ class _Fields:
             top, bottom = values[:2]
             if self._one_row_rate(bottom, reader):
                 return of(top)
-            if summed and _factors(top) > 1:
+            if summed and self._factors(top, reader) > 1:
                 return None
             return "a division" if node.kind == "/" else f"a {node.value}"
         if node.kind == "*":
@@ -428,6 +417,17 @@ class _Fields:
             return None
         return next((why for arg in given if (why := of(arg))), None)
 
+    def _factors(self, node: Node, reader: AmlField) -> int:
+        """How many values a product multiplies, a constant or a rate not counted."""
+        node = _bare(node)
+        if self._one_row_rate(node, reader):
+            return 0
+        if node.kind == "*":
+            return sum(self._factors(arg, reader) for _, arg in node.args)
+        if node.kind in ("/", "negate"):
+            return self._factors(node.args[0][1], reader)
+        return 1
+
     def _one_row_rate(self, node: Node, reader: AmlField) -> bool:
         """Whether a divisor only values one row: a constant, a currency's exchange
         rate, one plus or minus a VAT or tax rate, or a product of these."""
@@ -449,6 +449,8 @@ class _Fields:
         # A rate kept as a percentage, 25 for 25%, is divided by 100 first.
         if node.kind in ("*", "/") and _constant(node.args[1][1]):
             node = _bare(node.args[0][1])
+        elif node.kind == "*" and _constant(node.args[0][1]):
+            node = _bare(node.args[1][1])
         if node.kind != "name" or not named.search(node.value.lower()):
             return False
         field = self.find(node.value, reader)

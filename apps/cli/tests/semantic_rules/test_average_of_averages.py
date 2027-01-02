@@ -130,6 +130,10 @@ def findings(
         "avg(orders.allocated)",
         "sum(orders.amount / (1 + orders.units))",
         "sum(orders.amount / (orders.basket - orders.vat_rate))",
+        # A price per unit in another currency or with tax is still one.
+        "sum(orders.amount * exchange_rates.rate / orders.units)",
+        "sum(orders.amount * (1 + orders.vat_rate) / orders.units)",
+        "sum(safe_divide(orders.amount * exchange_rates.rate, orders.units))",
         "sum(orders.amount / orders.conversion_rate)",
         # Over the rows of a window.
         "window_avg(orders.price, order: orders.day)",
@@ -196,6 +200,7 @@ def test_refuses_an_average_or_a_sum_of_quotients(
         # A rate one row is valued at: VAT, tax or a currency's.
         "sum(orders.amount / (1 + orders.vat_rate))",
         "sum(orders.amount / (1 + coalesce(orders.vat_rate, 0) / 100))",
+        "sum(orders.amount / (1 + 0.01 * orders.vat_rate))",
         "sum(orders.amount / nullif(1 - orders.tax_rate, 0))",
         "sum(orders.amount * orders.vat_rate / (100 + orders.vat_rate))",
         "avg(orders.amount / (1 + orders.vat_rate))",
