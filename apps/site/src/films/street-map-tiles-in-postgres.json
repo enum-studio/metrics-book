@@ -10,7 +10,7 @@
     "A small Python server answers each tile with one row, and MapLibre draws streets, buildings and the riverfront.",
     "Every request the browser made went to that one server."
   ],
-  "note": "Protomaps build of OpenStreetMap, sized on 28 December 2026. Drawing was tried with a 15 tile file on Postgres 18.6. Output shortened.",
+  "note": "Protomaps build of OpenStreetMap, sized on 28 December 2026. The map was drawn from all 280 tiles on Postgres 18.6. Output shortened.",
   "still": {
     "hook": "Fit Lisbon in 10.5 MB",
     "art": [

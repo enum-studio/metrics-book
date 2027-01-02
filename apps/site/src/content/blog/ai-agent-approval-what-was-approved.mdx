@@ -1,30 +1,95 @@
 ---
 title: "How to build human approval into an AI agent"
-description: "Show the person the values your agent's action would use now, take a digest of them, and compare again when they press approve."
+description: "A yes to a tool call says nothing about today's price. Show the values the action would use, compare them again at the click, and test that a changed value is refused."
 headline: "How to build human approval into an AI agent"
 lede: "Build an approval where your yes holds only for the values you saw."
 topic: AI agents
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/retry-timeout-duplicate-orders, glossary/writeback, glossary/mcp-server]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Talk from "../../components/article/drawings/Talk.astro";
 
-You ask a person to approve what your agent wants to do, and the values can change before it runs. Tie the yes to the values on the screen: show what the action would use now, take a digest of it, and compare again at the moment of sending. If anything differs, refuse and show what's new.
+You ask a person to approve what your agent wants to do, and the values can change before it runs. Most frameworks give you the button. What they keep is the call, a tool's name and its arguments, and the price, the stock or the address is often read later, when the tool runs.
 
-Say an assistant asks to send an order for 100 mugs, and you approve. The price was 4 when you read the request and 6 when the order left. You approved a call to `send_order`, and 600 went out where you'd seen 400.
+So tie the yes to the values on the screen. Show what the action would use now, and compare again at the moment of sending. If anything differs, send nothing, show what's new and ask once more.
+
+<Talk
+  caption="A yes to the call, with a made-up order. The price moved in between."
+  left="Your agent"
+  right="The person"
+  lines={[
+    { from: "left", text: "May I order 100 mugs? That's 400." },
+    { from: "right", text: "Yes." },
+    { from: "left", text: "Done. They cost 6 now, so it was 600.", loud: true },
+  ]}
+/>
+
+## See what your framework approves
+
+We gave three frameworks this order, with a scripted model or none at all. The price was 4 when the question was asked. We changed it to 6, said yes and let it run:
+
+| You build with | What the yes is tied to | Sent by our function, which looks up the price itself |
+|---|---|---|
+| LangGraph 1.3.6, [`interrupt`](https://docs.langchain.com/oss/python/langgraph/interrupts) | Whatever your code makes of it | 600 |
+| OpenAI Agents SDK 0.30.0, [`needs_approval`](https://openai.github.io/openai-agents-python/human_in_the_loop/) | The call and its arguments | 600 |
+| AI SDK 7.1.23, [`toolApproval`](https://ai-sdk.dev/docs/agents/tool-approvals) with signed approvals | The same, and a signature on it | 600 |
+
+The 600 comes from our function, which looks the price up when it runs. The OpenAI SDK and the AI SDK promise that this call runs with these arguments, and it did. Two of the three have a way to do better:
+
+- **In LangGraph,** save the total in the state and send the order from a node of its own, as its docs show. Then the same yes sent 400.
+- **In the AI SDK,** `toolApproval` can be a function that runs again after the yes. Ours compared the total there, and nothing was sent.
+
+LangGraph has a catch worth knowing. When you resume, the function starts again from its first line. We worked out the total before the question and sent it after, and it was 600 all the same, because that line had run a second time. Its docs tell you to read prices and stock again after a long pause. Compare them too, or the new price goes out on the old yes.
 
 ## Decide what each change should do
 
+An approval is a promise about some values. Go through the ones your action uses, and sort them.
+
 | Between the question and the send | What should happen |
 |---|---|
-| A value changes: price, stock, address | Show the new one and ask again |
+| Something the person typed or decided, such as a refund of 50 | Keep it with the request, and use that |
+| Something the world decides: price, stock, address | Compare. If it changed, show the new one and ask again |
 | The record is edited by someone else | Same |
 | The action itself is redefined | Same |
 | The person loses the right to do it | Nothing is sent |
 | The person clicks twice, or clicks yes and no | One answer counts |
 
-## Compare the values when the yes arrives
+If a value moves every minute, asking again each time will drive people mad. Then approve a limit instead: "up to 450". The person sees the limit, and your code refuses above it.
+
+## Start with the value in the call
+
+The smallest fix fits every framework, because you can show the arguments in all of them. Make the total one of them:
+
+- `send_order(sku, qty)` becomes `send_order(sku, qty, total)`.
+- The tool works out today's total, and refuses if it isn't the one in the call: "Nothing was sent. The total is 600 now, not 400."
+- The agent reads that and asks again, with 600 on the button.
+
+We ran it in the OpenAI SDK, and nothing was sent at 600. If the model makes up a total, the order is refused as well. What it leaves out is everything the agent didn't name, such as an address that somebody edited. For a single amount it's often all you need.
+
+## Compare after the pause
+
+If you write the pause yourself, you can hold every value to the yes. In LangGraph, let the screen send back the page it showed, and compare before you act:
+
+```python
+def send(state):
+    page = what_it_would_do(state)  # Runs again when the graph resumes.
+    answer = interrupt(page)
+    if answer == "no":
+        return {}
+    if answer != page:
+        return Command(goto="send")  # Something changed, so ask again.
+    place_order(page)
+    return {}
+```
+
+With the price change, this asked a second time, showing 600. A yes to that sent the order, and a no sent nothing. Have `place_order` use the values in `page` and look nothing up again. Your screen has to send back the page or `"no"`, because a plain `True` only asks again.
+
+## Build it as a page of your own
+
+When the person is in another program, such as an assistant that connects to you over MCP, you need a place for the question, and a yes that can come hours later. Then the same comparison becomes three steps:
 
 <Flow
   caption="What your server does before and after a yes."
@@ -35,6 +100,8 @@ Say an assistant asks to send an order for 100 mugs, and you approve. The price 
   ]}
 />
 
+A digest is a short fingerprint of a text. Change one letter, and it comes out different. The page carries the fingerprint of what it shows and sends it along with the click. Your server works the page out again, and compares. That way the yes says which page it was given to, also when someone has two tabs open from two different hours. Mix in a secret that stays on the server, and a program without it can't make up a fingerprint for a page that was never shown.
+
 This sample plays the obvious way first, then the one that checks:
 
 ```python
@@ -43,20 +110,20 @@ import hashlib, hmac, json, secrets, sqlite3
 SECRET = secrets.token_bytes(32)  # Stays on the server.
 db = sqlite3.connect(":memory:", isolation_level=None)
 db.executescript("""
-create table product (sku text primary key, price int);
+create table product (sku text primary key, name text, price int);
 create table request (id int primary key, sku text, qty int, state text);
 create table outbox  (request_id int, sku text, qty int, total int);
-insert into product values ('MUG', 4);
-insert into request values (1, 'MUG', 100, 'waiting');
+insert into product values ('MUG', 'Blue mug', 4);
+insert into request values (1, 'MUG', 100, 'waiting'), (2, 'MUG', 100, 'waiting');
 """)
 
 def shown(request_id):
     """Everything the page says, read now, and a digest of all of it."""
     sku, qty = db.execute(
         "select sku, qty from request where id = ?", (request_id,)).fetchone()
-    price, = db.execute(
-        "select price from product where sku = ?", (sku,)).fetchone()
-    page = {"request": request_id, "sku": sku, "qty": qty,
+    name, price = db.execute(
+        "select name, price from product where sku = ?", (sku,)).fetchone()
+    page = {"request": request_id, "sku": sku, "name": name, "qty": qty,
             "price": price, "total": qty * price}
     text = json.dumps(page, sort_keys=True).encode()
     return page, hmac.new(SECRET, text, hashlib.sha256).hexdigest()
@@ -99,9 +166,19 @@ print("the person sees:", page["total"])
 print("click:", approve(1, digest))
 print("click:", approve(1, digest))
 print("orders sent:", db.execute("select count(*) from outbox").fetchone()[0])
+
+# The test to keep: change each thing the page says, and expect a refusal.
+for change in ("product set price = 7", "product set name = 'Red mug'",
+               "request set qty = 90 where id = 2"):
+    _, digest = shown(2)
+    db.execute("update " + change)
+    assert approve(2, digest).startswith("refused"), change
+_, digest = shown(2)
+assert approve(2, digest).startswith("sent")
+assert approve(2, digest) == "already answered"
 ```
 
-On Python 3.13 and 3.15, with nothing to install:
+On Python 3.11, 3.13 and 3.15, with nothing to install:
 
 ```text
 saw 400 and sent 600
@@ -113,7 +190,11 @@ click: already answered
 orders sent: 1
 ```
 
-`begin immediate` is SQLite's way of letting one writer in at a time. In Postgres you'd lock the request's row with `for update`. The price can still change under that lock, so write the values you checked into the order, as the sample does, and use those.
+**Keep the last lines as your test.** Add a change for each thing your page says. The test doesn't cover two clicks at the same moment, or the secret. We ran it on two digests that look fine in review. One covered only the call, and the changed price stopped it. The other forgot the product's name, and the red mug stopped it.
+
+**Check and send in one transaction.** We also let two clicks arrive at the same moment, 40 times. With `begin immediate`, SQLite's way of letting one writer in at a time, one order went out each time. Without the transaction it was two orders, 40 times out of 40.
+
+In Postgres, lock the request's row with `for update`. The price can still change under that lock, so write the values you checked into the order, as the sample does, and use those. What leaves your system afterwards can time out, and [a retry needs its own care](/blog/retry-timeout-duplicate-orders/).
 
 ## Show what your action would really do
 
@@ -130,24 +211,29 @@ Let the tool call change nothing. It stores the request and answers with a link,
 - **The person signed in there is the one whose assistant asked.** Check it.
 - **Opening the link does nothing.** Mail scanners and link previews open links too, so only the button counts.
 - **A request ends.** Ours do after a day, or when the assistant's connection ends.
-- **What's on screen stays put.** We got this wrong at first. The open page could fetch new values, for example when you came back from another tab, and Approve then stood for those. The check passed, although the new values were unread. Now the page stays as you read it, and says so when something has changed.
+- **What's on screen stays put.** If the page fetches new values by itself, Approve stands for something nobody has read.
 
 Give your assistant a second tool, so it can ask what became of its request.
 
 ## Add your own check behind the client's button
 
-The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28, says clients should prompt for confirmation on sensitive operations and show the tool's inputs. Keep the client's button on, and add your own check behind it. The client's prompt is only about the call: a name and its arguments. Today's price is outside it, and your server can't see whether anyone pressed it.
+The [MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), revision 2026-07-28, says clients should prompt for confirmation on sensitive operations and show the tool's inputs. Keep the client's button on, and add your own check behind it. The client's prompt is about the call, a name and its arguments. Today's price is outside it unless you put it in the call, and your server can't see whether anyone pressed it.
 
-MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), where your server asks the person something through the client. In form mode the answer comes back from the client, so you're trusting it to say that a person said yes. URL mode sends the person to your own page, and there `accept` only means they agreed to open the link. You still need everything above on that page.
+MCP also has [elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), where your server asks the person something through the client:
+
+- **In form mode** the answer comes back from the client, so you're trusting it to say that a person said yes. In the new revision the client then calls your tool again and returns a [`requestState`](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr) that you gave it. That's a good place for the digest. The specification wants that state protected against changes wherever your logic depends on it, for example with an HMAC, as in the sample.
+- **In URL mode** the person is sent to your own page, and `accept` only means they agreed to open the link. You still need everything above on that page.
 
 ## Use this where a mistake costs you
 
-You need a table of waiting requests, a page that can run any action dry, expiry and locking. The person has to leave the chat, and a page that asks again after every small change will annoy them if the values move every minute.
+The full version needs a table of waiting requests, a page that can run any action dry, expiry and locking. The person has to leave the chat, and has to read. People who are asked about everything stop reading, and then your button protects nobody.
 
-Skip it for reads, and for changes that are cheap to undo. Use it when your agent sends money, goods or messages, or when something is deleted. If your team has time for one piece only, take the comparison in the sample.
+So skip it for reads, and for changes that are cheap to undo. Use it when your agent sends money, goods or messages, or when something is deleted. If your team has time for one piece only, take the comparison, and begin with the total in the call.
 
-## See how ours is built
+## See what we learned building ours
 
 In Metrics Book this came with version 0.6.0, for the actions a project has opened to assistants. The digest is an HMAC with a secret only the server has, over [who asked, what was sent, everything the dry run found and the text of the page](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/assistant-requests.ts). The request is marked answered [in the same transaction that queues the action](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/drizzle/0179_assistant_request.sql).
+
+We got one thing wrong at first. The open page could fetch new values, for example when you came back from another tab, and Approve then stood for those. The check passed, although the new values were unread. Since version 0.6.2 the page stays as you read it, and says so if something has changed.
 
 We send the link in the tool's answer. Our connector speaks protocol versions up to 2025-11-25 and keeps no session, and in those versions a client says what it supports when it connects. So at the moment of a call we don't know whether it can open a link for you. In 2026-07-28 every request carries that, so a server on the new revision can use URL mode without guessing.

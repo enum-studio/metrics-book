@@ -82,8 +82,9 @@ the address keeps it.
   bar, so what the layout puts in that row stands inside it.
 - `data-mb-sealed` is on each element the spec seals (L3): a masked value, a
   withheld figure and its words, a failed or refused block's notice, the
-  freshness, the filter line of a file, a figure's `where` words, a table's
-  `All dates` note, and dialogs and sheets. The filter chips are not sealed.
+  freshness, the filter line of a file, the line under the title on a period
+  with no complete day, a figure's `where` words, a table's `All dates` note,
+  and dialogs and sheets. The filter chips are not sealed.
 
 ## What does nothing yet
 

@@ -80,13 +80,14 @@ const CASES: { name: string; aql: string; input?: QueryTransforms }[] = [
   },
   {
     name: "the values view with a comparison",
-    aql: valuesAql({ ...view, shift: "-1 year" }),
+    aql: valuesAql({ ...view, shift: "-1 year", rowShift: "-1 year" }),
   },
   {
     name: "the values view with a picked member",
     aql: valuesAql({
       ...view,
       shift: null,
+      rowShift: null,
       filter: memberFilter(COUNTRY, "DK"),
     }),
   },

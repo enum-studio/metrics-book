@@ -195,7 +195,7 @@ describe("a block that sets a metric against its plan", () => {
 
   it("keeps a table's day so far where no day is complete, and leaves its plan out", () => {
     const first = pageFilters(
-      [{ name: "period", kind: "period", default: "month_to_date" }],
+      [{ name: "period", kind: "period", default: "today" }],
       {},
       {
         today: "2026-12-01",
@@ -243,7 +243,7 @@ describe("a block that sets a metric against its plan", () => {
 
   it("gives a custom block the day so far where no day is complete", () => {
     const first = pageFilters(
-      [{ name: "period", kind: "period", default: "month_to_date" }],
+      [{ name: "period", kind: "period", default: "today" }],
       {},
       {
         today: "2026-12-01",

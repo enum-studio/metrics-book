@@ -73,14 +73,14 @@
           "cap": "V8 is compiling / your parser a second time",
           "steps": [
             ["First compiler", "quick and simple"],
-            ["Second compiler", "one big function took 0.6 to 1 GB", "low"]
+            ["Second compiler", "one big function took 612 MB", "low"]
           ]
         }
       ]
     },
     {
       "kind": "code",
-      "title": "wasm-tiering.mjs",
+      "title": "wasm-flags.mjs",
       "beats": [
         {
           "cap": "Keep the first compiler. / You need both flags.",
@@ -117,6 +117,6 @@
       ]
     }
   ],
-  "end": ["Keep your server small", "Check four signs in your own process."],
+  "end": ["Keep your server small", "Find your case in the table below."],
   "seconds": 28
 }

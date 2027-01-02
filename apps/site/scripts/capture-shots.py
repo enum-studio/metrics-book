@@ -42,6 +42,8 @@ SCREENS = [
         "overview",
         "/pages/management/overview?period=last_year&compare=prior_year",
     ),
+    # The post on totals reads this table: four return rates and their total.
+    Screen("products", "/pages/products/overview?period=last_year&compare=prior_year"),
     Screen("goals", "/goals"),
     Screen("catalog", "/catalog/metrics/ecommerce_sales/total_net_sales_excl_vat"),
     Screen("guide", "/pages/guides/how-the-shop-makes-money", phone_top="main h2"),

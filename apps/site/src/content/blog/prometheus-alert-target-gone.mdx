@@ -10,7 +10,38 @@ related: [blog/retry-timeout-duplicate-orders, blog/access-test-passes-on-a-typo
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-Your team counts on `up == 0` to say when a server is down. Add a second rule that says what you expect to be there, because the first can only fire while Prometheus still tries to scrape the target. Take the target out of the config, or let service discovery lose it, and the alert goes quiet, even if it was firing a minute before.
+Your alert said a server was down. Then it said resolved, and the server is still down. Or a server left your monitoring last week, and your team finds out today.
+
+Both have the same cause. `up == 0` fires for a target that Prometheus still asks. Once a target has left the config, or service discovery has lost it, Prometheus stops asking, and the zero you alert on is gone too. You need a second rule, one that says what you expect to be there.
+
+## Find your case
+
+To see what you're missing right now, paste this into Prometheus's query page. It lists every target that was scraped in the last day and has since left:
+
+```text
+present_over_time(up[1d]) unless up
+```
+
+Then pick the row that fits:
+
+| What you see | What happened | What to add |
+|---|---|---|
+| The alert resolved, and the server is still down | The target left the config while it was down | `Vanished` or `TooFew` |
+| One of several servers is gone from the Target health page | Service discovery lost it, or a label changed | `Vanished`, `TooFew` or a list |
+| The whole job is gone | The job was renamed, or discovery came back empty | `NoneLeft` |
+| You count targets, and the alert is silent when all are down | Counting an empty list gives an empty answer, and zero is what you expected | `or vector(0)`, as in `TooFew` |
+| The backup never ran, and your alert stayed quiet | Its metric doesn't exist yet | `absent()`, with a grace period |
+| A target fails often, and the alert stays quiet | One good scrape restarts the `for` clock | An average over a window |
+
+The four names are rules you can copy further down.
+
+## See why the alert resolves itself
+
+Each time Prometheus scrapes a target, it writes down a sample called `up`. The value is 1 if the target answered and 0 if it didn't. So a down server still gives you data: a fresh zero at every scrape.
+
+An alert rule is a query that runs on a timer. Each series it returns becomes one alert. When a series drops out of the result, its alert resolves. Why it dropped out makes no difference.
+
+Now take the dead server out of the config. Prometheus stops scraping it, so the zeros stop too. It waits [just over two scrape intervals](https://github.com/prometheus/prometheus/blob/v3.17.0/scrape/scrape.go#L2385-L2420), in case the target comes back, and then writes a mark that says "this series has ended". From then on, [queries leave the series out](https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness). Your `up == 0` comes back empty, and that looks exactly like a repair.
 
 <Flow
   caption="What happens to the alert when a dead target leaves the config."
@@ -21,7 +52,9 @@ Your team counts on `up == 0` to say when a server is down. Add a second rule th
   ]}
 />
 
-You can see it on a running Prometheus 3.17.0. We gave it two rules, `Down` and `Vanished`, without a `for`, and pointed it at one healthy target and one port without a listener. We waited for the alert, then removed the dead one from the config and reloaded:
+There's a good reason for it. Pods and cloud servers come and go all day, and a page for each one that was scaled down would wear your team out. Prometheus can't tell a server you retired from one you lost. Only you know that, so you have to write it down.
+
+We ran this on Prometheus 3.17.0, with one healthy target and one port without a listener. We waited for the alert, took the dead target out and reloaded:
 
 ```text
 before:
@@ -30,11 +63,9 @@ after removing 9399:
 [('Vanished', '127.0.0.1:9399', 'firing')]
 ```
 
-`Down` is `up == 0`. After the reload it was gone, with the server still unrepaired. Whoever gets your resolved notices is told it's fixed: PagerDuty and webhooks send them by default, [email and Slack don't](https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md). `Vanished` is one of the rules below.
+Your team may even be told that it's fixed. Alertmanager sends a resolved notice [by default](https://github.com/prometheus/alertmanager/blob/v0.35.1/docs/configuration.md) to PagerDuty, Opsgenie and webhooks. For email and Slack you have to turn it on.
 
 ## Add four rules for missing targets
-
-An alert rule fires once for each series its expression returns. A comparison over a missing metric returns nothing, so your alert stays silent. Prometheus [marks a series stale](https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness) soon after its target is removed, and from then on queries leave it out.
 
 Save this as `rules.yml`. It's for a job called `api` with two instances.
 
@@ -57,23 +88,78 @@ groups:
         for: 2m
 ```
 
-Save this as `test.yml`:
+`absent()` turns things around: it returns one series when its query comes back empty. `unless` takes the list on its left and removes what is also on its right. So `Vanished` is everything seen today, minus everything seen now.
+
+We ran each rule against five situations. This is who speaks up:
+
+| What happens to server `b` | Down | NoneLeft | TooFew | Vanished |
+|---|---|---|---|---|
+| It stops answering | fires | quiet | fires | quiet |
+| It leaves the config | quiet | quiet | fires | fires |
+| You forgot to add it | quiet | quiet | fires | quiet |
+| Both servers leave | quiet | fires | fires | fires |
+| Both stop answering | fires | quiet | fires | quiet |
+
+`TooFew` hears everything, and it has two costs. You have to change the number whenever you add or remove a server, and you still have to look up which one is missing. If one Prometheus scrapes several environments, write one rule for each, with `env="staging"` in the selector. Otherwise two healthy servers in production cover for the ones that left staging.
+
+`Vanished` names the server and works without a number. In return, it forgets. After a day without `b` the alert resolves by itself, so treat it as a message you act on the same day. It also fires when you retire a server on purpose, and you silence it then. If you rename a label on your targets, the old series counts as vanished. Compare only the names to avoid that: `unless on (instance) up{job="api"}`.
+
+Keep `Down` beside them, because it's the one that says what happened. When a server stops answering, `Down` and `TooFew` both fire, so group your notifications by `job` and your team gets one message.
+
+## Name each server you expect
+
+With a handful of fixed servers, you can write the list itself into your rules. Then one alert covers a server that is down, gone or forgotten, and it names it every time:
+
+```yaml
+- {record: expected, expr: vector(1), labels: {job: api, instance: "10.0.0.5:9100"}}
+- {record: expected, expr: vector(1), labels: {job: api, instance: "10.0.0.6:9100"}}
+- alert: NotAnswering
+  expr: expected unless on (job, instance) up == 1
+  for: 2m
+```
+
+It keeps firing until the server answers, and a typing mistake in the list fires at once. The price is the list. Keep it apart from whatever writes your targets, because a script that generates both will lose a server from both.
+
+## Use the count Kubernetes already has
+
+Pod names change with every deploy, so `Vanished` would fire for each old pod. A fixed number goes out of date each time you scale. But Kubernetes knows how many pods you asked for, and kube-state-metrics publishes it. Compare that with the pods that answer:
+
+```yaml
+- alert: FewerPodsThanAsked
+  expr: |
+    sum by (namespace) (kube_deployment_spec_replicas{deployment="api"}) > 0
+    unless
+    count by (namespace) (up{job="api"} == 1)
+      >= sum by (namespace) (kube_deployment_spec_replicas{deployment="api"})
+  for: 10m
+```
+
+Read it as "I asked for some pods, unless enough of them answer". The shorter form, `count(...) < replicas`, is silent when every pod is gone, since the left side is then empty. Ours fires there, and it stays quiet when you scale the deployment to zero.
+
+Two things to check in your cluster. kube-state-metrics must be scraped with `honorLabels: true`, as [kube-prometheus does](https://github.com/prometheus-operator/kube-prometheus/blob/54a465834112664de359c82a1c5d117a580dc97e/manifests/kubeStateMetrics-serviceMonitor.yaml#L14), or `namespace` will be its own instead of your app's. And `job` is often the name of your Service. If it covers two ports of each pod, count one of them, with `endpoint="http"` in the `up` selector, or a lost pod hides behind the second port. We tested the rule with made-up series, and haven't run it in a cluster.
+
+If you use kube-prometheus, you already have an alert called `TargetDown`. It compares [the targets that are down with the targets there are](https://github.com/prometheus-operator/kube-prometheus/blob/54a465834112664de359c82a1c5d117a580dc97e/manifests/kubePrometheus-prometheusRule.yaml#L21), so a target that left counts in neither. The same happens to a whole job when its ServiceMonitor stops matching your Service.
+
+## Know where the usual advice stops
+
+**"Use `absent(up{job="api"})`."** That's right for a whole job, and it's [what it was suggested for](https://www.robustperception.io/absent-alerting-for-jobs/). It fires only when the last target is gone. Adding `instance=~".+"` gives you the same alert. With one rule for each instance it does work, and then the list above is shorter.
+
+**"Use `count(up == 1) < 2`."** When all servers are down, `count` gets an empty list and returns an empty answer. So the alert is silent in the worst case of all. `sum(up) < 2` copes when all are down, and is silent when all have left. That's what `or vector(0)` is for.
+
+**"Compare with an hour ago, `up offset 1h unless up`."** It fires, and an hour after the server left it resolves. `present_over_time` with a day gives you a day.
+
+**"Add `keep_firing_for`."** This holds an alert for a while after its condition ends. It's good against flapping, and it delays the false resolve. With 30 minutes, ours was quiet again after the 30 minutes.
+
+**"Grafana handles missing data for you."** Partly. In Grafana-managed rules, a query with an empty answer raises a No Data alert by default. When one series of several disappears, its alert [is resolved after two evaluations](https://grafana.com/docs/grafana/v13.4/alerting/fundamentals/alert-rule-evaluation/stale-alert-instances/), as in Prometheus. The queries on this page work in a Grafana rule too, but set No Data to Normal there, because for them an empty answer is the healthy one.
+
+## Test the rules before you need them
+
+promtool, which comes with Prometheus, plays made-up series against your rules, without a server. Save this as `test.yml`:
 
 ```yaml
 rule_files: [rules.yml]
 evaluation_interval: 1m
 tests:
-  - name: b stops answering
-    interval: 1m
-    input_series:
-      - {series: 'up{job="api", instance="a"}', values: '1x10'}
-      - {series: 'up{job="api", instance="b"}', values: '1 1 0x8'}
-    alert_rule_test:
-      - eval_time: 9m
-        alertname: Down
-        exp_alerts: [{exp_labels: {job: api, instance: b}}]
-      - {eval_time: 9m, alertname: NoneLeft, exp_alerts: []}
-
   - name: b is down, then somebody takes it out of the config
     interval: 1m
     input_series:
@@ -83,6 +169,9 @@ tests:
       - eval_time: 5m
         alertname: Down
         exp_alerts: [{exp_labels: {job: api, instance: b}}]
+      - eval_time: 5m
+        alertname: TooFew
+        exp_alerts: [{exp_labels: {job: api}}]
       - {eval_time: 9m, alertname: Down, exp_alerts: []}      # resolved
       - {eval_time: 9m, alertname: NoneLeft, exp_alerts: []}  # a is still there
       - eval_time: 9m
@@ -105,49 +194,56 @@ tests:
       - eval_time: 9m
         alertname: TooFew
         exp_alerts: [{exp_labels: {job: api}}]
+
+  - name: both are fine
+    interval: 1m
+    input_series:
+      - {series: 'up{job="api", instance="a"}', values: '1x10'}
+      - {series: 'up{job="api", instance="b"}', values: '1x10'}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: TooFew, exp_alerts: []}
+      - {eval_time: 9m, alertname: Vanished, exp_alerts: []}
 ```
 
-Run `promtool test rules test.yml` and it prints `SUCCESS`. promtool comes with Prometheus, or `go install github.com/prometheus/prometheus/cmd/promtool@v0.317.0` builds the same release (3.17.0). The same file passes in VictoriaMetrics' `vmalert-tool` 1.159.0 with `unittest --disableAlertgroupLabel --files=test.yml`.
+Run `promtool test rules test.yml`, and it prints `SUCCESS`. Each value is one scrape, a minute apart, and `stale` is the mark that ends a series. To see it catch a mistake, take `Vanished` out of `rules.yml`, swap it for the `offset` form, or drop the `or vector(0)`. Each of them makes the test fail.
 
-Watch the second case. `absent(up{job="api"})` looks like the answer to a lost target, and it only fires when the last one is gone. While `a` is still scraped, `b` can disappear without a word from it.
+To get promtool on its own, `go install github.com/prometheus/prometheus/cmd/promtool@v0.317.0` builds the one from Prometheus 3.17.0. It's in the `prom/prometheus` image as well, which suits GitHub Actions and GitLab CI. With the Prometheus Operator, test the `groups:` part of your PrometheusRule. Both files also pass in VictoriaMetrics' `vmalert-tool` 1.159.0, with `unittest --disableAlertgroupLabel --files=test.yml`.
 
-`TooFew` and `Vanished` both see `b`. `TooFew` needs you to write down the number, and to change it when you add or remove a server. If one Prometheus scrapes several environments, write one rule for each, with `env=` in the selector. Otherwise two healthy servers in production cover for the ones that left staging.
+## Catch a target that fails on and off
 
-`Vanished` works without a number, but it forgets: after a day without `b`, the expression is empty and the alert resolves by itself. It also fires for a day after you remove a server on purpose, and it's noisy where instance names change with every deploy. In that case, use `TooFew`. Adding or changing a label on a target sets it off too, unless you compare only the names: `unless on (instance) up{job="api"}`.
+`for: 2m` means the query has to be true at every evaluation for two minutes. One good scrape starts the clock again. So a target that is down two minutes out of three leaves `Down` quiet.
 
-## Catch short gaps your `for` misses
+Average over a window instead: `avg_over_time(up{job="api"}[10m]) < 0.8` fires when more than a fifth of the scrapes failed.
 
-`for` waits until your expression has been true at every evaluation for that long. One evaluation where it isn't restarts the clock. So a target that goes `0 0 1 0 0 1`, down two minutes in three, leaves `up == 0` silent with `for: 2m`. An average over a window does fire, for example `avg_over_time(up{job="api"}[10m]) < 0.8`.
-
-A series that stops without a stale mark behaves differently again. That happens with some pushed data and with exporters that set their own timestamps. Prometheus then keeps using the last sample for [5 minutes by default](https://prometheus.io/docs/prometheus/latest/querying/basics/#staleness). In our test with a last sample at minute 1, `absent(x)` fired at minute 6 and `absent_over_time(x[10m])` at minute 11. Use `absent_over_time` when short gaps are normal and you only care about long silence.
+Data that is pushed to Prometheus, or that carries its own timestamps, can stop without the "ended" mark. Prometheus then keeps showing the last value for five minutes, so `absent()` is that much later. Pushed data also comes without `up`, so use a metric that every sender reports. And a [Pushgateway never forgets](https://prometheus.io/docs/practices/pushing/) what it was sent, so alert there on the age of `push_time_seconds`.
 
 ## Alert on a job that has yet to run
 
-Your backup alert may read like this:
+Your backup alert may look like this:
 
 ```yaml
 - alert: BackupOld
   expr: time() - backup_last_success_timestamp_seconds > 3600
 ```
 
-If the backup has never succeeded, the metric doesn't exist, and your alert stays quiet for ever. Pair it with `absent(backup_last_success_timestamp_seconds)`. With several hosts, `absent` speaks only when none of them has the metric. Then use `up{job="backup"} unless on (instance) backup_last_success_timestamp_seconds`.
+Until the first backup succeeds, the metric doesn't exist. The query comes back empty, and you believe you have backups. Add a second alert that starts with `absent(backup_last_success_timestamp_seconds)`, and decide what to put after it:
 
-The pair has the opposite problem: on a new server it fires before the first backup had any chance to run. Decide which of these you mean, by what you put after `absent(backup_last_success_timestamp_seconds)`:
+| After `absent(...)` | Fires when | Silent when |
+|---|---|---|
+| Leave it alone | The metric is missing, also on day one | The metric exists |
+| `and on() (up{job="api"} offset 2h)` | The metric is still missing two hours after monitoring started | `api` itself is gone |
+| `and on() present_over_time(backup_last_success_timestamp_seconds[31d])` | It was there this month and has gone | The first backup is still to come |
 
-- **Alone:** fires when the metric isn't there, also on day one.
-- **`and on() present_over_time(backup_last_success_timestamp_seconds[31d])`:** fires when it was there in the last 31 days and has gone.
-- **`and on() (up{job="api"} offset 2h)`:** fires when monitoring has been running for 2 hours and the metric is still absent.
+The second row is the one to start with. Pick a wait longer than the time to your first backup. The third needs more history than Prometheus keeps, which is [15 days unless you raise it](https://prometheus.io/docs/prometheus/latest/storage/#operational-aspects).
 
-The middle one stays silent for a backup that never ran, which is often the case you most want to hear about. Prometheus also keeps only 15 days by default, so raise your retention or shorten that window. The last one is a grace period: it assumes the first run happens within 2 hours of the first scrape. It goes quiet if the `api` series itself is missing, so give that one its own rule.
+With several hosts, `absent` speaks only when none of them has the metric. Use `up{job="backup"} unless on (instance) backup_last_success_timestamp_seconds`, and you get one alert for each host without a backup.
 
-## Tell unused apart from down
+## Give new and unused parts some slack
 
-Some silence is correct. A feature you left switched off has no metrics, and paging for it teaches your team to ignore pages. The metrics alone leave you guessing, so take the answer from somewhere that remembers.
+We make Metrics Book, an open-source BI platform that runs on your own server, and its monitoring is optional. Two things came out of that.
 
-In our open-source data stack, Metrics Book, monitoring is optional. Its health check [reports it as missing rather than failed](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/monitoring.md) only when the monitoring host's name doesn't resolve and the API's audit log has no record that `/metrics` was ever read. A refused connection or a timeout is always an outage, and so is any doubt about the log. Missing and failed both turn the health check red. The difference is what it tells you to do next.
+The first is the grace period. Our alerts for missing data [wait until monitoring has watched the host for two minutes](https://github.com/enum-studio/metrics-book/blob/v0.10.0/stack/monitoring/alerts.yml), so a fresh install has time to report before anyone is paged.
 
-In the alert rules, a missing series counts [only after monitoring has watched the host for two minutes](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/monitoring/alerts.yml), and the data build's freshness stays quiet until a build has succeeded in the last 31 days. We run these rules in vmalert, whose query language has `tfirst_over_time` for the two-minute wait. PromQL has `ts_of_first_over_time` only behind a flag for experimental functions, hence the `offset` form above.
+The second is that "switched off" and "broken" look the same from the metrics alone. So our health check looks somewhere that remembers: it reports monitoring as missing, [rather than failed](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/monitoring.md), only if the host's name is unknown and the log has no scrape in it. When in doubt, it says failed.
 
-For the same reason, count what you expect to run. One of our services runs several processes behind one health check, which stays green while any of them answers. The alert [compares the number that answer with the number configured](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/monitoring/alerts.yml#L50).
-
-No rule can tell you that Prometheus itself is gone. For that you need something outside it, which expects a signal from Prometheus and complains when it stops.
+One gap is left for you to close outside Prometheus. If Prometheus itself stops, all of these go quiet together. Let an alert that always fires report to a service outside, and have that service complain when the reports stop.

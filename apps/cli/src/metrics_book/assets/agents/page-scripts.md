@@ -51,6 +51,14 @@ name exactly, and answers false for any other: a figure the block limits with it
 `where`, a drawing with `period: false` that gives no `days`, and a page that cannot (an
 export, a preview).
 
+A `draw` script never reads the clock: `filters.range` holds the number's days,
+`filters.whole` the complete ones where those are fewer, `filters.comparison` the days
+before, and `filters.days.today` the project's date. `filters.soFar` is true where no
+day is complete yet, so the script can say that. `filters.steppedBack` is there where a
+period to date covers the one before it, and holds the sentence that says so: "January
+has no complete day yet, so this is December." Then `filters.period` is still
+`month_to_date`, so a script that writes "This month" goes by `filters.range`.
+
 `mb.tip(content, at)` shows a hover box over the whole page, so a drawing lower than the box
 does not cut it (from contract 1.9). `content` is `{title, rows: [{name, value, color}]}` and
 `at` is `{x, y, touch}`, the spot in the drawing's own pixels, as `event.clientX` and

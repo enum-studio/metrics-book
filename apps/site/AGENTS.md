@@ -21,6 +21,8 @@ each term one in `src/content/glossary/`, and `src/content.config.ts` says which
 parts a file has. The `[slug].astro` page of each folder under `pages/` draws
 them, so every page of a kind has the same parts in the same order. "Write a
 comparison, a post or a glossary term" below has the rules.
+`/news/` has one YAML file a month in `src/content/news/`:
+`docs/agents/site-page-types.md` says how to write it.
 `/integrations/` renders `src/data/integrations.json` and the warehouses and
 projects in `src/lib/stack.ts`, which the front page's `#oss` shares. A person
 regenerates the JSON's dlt half by hand, with network, after every dlt
@@ -118,12 +120,15 @@ stories and the pages under Tools have their parts in
 5. Take our prices from the cost page's code: `<WarehouseBill />` draws the
    BigQuery table, and `src/lib/compare-figures.test.ts` holds the ones in the text.
 6. Say "reports" or "data apps" of our own screens, "dashboard" only of others'.
-7. Write Markdown tables: each becomes one card per row on a phone.
+7. Write Markdown tables. On a phone a wide one becomes a card per row. One with
+   short cells stays a table, so a reader can still follow a column of figures:
+   keep a small example to five short columns.
 8. Name the page in `PAGES` of `test_phone.py` and `test_theme.py`. A comparison
    also needs a row in the header's Compare menu and in `src/links.ts`. A
    glossary term needs neither: `/glossary/` lists it by its `shelf`.
-9. A post is one of three kinds. A guide helps a reader choose between tools: one
-   table, the same parts for each tool, who it isn't for, and "choose X if". A
+9. A post is one of three kinds. A guide helps a reader choose between tools: our
+   pick with the facts behind it, one table, the same parts for each tool, who it
+   isn't for, "choose X if", and no scripts ("Take a side" in the style page). A
    deep dive takes apart a hard problem we solved in this repository, so that a
    reader with the same problem can solve it: what was hard, what we tried and
    dropped, how it works, what we measured and what it costs. Feature news shows
@@ -136,7 +141,9 @@ stories and the pages under Tools have their parts in
     say is what a dictionary says.
 11. Run every code sample of a post before it goes in, on the newest version of
     the tool too, and write down both versions. Say so when a newer one has
-    fixed the problem.
+    fixed the problem. A long program that readers copy and don't have to read
+    goes in `<CodeFold file="name.py">`, which shows its name and length. Code
+    the text walks through stays open.
 12. Every post has a drawing, a component in `components/article/drawings/`:
     steps with icons (`Flow`), bars, days, lanes or two programs talking. It shows
     one idea and reads without colour. Use one of these before you draw a new kind.

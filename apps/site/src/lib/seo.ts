@@ -54,6 +54,7 @@ const NAMES: Record<string, string> = {
   [LINKS.compare]: "Compare",
   [LINKS.blog]: "Blog",
   [LINKS.glossary]: "Glossary",
+  [LINKS.news]: "What's new",
 };
 
 /** The way from the front page to this one, or nothing for the front page and the 404. */

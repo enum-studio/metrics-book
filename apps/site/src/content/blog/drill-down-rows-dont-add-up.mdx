@@ -1,108 +1,233 @@
 ---
 title: "Five reasons drill-down rows don't add up to the total"
-description: "Show one row for the thing you count, so your drill-down list matches its number. The row to use for each kind of metric, with figures from our own test."
+description: "Find out why the list behind a number adds up to something else, and fix it in Power BI, Tableau, Looker or Excel. With one small example to check by hand."
 headline: "Five reasons drill-down rows don't add up to the total"
 lede: "Pick the right rows for each metric, so your drill-down matches the number behind it."
 topic: Metrics
 published: 2026-12-28
-related: [glossary/fan-out, glossary/average-order-value, blog/full-join-loses-total]
+updated: 2027-01-01
+related: [blog/total-row-doesnt-add-up, glossary/fan-out, blog/dashboard-filter-does-nothing]
 ---
 
-import Flow from "../../components/article/drawings/Flow.astro";
+import Bars from "../../components/article/drawings/Bars.astro";
 
-You click a number in a report and get a list that adds up to something else. The fix is to pick the rows by the kind of metric: what one row is for a sum, a count, an average or stock.
+You click a number to see what's behind it, and the list that opens adds up to something else. The number is usually fine. The list is a second question to your data, and somewhere on the way it lost a filter, repeated a row, dropped a row, or counted another thing than the number does.
 
-The usual way to build a drill-down is to take the query behind a number and show its rows without adding them up. For sales that works. For customers, averages and stock it gives a list with another total. Before we built ours, we tried it on numbers from our sample shop:
+You and your team can tell which from the list itself. Add up its rows, count them, and compare both with the number you clicked. The table below takes you from what you see to the reason and its fix.
+
+## Find your case
+
+| What you see in the list | What it usually means | Go to |
+|---|---|---|
+| Rows that don't belong, such as cancelled orders or another month | A filter didn't come along | [Reason&nbsp;1](#1-bring-every-filter-to-the-list) |
+| The same order twice, and too high a sum | A column you added repeats the row | [Reason&nbsp;2](#2-keep-one-row-for-each-order) |
+| Fewer rows than you expected | Equal rows were merged, or the list was cut | [Reason&nbsp;3](#3-show-every-row-once) |
+| More rows than the count, all of them correct | Each row is another thing than the one you count | [Reason&nbsp;4](#4-list-the-thing-you-count) |
+| A sum that is nowhere near the number | The number is an average, a stock level or a share | [Reason&nbsp;5](#5-split-what-cant-be-added) |
+
+If it's the total row of a normal table that looks wrong, and you haven't clicked anything, read [why totals don't add up](/blog/total-row-doesnt-add-up/) instead.
+
+## Follow one small example
+
+Here is a made-up shop with six order lines. Order 1 has two lines, because Ann bought a red and a blue item.
+
+| Order | Date | Who | Status | Brand | Sales |
+|---|---|---|---|---|---|
+| 1 | 3 Sep | Ann | Paid | Red | 80 |
+| 1 | 3 Sep | Ann | Paid | Blue | 40 |
+| 2 | 4 Sep | Ann | Paid | Red | 80 |
+| 3 | 5 Sep | Bo | Paid | Red | 100 |
+| 4 | 6 Sep | Bo | Cancelled | Blue | 60 |
+| 5 | 9 Aug | Cy | Paid | Red | 90 |
+
+Your report shows September, and only paid orders count:
+
+| Sales | Orders | Customers | Average order |
+|---|---|---|---|
+| 300 | 3 | 2 | 100 |
+
+All four numbers are right. Now somebody clicks on them.
+
+<Bars
+  caption="Four lists behind the same 300, and what their rows add up to."
+  unit="in sales"
+  bars={[
+    { name: "The right list", value: 300 },
+    { name: "Cancelled order included (reason 1)", value: 360, loud: true },
+    { name: "Brand added to the order list (reason 2)", value: 420, loud: true },
+    { name: "Equal rows merged (reason 3)", value: 220, loud: true },
+  ]}
+/>
+
+## 1. Bring every filter to the list
+
+A number stands under many filters at once. Some you can see, such as the month at the top of the page. Others are written into the number, such as "paid orders only". The list has to follow all of them, and each kind gets lost in its own way.
+
+**The page's filter stays behind.** You look at September, right-click the bar for the Red brand and drill through to a page of orders. Red sold 260 in September. If the new page only receives "Red", it lists August too, with Cy's 90, and adds up to 350.
+
+**The number's own condition stays behind.** Your measure says "paid", and the list shows plain order lines. Order 4 is in it, cancelled, and the list comes to 360 instead of 300. Nothing on the screen explains why, because the condition lives inside the measure.
+
+**What to do:** read the measure and write down its conditions. Then put the same ones on the list, together with every filter of the page you came from.
+
+## 2. Keep one row for each order
+
+Somebody asks to see the brand in the list of orders. It seems harmless, but order 1 has two brands, so it now needs two rows:
+
+| Order | Brand | Order total |
+|---|---|---|
+| 1 | Red | 120 |
+| 1 | Blue | 120 |
+| 2 | Red | 80 |
+| 3 | Red | 100 |
+
+Three orders have become four rows, and Ann's 120 is there twice. The rows add up to 420. It's easy to miss, since each row is true on its own. If your list adds up the order lines instead, the sales split into 80 and 40 and stay right, but a count of the rows still says 4 orders. This is called a [fan-out](/glossary/fan-out/), and you get it whenever you add something an order can have several of: products, payments, deliveries, tags.
+
+**What to do:** choose between two lists. Either show one row per order and write its brands in one cell, "Blue, Red". Or show one row per order line with the line's own amount: 80, 40, 80 and 100, which makes 300. If you must mix them, say it above the list: "4 rows, 3 orders".
+
+## 3. Show every row, once
+
+This one goes the other way. You leave out the order number, because it tells your reader nothing, and list customer, brand and amount. Ann bought something red for 80 in order 1, and again in order 2. Without the order number those two rows look the same, and many BI tools show equal rows once:
+
+| Customer | Brand | Amount |
+|---|---|---|
+| Ann | Red | 80 |
+| Ann | Blue | 40 |
+| Bo | Red | 100 |
+
+The list says 220, and 80 in sales has disappeared. The larger your shop, the more often this happens.
+
+The other way to lose rows is a limit. Tools cut long lists to stay fast, and some say so in small print only. A list with exactly 200, 1,000, 10,000 or 30,000 rows has most likely been cut.
+
+**What to do:** always keep the order number or another id in the list. And look at the number of rows before you trust their sum.
+
+## 4. List the thing you count
+
+Your report says 2 customers. You open the orders behind them and get three rows, because Ann ordered twice. Both are right. They answer different questions, and your reader asked "which customers?"
+
+**What to do:** match the row to the word in the metric's name. Customers get one row per customer, products one row per product. You can still show each customer's orders, as a count in a column beside the name.
+
+## 5. Split what can't be added
+
+Some numbers have no list that adds up to them.
+
+**An average.** The average order is 100, and its three orders add up to 300. Show the two parts: sales of 300 and 3 orders, each with its own list. Your reader can then divide. The same goes for a return rate or a conversion rate.
+
+**A stock level.** Yesterday's stock is mostly the same goods as today's. If the list holds every day of September, it can count the same pair of shoes 30 times. Hold the list to the day the number is from, and name that day.
+
+**A share or a running total.** What are the rows behind "34% of total sales"? There are none. Say so, and link to the sales it's worked out from.
+
+## Pick the row for each metric
+
+| The metric is | One row should be | You know it's right when |
+|---|---|---|
+| A sum, such as sales | One order line, or one order | The rows add up to it |
+| A count, such as customers | One of the things you count | There are as many rows as the number |
+| An average or a rate | A list for each of its two parts | Each list adds up to its part |
+| Stock, open orders, headcount | One item on one day | The rows add up, on that day |
+| A share or a running total | No list | You link to the number behind it |
+
+## Fix the list in Power BI
+
+Power BI has three ways to the rows, and each one can go wrong somewhere else.
+
+### Show data point as a table
+
+Right-click a bar and choose **Show data point as a table**. In Power BI Desktop there's also a **Data point table** button in the ribbon. Older guides call it **See records**. It's quick, and good for your own checks.
+
+It has a limit that surprises people. If the visual uses a measure, Microsoft says [the data behind a point isn't available](https://learn.microsoft.com/en-us/power-bi/explore-reports/end-user-show-data#considerations-and-limitations), and the choice is greyed out or missing. Don't mix it up with **Show as a table**, which only repeats the numbers in the chart.
+
+### Drillthrough to a page of your own
+
+For your team, build a page. Drag the brand into **Drillthrough filters**, and add a table with the orders. Then go through these five steps:
+
+1. **Turn on Keep all filters** in the **Drillthrough** section of the new page. It [brings the filters from the page you came from](https://web.archive.org/web/20250117164045/https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-drillthrough), such as September. (That's Microsoft's page from January 2025. Today's version no longer describes the switch.)
+2. **Look for filters that only this page has.** Open the **Filters** pane, and check for slicers that were left on the page. They narrow the list and leave the first page alone.
+3. **Put the measure itself in the table.** Use `[Sales]` where you'd otherwise use the plain amount column. Order 4 then has no value, and Power BI leaves its row out.
+4. **Add the order number.** If you must show the plain amount instead of `[Sales]`, leave it on **Sum** and filter the page on paid orders. Set to **Don't summarize**, the table shows each combination of values once, and Ann's second 80 is gone.
+5. **Write several values in one cell.** This measure keeps order 1 on one row:
+
+```dax
+Brands =
+IF (
+    NOT ISBLANK ( [Sales] ),
+    CONCATENATEX ( VALUES ( Lines[brand] ), Lines[brand], ", ", Lines[brand], ASC )
+)
+```
+
+The `IF` matters. Without it, the cancelled order has a brand to show, and its row comes back. On a page filtered to Red the cell says only "Red", so this helps most when you drill from a month or a customer. (We worked this measure out on the example and didn't run it in Power BI.)
+
+### Export data
+
+The rows on the screen can be right while the file is short. An export [stops at 30,000 rows for a .csv file and 150,000 for Excel](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-export-data#considerations-and-limitations). Filter to one month at a time, and add the months up.
+
+## Test the list, and mind the total row
+
+It's tempting to look at the total under the list and see that it says 300. In Power BI that proves very little. The total row isn't a sum of the rows. It's the number itself, worked out again, and it can say 300 under rows that add up to 420.
+
+So make the list add itself up. Right-click the amount column, choose **Customize total calculation** and pick **Sum**. Now the total is [the sum of the rows you see](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-tables). Compare it with the number you clicked, on the page you clicked it:
+
+| Mistake in the list | Rows add up to | Number you clicked |
+|---|---|---|
+| September got lost, for Red | 350 | 260 |
+| Cancelled order included | 360 | 300 |
+| Brand added, order total repeated | 420 | 300 |
+| Equal rows merged | 220 | 300 |
+| Orders listed for the average | 300 | 100 |
+
+The sum finds each of these. Now count the rows as well, because two mistakes get past a sum. With `[Sales]` in the table, the brand splits 120 into 80 and 40, so the total stays 300 over 4 rows for 3 orders. And orders listed behind "2 customers" add up nicely, with 3 rows where you expect 2.
+
+For the merged rows you have to add by hand or export the list, because a column set to **Don't summarize** has no total. A card with the same measure on the drillthrough page would miss the first one, since the card has lost September as well. Two mistakes that cancel each other out would also pass, so try a second month.
+
+If you have the list in Excel 2021 or later, two formulas do the same: `=SUM(F2:F500)` for the amount, and `=ROWS(UNIQUE(A2:A500))` for the number of different orders. Fit the ranges to your list, without empty rows. If each row should be one order, more rows than orders means that something repeats. In a list of order lines it's normal.
+
+## Fix the list in Tableau
+
+Click a mark and choose **View Data**. The window has several tabs, and most confusion comes from reading the first one.
+
+- **Summary** holds [the numbers that make up the mark](https://help.tableau.com/current/pro/desktop/en-us/inspectdata_viewdata.htm), already added up. It matches the mark, and it isn't the list you want.
+- **Full Data**, or a tab with a table's name, holds the rows. Add up this one.
+- **The window is cut.** By default it shows 200 rows in Tableau Cloud and Server, and 10,000 in Desktop. Raise the number of rows in the window, or press **Download**, which takes them all.
+- **A condition in a calculation isn't a filter.** If your sales field says `SUM(IF [Status] = "Paid" THEN [Amount] END)`, the cancelled lines are still among the rows. Add the calculation as a column, or filter on the status.
+- **Joined tables repeat rows.** Tableau's help says that a join [may duplicate values](https://help.tableau.com/current/pro/desktop/en-us/datasource_relationships_learnmorepage.htm) when the tables have different levels of detail. Connect orders and lines with a relationship, and each table keeps its own rows and its own tab.
+
+## Fix the list in Looker and Excel
+
+**In Looker,** the person who writes the model chooses the columns of the list with [`drill_fields`](https://docs.cloud.google.com/looker/docs/reference/param-field-drill-fields). Give a count of orders the order's id, date and customer, all with one value per order. A brand from the order lines brings back reason 2. For a count of customers, start with the customer's id.
+
+**In an Excel PivotTable on a Power BI model,** a double-click on a number opens its rows. SQLBI [describes two traps](https://www.sqlbi.com/articles/controlling-drillthrough-in-excel-pivottables-connected-to-power-bi-or-analysis-services/): you get the first 1,000 rows, and a filter inside the measure is ignored. Double-click last year's sales, and you get this year's orders. Whoever owns the model can correct that with a "detail rows expression", which says what the list should hold.
+
+**If you can write SQL,** wrap your list in a query that counts it:
+
+```sql
+with orders(id, amount) as (values (1, 120), (2, 80), (3, 100)),
+  lines(order_id, brand) as (values (1, 'Red'), (1, 'Blue'), (2, 'Red'), (3, 'Red')),
+  list as (select id, brand, amount from orders join lines on order_id = id)
+select count(*) as list_rows, count(distinct id) as orders, sum(amount) as added_up
+from list;
+```
+
+It answers 4 rows, 3 orders and 420. Put your own query in place of `list`. If each row should be one order and the first two differ, look at the last column you added.
+
+## See the same mistakes in a larger shop
+
+Six lines are easy to check. Before we built the drill-down in Metrics Book, our open-source BI platform, we tried the simple way on a sample shop with made-up orders for August 2026: take the number, and show its rows.
 
 | What we clicked | Rows in the list | Sum of the rows | The number |
 |---|---|---|---|
 | Net sales | 586 order lines | 34,680.04 | 34,680.04 |
-| Orders | 250 orders | 250 | 250 |
 | Orders in one category | 61 orders | 61 | 61 |
 | The same, with the brand shown | 72 rows | 72 | 61 |
-| Customers, listed by customer | 205 customers | 205 | 205 |
 | Customers, listed by order | 250 orders | 208 | 205 |
 | Average order value | 249 orders | 37,203.31 | 148.81 |
-| Units in stock, first 10,000 rows | 10,000 rows | 16,201 | 3,606 |
+| Units in stock, all days, first 10,000 rows | 10,000 rows | 16,201 | 3,606 |
 | Units in stock, last day only | 2,182 variants | 3,606 | 3,606 |
 
-Sums and plain counts work. Each of the others needs rows of its own. (This is August 2026 with made-up orders, from the design we wrote in December. The sample shop has other figures today. Average order value counts sales before refunds, so it isn't net sales divided by orders.)
+The average is over 250 orders, and the list had 249 rows, so even the row count misled us. Now look at the customers. The list is off by 3 in 205, enough to start a discussion in your team and too little to give away the reason.
 
-## 1. Offer columns with one value per row
+So Metrics Book chooses the row from how the metric is defined, and nobody has to build a page for it, as long as each table has a key. When the list opens, the same request asks for the number again and compares the two. If they differ, your reader sees the reason above the rows, with both totals. Past 50,000 rows it shows the largest ones and says that the list is cut. Power BI gives you more freedom here: a drillthrough page can hold charts, pictures and text, and our list is a list. The [guide to pages](/docs/guides/pages/) shows how to choose its columns.
 
-We had 61 orders in the category. We added the product's brand, because your reader would want to see it, and got 72 rows.
+## Tell your team what a row is
 
-An order can hold two brands. It then comes back twice:
+Write one line above each list: "One row per paid order in September". It takes ten seconds. Your reader knows what to add up, and whoever adds the next column sees what it would break.
 
-```sql
-create table orders as from (values
-  (1, 'Ann', 120), (2, 'Ann', 80), (3, 'Bo', 100)) t(id, customer, amount);
-create table lines as from (values
-  (1, 'Red'), (1, 'Blue'), (2, 'Red'), (3, 'Red')) t(order_id, brand);
-
-select id, brand, amount
-from orders join lines on order_id = id
-order by id;
-```
-
-Three orders, four rows, and order 1's 120 is there twice. This is called a [fan-out](/glossary/fan-out/). You can easily miss it in a list, because every row is correct on its own.
-
-**What to do:** offer columns that have one value per row. If somebody adds one with more, count the rows and the different ids, and say it: "72 rows, 61 orders".
-
-## 2. Make the row the thing you count
-
-In the small tables above you have three orders and two customers. List the orders behind "2 customers" and you get three rows, because Ann bought twice.
-
-In our test the list by order had 250 rows that added up to 208. Some customers were counted more than once, and some orders counted nobody. Both differ from 205.
-
-**What to do:** count customers with one row per customer.
-
-## 3. Show an average as its two parts
-
-The average order value was 148.81, and its rows add up to 37,203.31. No list of orders will ever sum to an average. Even the row count misled us: the average was over 250 orders, and the list had 249 rows.
-
-**What to do:** show the two parts, sales and orders, each with a list of its own. Each list then adds up to its part, and your reader can divide.
-
-## 4. Show stock for one day
-
-Sales on Monday and sales on Tuesday are different sales. Your stock on Tuesday is mostly Monday's stock, counted again.
-
-"Units in stock" meant the last day: 3,606. The rows held every day of the month. The first 10,000 alone came to 16,201, more than four times the number.
-
-**What to do:** hold the list to the same day as the number, and name the day. Then 2,182 rows gave exactly 3,606.
-
-## 5. Link a share to its number
-
-What are the rows behind "34% of total sales"? Or behind a running total? You could make up a list, and your reader would have more questions.
-
-**What to do:** say there is no list, and link to the number it's built from.
-
-## Pick the row for each metric
-
-| The metric is | One row is | How to check it |
-|---|---|---|
-| A sum | one row of the table it sums | the rows add up to it |
-| A count of things | one of those things | as many rows as the number |
-| A ratio or an average of totals | a list for each part | each list adds up to its part |
-| A level, such as stock | one item on the last day | the rows add up, on that day |
-| A share or a running total | no list | say so |
-
-## Check every list before you show it
-
-The rules above come from reading how a metric is defined, and a definition can always do something you didn't expect. So check each list as it opens.
-
-<Flow
-  caption="What happens when your reader opens a list."
-  steps={[
-    { icon: "mouse-pointer-2", name: "Open the list", note: "behind a number" },
-    { icon: "equal", name: "Ask again", note: "the same request fetches the number" },
-    { icon: "circle-check", name: "They match", note: "show the count and the number", look: "good" },
-    { icon: "equal-not", name: "They differ", note: "show the reason and both totals", look: "bad" },
-  ]}
-/>
-
-When a list opens, the same request asks for the number again and compares the two. If they match, your reader sees the count and the number. If they differ, the reason stands above the rows with both totals.
-
-It has two blind spots. We stop at 50,000 rows, and past that the list says it was cut, because there is nothing to compare. And two errors that cancel each other out would pass.
-
-Copy that check, whatever tool you use. It also catches cases these rules miss. You can read how we decided the rest in [the design we wrote first](https://github.com/enum-studio/metrics-book/blob/v0.7.0/docs/specs/2026-12-16-rows-behind-a-number.md).
+If the list is right and the number still looks odd under a filter, test [whether the filter reaches the number at all](/blog/dashboard-filter-does-nothing/).

@@ -10,9 +10,9 @@ related: [blog/playwright-err-network-changed, blog/powerpoint-table-runs-off-sl
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-You export your dashboard with Playwright's `page.pdf()`, and you want the paper to show what the screen shows. Have the page say when it's done, and set the window to the paper's width before loading. Then undo the scroll box and hide the controls in `@media print`.
+You want your dashboard as a PDF, from a button or in an email every Monday. Playwright's `page.pdf()` makes one in a single line, and the first try is often a white page, half a chart or a table that stops too early.
 
-Those steps cover four usual faults. The PDF printed before the data arrived, or a chart was drawn for a wide screen. Only the inside of a scroll box printed, or buttons came along.
+Four steps fix most of it. Load the page in a window as wide as the paper, and wait until the page says it's done. Then open up scroll boxes and hide buttons with print CSS, and print. The script below does all four, and you can point it at your own page.
 
 <Flow
   caption="The order that gives you a full page."
@@ -23,16 +23,64 @@ Those steps cover four usual faults. The PDF printed before the data arrived, or
   ]}
 />
 
-## Watch four exports of one page
+## Find what went wrong in yours
 
-This script has all four faults on purpose, so you can watch each one go away. Each export adds a fix:
+| What your PDF shows | Why | What to do |
+|---|---|---|
+| A white page, or spinners | It printed before the data came | Wait for a signal from the page |
+| The first charts, then empty boxes | Charts further down load when you scroll to them | Use a very tall window |
+| Lines or bars that are too low | It printed in the middle of an animation | Turn animation off |
+| A table that stops at the screen's height | It sits in a scroll box | Open the box in print CSS |
+| The same, even after that | The table only ever holds the rows in view | Give it a print mode |
+| A chart cut off at the right | It was drawn for a wide window | Load at the paper's width |
+| The sign-in page | The browser has no session | Give it one |
+| Another font | The font was late, or the server lacks it | Wait for fonts, install them |
+| White where you had colours | Backgrounds are left out by default | `print_background=True` |
+| Charts cut in two between pages | The browser breaks where the paper ends | `break-inside: avoid`, or one long page |
+
+## Check whether your tool already does it
+
+If the dashboard isn't your own code, look here before you write any.
+
+- **Metabase** attaches a PDF to a [dashboard subscription](https://www.metabase.com/docs/latest/dashboards/subscriptions) since version 63, and has an API call that returns one. Share, then **Export as PDF**, makes one by hand.
+- **Superset** sends dashboards as PDF through [Alerts and Reports](https://superset.apache.org/admin-docs/configuration/alerts-reports/). You have to turn that on, and give the worker a browser. In version 6.1.0 the PDF is a picture of the page, so nobody can search it or copy a number.
+- **Grafana** sends PDF reports in [Enterprise and Cloud](https://grafana.com/docs/grafana/latest/visualizations/dashboards/create-reports/). For the open-source edition there's a [community reporter plugin](https://github.com/mahendrapaipuri/grafana-dashboard-reporter-app), or the script on this page.
+
+We read this in their docs on 1 January 2027, and haven't run the three.
+
+## Run four exports of one page
+
+This is the whole exporter, with a small page that has the usual faults built in. Each of the four exports adds one fix:
 
 ```python
 import re
+from urllib.parse import quote
 import pypdfium2 as pdfium
 from playwright.sync_api import sync_playwright
 
-PAGE = """<!doctype html>
+PRINT_CSS = """@media print {
+  main { height: auto; overflow: visible }
+  button { display: none }
+}"""
+
+
+def export(browser, url, path, width=673, height=800, wait=True,
+           css=PRINT_CSS, session=None):
+    context = browser.new_context(
+        viewport={"width": width, "height": height},
+        reduced_motion="reduce", storage_state=session)
+    page = context.new_page()
+    page.goto(url)
+    if wait:
+        page.wait_for_selector("body[data-ready]", timeout=60_000)
+        page.evaluate("document.fonts.ready.then(() => true)")
+    page.add_style_tag(content=css)
+    page.pdf(path=path, format="A4", print_background=True,
+             margin={"left": "16mm", "right": "16mm"})
+    context.close()
+
+
+DEMO = "data:text/html," + quote("""<!doctype html>
 <style>
   body { margin: 0; font: 14px sans-serif }
   main { height: 100vh; overflow: auto }   /* the app scrolls, not the window */
@@ -49,42 +97,25 @@ setTimeout(() => {                         // the data arrives a bit later
     t.insertRow().textContent = `Store ${i}`;
   document.body.dataset.ready = "";        // say when you're done
 }, 300);
-</script>"""
+</script>""")
 
-PRINT_CSS = """@media print {
-  main { height: auto; overflow: visible }
-  button { display: none }
-}"""
-
-
-def export(browser, name, width=1280, wait=False, css=""):
-    page = browser.new_page(viewport={"width": width, "height": 800})
-    page.set_content(PAGE)
-    if wait:
-        page.wait_for_selector("body[data-ready]")
-        page.evaluate("document.fonts.ready.then(() => true)")
-    if css:
-        page.add_style_tag(content=css)
-    data = page.pdf(path=f"{name}.pdf", format="A4",
-                    margin={"left": "16mm", "right": "16mm"})
-    doc = pdfium.PdfDocument(data)
-    text = "".join(p.get_textpage().get_text_range() for p in doc)
-    print(f"{name:12} pages={len(doc)} "
-          f"rows={len(re.findall(r'Store [0-9]+', text)):2} "
-          f"chart_end={'Dec' in text!s:5} button={'Export' in text}")
-    page.close()
-
-
-with sync_playwright() as p:
-    browser = p.chromium.launch()
-    export(browser, "1_naive")
-    export(browser, "2_waited", wait=True)
-    export(browser, "3_print_css", wait=True, css=PRINT_CSS)
-    export(browser, "4_width", width=673, wait=True, css=PRINT_CSS)
-    browser.close()
+if __name__ == "__main__":
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        export(browser, DEMO, "1_naive.pdf", width=1280, wait=False, css=" ")
+        export(browser, DEMO, "2_waited.pdf", width=1280, css=" ")
+        export(browser, DEMO, "3_print_css.pdf", width=1280)
+        export(browser, DEMO, "4_width.pdf")
+        browser.close()
+    for name in ("1_naive", "2_waited", "3_print_css", "4_width"):
+        doc = pdfium.PdfDocument(f"{name}.pdf")
+        text = "".join(page.get_textpage().get_text_range() for page in doc)
+        print(f"{name:12} pages={len(doc)} "
+              f"rows={len(re.findall(r'Store [0-9]+', text)):2} "
+              f"chart_end={'Dec' in text!s:5} button={'Export' in text}")
 ```
 
-Save it as `export.py`, run `uv run --with playwright==1.66.1 playwright install chromium` once, then `uv run --with playwright==1.66.1 --with pypdfium2 export.py`. In Node, the calls are `waitForSelector` and `page.pdf`. On Linux, add `--with-deps` to the install, which needs root. We ran it with Playwright 1.66.1 (Chromium 161) and pypdfium2 5.16.1:
+Save it as `export.py`. Install the browser once with `uv run --with playwright==1.66.1 playwright install chromium`, and add `--with-deps` on Linux, which needs root. Then run `uv run --with playwright==1.66.1 --with pypdfium2 export.py`. On a Mac with Playwright 1.66.1 (Chromium 161) and pypdfium2 5.16.1 it prints:
 
 ```text
 1_naive      pages=1 rows= 0 chart_end=False button=True
@@ -93,61 +124,162 @@ Save it as `export.py`, run `uv run --with playwright==1.66.1 playwright install
 4_width      pages=2 rows=80 chart_end=True  button=False
 ```
 
-Open the files too. The first is a button on white paper, and the second stops at 55 of the 80 stores.
+Open the files, too. The first is a button on white paper, and the second stops at store 55 of 80. The third has every store, in small print on one page: Chromium shrank everything to fit the wide chart, and the chart's end is still missing. The fourth is right.
 
-The third has them all on one page, because Chromium shrank everything to fit the wide chart. The chart's end is still cut off. The fourth is right.
+For your own page, call `export()` with its address, and put your app's scroll box and buttons into `PRINT_CSS`. If the page refuses the added style because of its Content Security Policy, give `new_context` the option `bypass_csp=True`. In Node, the same calls are named `waitForSelector`, `addStyleTag` and `page.pdf`.
 
-## Wait until the page is ready
+## Let the page say when it's ready
 
-`page.set_content()` and `page.goto()` wait for the page to load, which says nothing about data fetched by a script. `wait_until="networkidle"` looks like the answer, but Playwright's docs [advise against it](https://playwright.dev/python/docs/api/class-page#page-goto). We tried a page that fetched its data and drew 1.5 seconds later: `networkidle` returned while the chart was still empty.
+`page.goto()` waits until the page has loaded. For a dashboard, that's the moment it starts asking for data. So the browser has done its part, and the charts are still to come.
 
-So let your page decide. It knows which requests are open and which charts have drawn. In our open-source data stack, Metrics Book, the page [sets an attribute on `body`](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/pages/settled.ts) once its queries are idle, fonts are loaded and no block shows a loading state. The export waits for that. If a block is still loading when time runs out, the [export fails and names the block](https://github.com/enum-studio/metrics-book/blob/v0.9.1/stack/runner/src/metrics_book_runner/jobs/report_previews.py), since a PDF with a spinner in it looks finished to whoever gets it by mail.
+Only your page knows which queries are open and which charts have drawn. Let it count: each block adds one when it starts and takes one off once it has drawn. At zero, set the attribute:
 
-Fonts need their own wait. We delayed a web font by three seconds, with `font-display: swap`, and printed as soon as the text was there: the PDF had Times. After `document.fonts.ready` it had the right font. A server image also has only the fonts somebody installed, so add the fallbacks your text needs.
+```js
+document.body.dataset.ready = "";
+```
 
-Turn chart animation off for exports. Otherwise your signal has to wait for the last frame.
+Set it after the drawing, and not when the data arrives, because a chart needs a moment in between. Start the count before the first query too, or the page is "ready" for an instant before anything has begun.
 
-## Set the window to the paper's width
+If the page isn't yours, wait for something that only a finished page has, such as the last row of a table or the number of charts you expect. Grafana keeps a count of running queries, and [its own image renderer](https://github.com/grafana/grafana-image-renderer/blob/v5.12.15/pkg/service/browser.go) reads it. You can too. The count returns to zero between two rounds of queries, so wait until it has stayed there for a second. It's an internal name that may change, and we only read the code, so try it on your version:
 
-A chart library measures its box and draws at that size. `page.pdf()` then lays the page out again at the paper's width. In our test Chromium fired `beforeprint` and the `print` media query, but no `resize`, and a `ResizeObserver` on the chart's box didn't report the new width. A redraw on `beforeprint` didn't help either, since the box still measured 1280 pixels then.
+```python
+page.wait_for_function("""() => {
+  const idle = window.__grafanaSceneContext && window.__grafanaRunningQueryCount === 0;
+  window.idleSince = idle ? window.idleSince || Date.now() : 0;
+  return idle && Date.now() - window.idleSince > 1000;
+}""")
+```
 
-So give your window the paper's width from the start. CSS counts 96 pixels to the inch. A4 is 210 mm wide, and with 16 mm on each side that leaves 178 mm, or 673 pixels. In landscape it's about 1,002.
+When the time runs out, `wait_for_selector` raises an error and no file is made. Keep it that way. A failed export gets noticed, while a PDF with a spinner in it looks finished to whoever gets it by email.
 
-A narrow window may switch your dashboard to its tablet layout, so check your breakpoints. If that's a problem, `page.pdf(scale=0.52)` on a 1280 window also kept the chart's end in our test, with text about half the size.
+### Load what lies below the screen
 
-## Keep your tables and headings together
+Many dashboards save work by loading a chart when you scroll to it. Nobody scrolls during an export. In a test page with eight such charts, two made it into the PDF. With a window as tall as the whole page, all eight did.
 
-Chromium repeats a table's `thead` on each page, and in our test it kept ordinary table rows whole. Watch for three other things:
+So call `export(..., height=10000)`, or more for a longer page. A chart whose height follows the window's would become huge that way. Give such a chart a fixed height, or scroll down in steps instead, which also drew all eight. In Grafana, the dashboard's JSON has a setting for it: `"preload": true` loads every panel at once. Add `kiosk` to the address to drop the menus.
 
-- **Rows built from `div`s were cut in half.** `break-inside: avoid` on each row fixed it.
-- **A heading stayed at the foot of page one while its chart moved to page two.** `h2 { break-after: avoid }` fixed it.
-- **`break-inside: avoid` on a whole section** that holds a long table pushes the section to a new page and leaves a gap behind. Put it on blocks without tables. [Our print stylesheet](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/pages/print.css) does that with `:not(:has(...))`.
+Long tables may be built the same way. A virtual list, as in AG Grid or TanStack Virtual, holds only the rows you see. Ours had 500 rows in a box of 400 pixels, and 21 in the page, so no CSS could print the others. Draw all rows when you export. AG Grid has [a print layout](https://www.ag-grid.com/javascript-data-grid/printing/) for this.
 
-A wide table needs your help to split sideways. Of 30 columns in a test table, 16 made it into the PDF. We [draw it again in parts](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/web/src/pages/blocks/column-parts.tsx), each with the row names and the total.
+### Turn animation off
 
-## Hide the controls in print
+This one is worse than a missing chart, because it looks fine. We printed a line chart 100 milliseconds after loading, and it ended at about 16 where the data said 38. The axis was already right, so the chart was simply wrong.
 
-Paper has nothing to click. Hide buttons, selects, tabs and download links under `@media print`. A menu that's open when you print is printed, so hide `[role=menu]` too. If a control showed a choice, such as "Last 30 days", print that choice as text, so your reader knows what they're looking at.
+`reduced_motion="reduce"` asks the page for less movement. Recharts 3.11.3 listened in our test, and Chart.js 4.6.4 didn't. Set `animation: false` in the options of Chart.js and ECharts, and `isAnimationActive={false}` in Recharts, whenever you export.
 
-A `position: fixed` header is repeated on every page, where it can cover content. Make it static for print.
+### Wait for the fonts
 
-Pass `print_background=True` to keep your colours. Backgrounds are left out by default, so a red status chip with white text prints as grey text on white.
+A web font can arrive after the text. We delayed one by three seconds and printed at once, and the PDF had Times. After `document.fonts.ready` it had the right font.
 
-## Compare SVG and canvas file sizes
+Canvas charts need more care. They paint their text once, with whatever font is there, and it stays that way when yours arrives. In your app, `await document.fonts.load("14px YourFont")` before you draw.
 
-The same 5,000-point line made these PDFs in our test:
+## Give the window the paper's width
 
-| Chart drawn as | PDF size |
+A chart library measures its box, and draws for that width. Then `page.pdf()` lays the page out again for the paper, and the chart isn't told. In our test, Chromium announced that it was about to print, but sent no `resize`. We tried Chart.js 4.6.4, ECharts 6.1.0 and Recharts 3.11.3 in a window of 1,280 pixels, and all three were cut off at the right. In a window of 673, all three were whole.
+
+The sum is short. CSS has 96 pixels to an inch of 25.4 mm. Take the paper's width, less both margins:
+
+| Paper, with 16 mm margins | Window width |
 |---|---|
-| SVG | 30 KB |
-| Canvas, device scale 1 | 148 KB |
-| Canvas, device scale 2 | 284 KB |
-| Canvas, device scale 3 | 547 KB |
+| A4, upright | 673 |
+| US Letter, upright | 695 |
+| A4, `landscape=True` | 1,002 |
 
-A canvas goes in as pixels, so a sharper one costs more and still blurs when zoomed. If your library can draw SVG, use it for print.
+The price is that a narrow window may show your tablet layout. Three ways around it:
 
-A dashboard with a million marks is the exception: that many SVG elements make the file and the browser heavy, and a canvas or fewer points is better.
+- **Make the content narrow, and leave the window wide.** In your app's export mode, give the page's container `width: 178mm`. The charts draw for the paper, and the breakpoints still see 1,280 pixels. It worked on the demo page.
+- **Shrink the print.** `page.pdf(scale=0.52)` with a 1,280 window also kept the whole chart, with text about half the size.
+- **Use a page as large as the dashboard,** if nobody prints it. See the next part.
 
-## Test the PDF your team receives
+## Choose between pages and one long sheet
 
-Open the PDF in a test, as the script above does: count the pages, look for the last row and the last label. A test that only checks for a file passes on all four of these files.
+Ask how your PDF is read. For a screen, skip paper altogether, and make one page as large as the dashboard:
+
+```python
+size = page.evaluate("document.documentElement.scrollHeight")
+page.pdf(path=path, width="1280px", height=f"{size + 1}px", print_background=True)
+```
+
+It looks like the screen, and nothing is cut in two. Open the scroll box for the screen too before you measure, so without `@media print`. On an A4 printer it comes out tiny, and some readers stop at [200 inches](https://community.adobe.com/t5/indesign/maximum-width-of-a-pdf/td-p/9217372), which is 19,200 pixels.
+
+For paper, tell the browser where it may break:
+
+```css
+@media print {
+  .panel, .row { break-inside: avoid; }
+  h2 { break-after: avoid; }
+}
+```
+
+- **Panels in a grid** were cut in half in our test, and `break-inside: avoid` moved them to the next page whole.
+- **Table rows** in a real `<table>` stayed whole by themselves, and the `thead` came back on each page. Rows built from `div`s were cut.
+- **A section with a long table** should be left without the rule. It can't fit on one page anyway, and the browser leaves a gap in front of it.
+- **Very wide tables** lose their right side. Of 30 columns, 16 made it into our PDF. Print fewer, turn the paper, or split the table and repeat the row names.
+- **A fixed header** is printed on every page, over your content. Make it `position: static`.
+
+Page numbers go in `footer_template`, with `display_header_footer=True` and a bottom margin to hold them. Give the template its own `font-size`, such as `8pt`. Your page's styles don't reach it, and without a size we got digits too small to read.
+
+Hidden buttons leave a question behind. If a control said "Last 30 days", print those words, so your reader knows what the numbers cover.
+
+## Sign the browser in
+
+Without a session, your app sends the browser to the sign-in page, and answers 200. Playwright is happy, and your team gets a PDF that says "Please sign in". Waiting for `data-ready` catches this, since the sign-in page never sets it.
+
+**To try it out,** sign in by hand once and save the session:
+
+```bash
+uv run --with playwright==1.66.1 playwright open --save-storage=session.json https://dashboards.example.com
+```
+
+Then call `export(..., session="session.json")`. That file is as good as your password until the session ends, so keep it out of git.
+
+**For a schedule,** use a service account that may only read, with a token. Grafana and many others take it in a header. Playwright's `extra_http_headers` is the quick way, and it sends the header to every site the page loads something from. In our test, an image on another address got the token too. Add it only for your own:
+
+```python
+app = "https://dashboards.example.com"
+
+def with_token(route):
+    headers = {**route.request.headers, "authorization": f"Bearer {token}"}
+    route.fulfill(response=route.fetch(headers=headers, max_redirects=0))
+
+page.route(f"{app}/**", with_token)
+```
+
+Put that before `page.goto()`. Don't use `route.continue_()` here: it [sends the header along](https://playwright.dev/python/docs/api/class-route) when your app redirects to another site. A PDF holds what this account may see, whoever receives it. If your people see different rows, make one export for each, with their own rights.
+
+## Put it behind a button or a schedule
+
+**Try the browser's own print first.** A button that calls `window.print()` needs no server, and your reader picks "Save as PDF". Your print CSS works there as well. Charts keep the width of the screen, so give them the paper's size on `beforeprint`, as [Chart.js describes](https://www.chartjs.org/docs/latest/configuration/responsive.html#printing-resizable-charts). In our exports, a plain `chart.resize()` there changed nothing, and `chart.resize(673, 300)` drew the whole chart.
+
+**For a server,** keep one browser open and make a new context for each export, as `export()` does. Each export is a full page load with all its queries, so let only a few run at once. Take a dashboard's id from the request and build the address yourself. A service that prints any address it's given will also print pages from inside your network.
+
+**In a container,** use `mcr.microsoft.com/playwright/python` in [the same version](https://playwright.dev/python/docs/docker) as your package, and start it with `--ipc=host`, or Chromium can run out of memory. Add the fonts your text needs. We ran the scripts on a Mac that already had the browser, and not the install and sign-in commands, a container, `window.print()` or Node. So look at the first PDF from your server yourself.
+
+## Know what popular answers leave out
+
+**"Wait for `networkidle`."** It means half a second without requests. Our page fetched its data and drew 1.5 seconds later, and the chart was still empty when `networkidle` came. On a page that refreshed all the time, it never came. Playwright's docs [advise against it](https://playwright.dev/python/docs/api/class-page#page-goto).
+
+**"Sleep five seconds."** Too long on a good day, and too short on the day the database is slow.
+
+**"Use `emulate_media(media="screen")`."** This keeps your screen colours and layout, and switches your print CSS off. The demo page went back to 55 rows, with its button.
+
+**"Take a screenshot and put it in a PDF."** You get exactly what the screen shows, as a picture. It blurs when you zoom in, and no one can search it. A canvas chart is a picture in any case. Our line of 5,000 points took 30 KB as SVG and 547 KB as a sharp canvas.
+
+## Check the file before you send it
+
+Put this between the export and the email. It reads the PDF's text, and fails when something you expect is missing:
+
+```python
+import sys
+import pypdfium2 as pdfium
+
+doc = pdfium.PdfDocument(sys.argv[1])
+text = " ".join(page.get_textpage().get_text_range() for page in doc)
+lost = [word for word in sys.argv[2:] if word not in text]
+sys.exit(f"{sys.argv[1]} lacks {lost}" if lost else 0)
+```
+
+Save it as `check_pdf.py`, and name the last row, the last label and a word from the last chart: `uv run --with pypdfium2 check_pdf.py 4_width.pdf "Store 80" Dec`. It passes for the fourth file and fails for the other three. A check that a file exists passes for all of them.
+
+It can't read a canvas, or see a low bar, a chart cut in two or rows missing in the middle. Pick words that stand nowhere else. So after each change to your charts, open one PDF and compare a few numbers with the screen.
+
+We make Metrics Book, an open-source BI platform, and its pages export to PDF this way. The page [says when it has drawn](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/web/src/pages/settled.ts), and an export that runs out of time fails and names the block that wasn't done. We still got it wrong once: a table of a year by month reached the PDF without a single month, until [version 0.5.38](/docs/changelog/). Looking for the last column's name in the file, as above, finds that kind of fault.

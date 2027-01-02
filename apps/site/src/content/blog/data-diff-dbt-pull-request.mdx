@@ -1,21 +1,40 @@
 ---
 title: "How to see which numbers a dbt pull request changes"
-description: "Build the branch beside production and compare. Plain SQL, SQLMesh and Recce run on one change; dbt-audit-helper and Datafold read from docs and source."
+description: "Compare a dbt pull request with production before and after you merge. Our picks, what Recce, SQLMesh and plain SQL did on one change, and what each costs."
 headline: "How to see which numbers a dbt pull request changes"
-lede: "See which numbers your pull request moves, before you merge it."
+lede: "See which numbers your change moves, and name the ones you meant."
 topic: Choosing tools
 published: 2027-01-02
 related: [blog/dbt-tests-which-catches-what, blog/dbt-state-modified-misses, blog/full-join-loses-total]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-You added a filter in a pull request, and your code diff shows just that. A data diff shows that March now has 1,841 orders where it had 1,860.
+You add one filter in a pull request, and your code diff shows just that one line. A data diff shows what it did: March had 1,860 orders, and now it has 1,841.
 
-To get one, build your branch beside a copy of production and compare the two results. Plain SQL can do that, and tools add row samples, a report on the pull request or a place to sign off.
+For a dbt project on its own, our pick is Recce, a free review tool that puts your branch beside production. If you want the whole job done, from loading your data to checking the numbers after you merge, our pick is Metrics Book, and we make it. Your pull request names the numbers you meant to move, and a check you run after the deploy fails if a closed month of another one did.
+
+## Pick the tool your team needs
+
+- **You want loading, dbt, metrics, reports and this check in one place:** Metrics Book.
+- **You have a dbt project and a second person who reviews data:** Recce.
+- **A few monthly figures matter, and you like owning the check:** plain SQL.
+- **You're rewriting a model and want to stay inside dbt:** dbt-audit-helper.
+- **You build with SQLMesh, or want a quick look at two tables:** SQLMesh `table_diff`.
+- **You already pay for dbt Enterprise:** dbt's own compare changes.
+- **You're already on Datafold Classic:** stay with it.
+
+## See why a code diff is only half
+
+dbt is the tool many teams use to build their tables. You write each table as a query in a file, and you change it through a pull request: a proposal that somebody reads before it counts.
+
+The proposal shows you the lines of text that changed. It can't show you that the filter also removed rows from April, or that a join now counts an order twice. To see that, you build your branch beside a copy of production and compare the two results. That comparison is a data diff.
+
+It matters more now that agents write much of the code. Claude Code or Codex can change twenty models in the time you change one. Your reviewer can read twenty diffs of text and still miss the one month that moved.
 
 <Flow
-  caption="How you get a data diff."
+  caption="How you review a change to numbers."
   steps={[
     { icon: "git-branch", name: "Build your branch", note: "beside a copy of production" },
     { icon: "scale", name: "Compare", note: "the numbers people read" },
@@ -23,180 +42,192 @@ To get one, build your branch beside a copy of production and compare the two re
   ]}
 />
 
-We put one change through plain SQL, SQLMesh and Recce, and read the pages and source for dbt-audit-helper and Datafold. Prices and versions were read on 29 December 2026.
+## Ask five questions of any diff tool
 
-## Compare the five ways to diff
+1. **What does it compare?** Rows tell you which orders changed. Monthly totals tell you which figure your board will see change.
+2. **Does a difference turn the job red?** A report that nobody opens protects nothing.
+3. **What happens with a repeated key?** A join that doubles rows is a common slip, and some tools read it as a match.
+4. **Who reads the result?** A SQL result suits you. A reviewer may want something ready to read.
+5. **Where does the second copy come from?** Building your changed models again costs time and warehouse money.
+
+## Compare the choices side by side
 
 | Tool | Best for | Watch out for | Price | Licence |
 |---|---|---|---|---|
-| Plain SQL | A check you fully control | Plain `EXCEPT` hides duplicates | Free | None needed |
-| dbt-audit-helper | Teams staying inside dbt | You write the comparison yourself | Free | Apache-2.0 |
-| SQLMesh `table_diff` | Two tables, one command | Repeated keys can read as a match | Free | Apache-2.0 |
-| Recce | A review report for dbt | `recce run` exits 0 on a difference | Free; hosted from $0 | Apache-2.0 |
-| Datafold | Existing CI customers | Closed to new ones for CI diffs | No public price | Proprietary |
+| Metrics Book | The whole job, with a check after merge | Runs after deploy, and excuses a whole metric | Free, plus your server | Apache-2.0 |
+| Recce | Review of a dbt pull request | A difference still exits 0 | Free, with a free hosted plan | Apache-2.0 |
+| Plain SQL | A few figures you know well | You write and keep it | Free | None needed |
+| dbt-audit-helper | Rewriting a model in dbt | You wire it up | Free | Apache-2.0 |
+| SQLMesh `table_diff` | Two tables, one command | A repeated key can read as a match | Free | Apache-2.0 |
+| dbt compare changes | dbt Enterprise teams | Needs that plan | No public price | Part of dbt's paid service |
+| Datafold | Existing Classic customers | New customers can't get CI diffs | No public price | Proprietary |
 
-## Try it on one added filter
+## Watch one filter move two months
 
-Your test data is 20,000 made-up orders from January to November 2026. The change removes staff orders, which only exist in March and April.
+We made 20,000 made-up orders from January to November 2026. The change removes staff orders, which only exist in March and April. Then we ran the change through plain SQL on DuckDB 2.0.1, SQLMesh 0.237.0 and Recce 1.77.0, on 29 December 2026.
 
-Save this as `diff.py`. Here `prod` is your old result and `dev` your new one.
+| Month | Orders before | Orders after | Sales before | Sales after |
+|---|---|---|---|---|
+| March | 1,860 | 1,841 | 110,060.00 | 108,906.00 |
+| April | 1,800 | 1,782 | 106,860.00 | 105,841.00 |
 
-```python
-import duckdb
+All three showed both months. Then we made a second slip on purpose and let 100 orders arrive twice, which is where the tools differ.
 
-db = duckdb.connect()
-db.execute("""
-create table prod as
-select i as order_id,
-  date '2026-01-01' + (i % 334)::int as ordered_on,
-  case when i % 97 = 0 and month(date '2026-01-01' + (i % 334)::int) in (3, 4)
-       then 'staff' else 'web' end as channel,
-  (20 + i % 80)::decimal(12,2) as amount
-from range(1, 20001) t(i);
-create table dev as select * from prod where channel <> 'staff';
-""")
+| What we ran | With 100 orders twice |
+|---|---|
+| Plain SQL with `EXCEPT` | Found 0 rows either way |
+| Plain SQL with `EXCEPT ALL` | Found the 100 extra rows |
+| SQLMesh `table_diff` on order number | Printed a full match of 20,100 rows, with a warning about the key |
+| Recce row counts | Showed 20,000 become 20,100 |
+| Recce row-by-row check on order number | Refused to run, naming the key as invalid |
 
-db.sql("""
-with p as (select date_trunc('month', ordered_on) as month, count(*) as orders,
-                  sum(amount) as sales from prod group by 1),
-     d as (select date_trunc('month', ordered_on) as month, count(*) as orders,
-                  sum(amount) as sales from dev group by 1)
-select month, p.orders as orders_before, d.orders as orders_after,
-       p.sales as sales_before, d.sales as sales_after
-from p full join d using (month)
-where p.orders is distinct from d.orders or p.sales is distinct from d.sales
-order by month
-""").show()
+`EXCEPT` compares sets, so a row that's there twice counts once. We didn't run dbt-audit-helper, dbt's compare changes or Datafold.
 
-# Now a different bug: 100 orders arrive twice.
-db.execute("""create or replace table dev as
-  from prod union all from prod where order_id <= 100""")
-for op in ["except", "except all"]:
-    for a, b in [("prod", "dev"), ("dev", "prod")]:
-        n = db.execute(f"select count(*) from (from {a} {op} from {b})").fetchone()[0]
-        print(f"{a} {op} {b}: {n} rows")
-```
+## 1. Metrics Book, for the whole job
 
-```bash
-uv run --no-project --with duckdb==2.0.1 python diff.py
-```
+Metrics Book is a free, open-source BI platform that you run on one server. It loads your data, builds it with dbt, keeps your metrics, shows your reports and checks who may see what. Because it holds all of it, it can check the numbers people actually read.
 
-The first table has two rows: March goes from 1,860 orders and 110,060.00 in sales to 1,841 and 108,906.00. April goes from 1,800 and 106,860.00 to 1,782 and 105,841.00. Then:
+<Shot
+  shot="overview"
+  alt="The management overview of the sample shop in Metrics Book: net sales, orders and profit against plan."
+/>
 
-```text
-prod except dev: 0 rows
-dev except prod: 0 rows
-prod except all dev: 0 rows
-dev except all prod: 100 rows
-```
+Here are five reasons it's our pick for the whole job.
 
-`EXCEPT` compares sets, so a row that's there twice counts once. On DuckDB and Postgres, use `EXCEPT ALL`, in both directions. We got the same on DuckDB 1.5.6.
+### Your pull request says what should move
 
-[BigQuery](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/query-syntax#set_operators), [Snowflake](https://docs.snowflake.com/en/sql-reference/operators-query) and [Redshift](https://docs.aws.amazon.com/redshift/latest/dg/r_UNION.html) don't have it. There, count the copies first and compare the counts:
+The pull request has a section named `expected_changes`. You list each metric you meant to change, with a reason, or write `none`. Your reviewer reads that list beside the code.
 
-```sql
-select order_id, ordered_on, channel, amount, count(*) as copies
-from prod group by 1, 2, 3, 4
-except distinct  -- plain EXCEPT on Snowflake and Redshift
-select order_id, ordered_on, channel, amount, count(*) as copies
-from dev group by 1, 2, 3, 4
-```
+### The check fails on a surprise
 
-Run it again with the tables swapped. List the columns by name. Set operators match by position, so an added or moved column breaks `select *`.
+Before you merge, the check saves your monthly numbers from the live system. After you deploy, `mb verify` reads them again. You or your agent run both steps. [A closed month that moved fails the check](/docs/deploy/) unless its metric is on your list. A closed month is one that has ended, the kind your team has already reported.
 
-## Pick the tool your team needs
+This works on metrics, so you needn't pick which tables to compare. A change in any model that feeds net sales shows up when it moves a closed month of net sales.
 
-### Plain SQL
+### It catches more than a moved total
 
-Full join the numbers people read, as above, and use `EXCEPT ALL`, or counted copies, on the rows. You install nothing, and you choose what counts.
+[The check also fails](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/verify/checks.py) when an old month appears that wasn't there and isn't on your list, or when a metric stops answering. It fails too if there was nothing to compare, so an empty result can't pass quietly. Each run says how many metrics and figures it compared.
 
-It's for a team whose project has a few tables that matter. Reviewers who want a report ready to read need one of the tools below.
+### You skip the branch build
 
-To make CI fail, exit with an error when the query returns a month you didn't expect. Store money as decimals, or tiny float differences will show up as changes.
+A branch diff means building your changed models a second time, beside production. Metrics Book reads the numbers before the merge and after the deploy, from the same live system, so there's no extra build to pay for. The check only reads, with a key that a person creates for your agent.
 
-### dbt-audit-helper
+It also [checks a rollback](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/rollback_prune_expected_changes.md): after you step back to older tables, it compares the numbers the same way.
 
-[dbt Labs' package of comparison macros](https://github.com/dbt-labs/dbt-audit-helper/tree/0.14.0), version 0.14.0, compares relations or queries from inside dbt.
+### You pay for one server, not a chain
 
-Use it when you're porting or rewriting a model and want counts of matching and differing rows. For an automatic check on each pull request, you have to wire that up yourself.
+A diff tool is one link. Before it, something loads your data, builds it and stores it. For 1 TB of data and 3,000 questions a day, Fivetran for four common sources, one dbt Starter seat and BigQuery come to about $1,454 a month, [as we count it](/compare/data-stack/). Our server for that job is $70. What makes theirs cheaper: you can load with a free tool, run dbt yourself or on its free plan, and hosted services include support. Our price leaves out your time.
 
-We didn't run it. Its source shows that `compare_relations` [uses `EXCEPT` and `INTERSECT`](https://github.com/dbt-labs/dbt-audit-helper/blob/0.14.0/macros/compare_queries.sql), so expect it to miss extra copies of a row. `compare_and_classify_relation_rows` numbers [rows with the same key](https://github.com/dbt-labs/dbt-audit-helper/blob/0.14.0/macros/utils/_generate_set_results.sql) first, which lets it see them.
+### Know what you take on
 
-### SQLMesh table_diff
+- **You look after the server.** Backups and updates are your job.
+- **It runs after you deploy.** You learn of a surprise once it's live, and then you roll back or revert. For a look before the merge, add a diff tool. We haven't tried Recce inside a Metrics Book project.
+- **It names metrics, not months.** Listing a metric excuses every closed month of it.
+- **It compares monthly totals** for up to 12 months. Money that moves between two countries in one month gets past it.
+- **It reads what its key may read.** Restricted datasets are left out unless you grant them.
+- **Late data counts too.** If a late order lands in a closed month between your two readings, it shows as a move.
+- **It's new,** first released in December 2026.
 
-A command in [SQLMesh](https://github.com/SQLMesh/sqlmesh), now a Linux Foundation project. We ran 0.237.0. You need a SQLMesh project (a `config.yaml` and at least one model), but the two tables can be any in your connection:
+**Choose it if** an agent builds your BI and you want each closed month that moves to have a name beside it. [Compare it with a stack you assemble](/compare/data-stack/).
 
-```bash
-sqlmesh table_diff prod.monthly_sales:dev.monthly_sales -o month --show-sample
-```
+## 2. Recce, our pick for dbt on its own
 
-It also creates a `sqlmesh_temp` schema in your database, so it needs write access there.
+[Recce](https://github.com/DataRecce/recce) is an open-source review tool for dbt. You give it two files dbt writes about production, the manifest and the catalog. You build your branch into its own schema, and it compares the two.
 
-One command gives you schema changes, matching rows, a match rate per column and samples. It listed March and April with old and new values.
+**Why it's good.** It knows your lineage, which is the map of what feeds what, and has a local web view. You keep your checks in a file in git, such as row counts and a monthly sales query, and it [turns them into a checklist](https://docs.reccehq.com/features/checklist/) for the reviewer. Version 1.77.0 came out on 23 December 2026. On our change it flagged both checks and kept the old and new March and April rows.
 
-It's for SQLMesh users, and for you if you want a quick look at two tables. To gate a merge on it, add your own check, since it exited 0 with differences.
+**Where our pick is better.** Recce is our pick among the dbt-only tools for three things we can point to. Its row-by-row check refused the repeated key instead of calling it a match. It shows row, value and profile diffs on a screen, where the audit macros need a file for each comparison. And it's free to start, with no sales call.
 
-Check your key first. With the 100 repeated orders, joined on `order_id`, it printed `FULL MATCH: 20100 rows (100.0%)`, with a line saying the key should have unique and not-null audits.
+It has one catch. `recce run` exited 0 on our differences, and again when the row-by-row check failed, where its table still said Success. So ask it for a summary file with `--summary`, and have your CI step read that. Or use the hosted service's gate. Recce Cloud [has a free plan](https://reccehq.com/pricing) with 10 preset checks, 100 agent reviews a month, pull request comments and blocking. The Team plan is $300 a month, or $250 paid yearly.
 
-### Recce
+**Choose it if** a second person reviews data changes and needs something to read and sign off.
 
-[An open-source review tool for dbt](https://github.com/DataRecce/recce), version 1.77.0. Install it next to your dbt adapter (`pip install recce`).
+## 3. Plain SQL, for a few figures you know
 
-Put production's `manifest.json` and `catalog.json` in `target-base/`, build your branch into its own schema, run `dbt docs generate`, then `recce run`. It reads checks from `recce.yml`:
+You join the old and new monthly figures and show each month that differs. For rows, use `EXCEPT ALL` in both directions.
 
-```yaml
-checks:
-  - name: Row counts
-    type: row_count_diff
-    params: {node_names: [fct_orders, monthly_sales]}
-  - name: Monthly sales
-    type: query_diff
-    params:
-      sql_template: 'select * from {{ ref("monthly_sales") }} order by month'
-      primary_keys: [month]
-```
+**Why it's good.** You install nothing, you decide what counts, and your CI job can fail on any month you didn't expect. On a project with a handful of figures that matter, this is often enough.
 
-It flagged both checks and kept the old and new March and April rows in its state file. A `value_diff` check on `order_id` reported 37 removed rows, and refused to run when the key repeated.
+**Where our pick is better.** You write and maintain it, and your reviewer gets a query result instead of a report. `EXCEPT ALL` works on DuckDB and Postgres; [BigQuery offers only `EXCEPT DISTINCT`](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/query-syntax#set_operators) and [Snowflake has `EXCEPT` without `ALL`](https://docs.snowflake.com/en/sql-reference/operators-query), so there you count the copies of each row first. Store money as decimals, or tiny float differences look like changes.
 
-It knows your dbt lineage, has a local web view, and writes a summary file when you ask for one. It's for dbt teams where a second person reviews data changes.
+**Choose it if** a few tables matter and you're happy to own the check.
 
-A CI step that must turn red needs its own check. `recce run` exited 0 on our differences, and also when the `value_diff` check failed on the repeated key, where its table still said Success. So run `recce run --summary summary.md` and read that file.
+## 4. dbt-audit-helper, for rewriting a model
 
-The hosted Recce Cloud [has a free plan](https://reccehq.com/pricing) with 10 preset checks, 100 agent reviews a month and pull request blocking. Team is $300 a month, or $250 a month paid yearly.
+[dbt Labs' package of comparison macros](https://github.com/dbt-labs/dbt-audit-helper/tree/0.14.0), version 0.14.0, compares two relations or queries from inside dbt. A macro is a reusable piece of SQL.
 
-### Datafold
+**Why it's good.** It stays in the tool you have, with no service to sign up for. It's a natural fit when you port a model and want counts of matching and differing rows. Its current classify macros [number rows with the same key](https://github.com/dbt-labs/dbt-audit-helper/blob/0.14.0/macros/utils/_generate_set_results.sql), so extra copies show.
 
-A commercial service that diffs tables and, in its older version, comments the result on your pull request. [Its docs](https://docs.datafold.com/classic/deployment-testing/how-it-works) describe value-level diffs between production and your branch's build, with downstream effects.
+**Where our pick is better.** Recce runs your checks as one list and shows lineage, while here you write each comparison and wire it into CI. The older `compare_relations` macro, now listed as legacy, [uses `EXCEPT` and `INTERSECT`](https://github.com/dbt-labs/dbt-audit-helper/blob/0.14.0/macros/compare_queries.sql), so reach for the classify macros. We read the source and didn't run it.
 
-It's for teams that already have it. If you're signing up today for pull request diffs, look elsewhere: CI testing is only in Datafold Classic, which [is closed to new customers](https://docs.datafold.com/classic/which-version), and the current product is aimed at migrations.
+**Choose it if** you're rewriting a model and want to prove the new one matches.
 
-The open-source `data-diff` tool [stopped being supported on 17 May 2024](https://github.com/datafold/data-diff). We didn't run either.
+## 5. SQLMesh table_diff, for two tables fast
+
+SQLMesh is a tool that builds tables much as dbt does, [now a Linux Foundation project](https://github.com/SQLMesh/sqlmesh). Its `table_diff` command compares two tables in your connection, once you have a small SQLMesh project set up.
+
+**Why it's good.** One command gives you schema changes, matching rows, a match rate per column and sample rows. It listed March and April with old and new values.
+
+**Where our pick is better.** On our repeated orders it printed `FULL MATCH: 20100 rows (100.0%)`, with a line saying the key should have unique and not-null audits. Recce's row check refused. It also exited 0 on differences, and it needs write access for a temporary schema. Check first that each row has its own key. [Its docs say how](https://sqlmesh.readthedocs.io/en/stable/guides/tablediff/).
+
+**Choose it if** you already build with SQLMesh, or want a quick look at two tables with a key you've tested.
+
+## 6. dbt compare changes, for Enterprise teams
+
+dbt's own hosted service can compare a pull request's build with production and [post a summary on the pull request](https://docs.getdbt.com/docs/deploy/advanced-ci).
+
+**Why it's good.** It sits in your dbt jobs, shows changed keys, rows and columns, and can limit the comparison to the time both sides cover. It works with BigQuery, Databricks, Postgres, Redshift and Snowflake.
+
+**Where our pick is better.** It needs a [dbt Enterprise or Enterprise+ account](https://docs.getdbt.com/docs/deploy/advanced-ci), priced by sales. Recce is free to run yourself. We read the docs and didn't run it.
+
+**Choose it if** your company already pays for Enterprise.
+
+## 7. Datafold, for teams already on it
+
+Datafold is a commercial service. Its older version diffs your branch against production and [comments the result on your pull request](https://docs.datafold.com/classic/deployment-testing/how-it-works), with downstream effects.
+
+**Why it's good.** You get value-level diffs, and it names what sits downstream of a change, such as your BI tools.
+
+**Where our pick is better.** Testing on pull requests lives only in Datafold Classic, which [is closed to new customers](https://docs.datafold.com/classic/which-version). The current version is for migrations. The open-source `data-diff` tool [stopped being supported in May 2024](https://github.com/datafold/data-diff). We ran neither.
+
+**Choose it if** you're on Classic and it works for you.
 
 ## Say why a closed month moved
 
-A closed month is one that has ended and whose numbers your team has already used. If your change moves it, a diff tells you by how much. Say whether you meant it in the pull request:
+A diff tells you how much moved. Only you can say whether you meant it, so write that in the pull request.
 
 ```markdown
 ## expected_changes
 - net_sales: March and April counted staff orders as sales
 ```
 
-Treat any other metric that moved as a finding. With that list, your reviewer can tell which changes you meant.
+If any other metric moved, find out why. This habit works with any tool on this page. In Metrics Book the check reads the list for you.
 
-Our open-source data stack, Metrics Book, checks this list by script. Before the merge it saves the monthly totals of the last 12 months, for the metrics its account can read. It compares them after the deploy and [fails on a closed month that moved](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/verify/checks.py) for a metric that isn't [listed](https://github.com/enum-studio/metrics-book/blob/v0.9.1/apps/cli/src/metrics_book/verify/pr_body.py).
+## Act on a red check
 
-That has limits: it runs only after the deploy, listing a metric excuses all its closed months, and it compares totals, so money moving between two countries in one month gets past it.
+A failed check is a question for you, and there are three honest answers.
 
-Two habits help you with any tool. Build both sides from the same input, or yesterday's production and today's branch will differ because new orders arrived.
+- **You meant it.** Add the metric to your list with a reason your finance lead would understand. Then run the check again.
+- **You didn't mean it.** Find the rows with a row-level diff, fix the model and open a new pull request. If the change is already live, go back first and investigate after.
+- **The data moved on its own.** Late orders or a corrected source can change a month. Confirm it from the rows, and say so where your reviewer reads it.
 
-If a full second build is too expensive, build only the changed models and what's downstream, knowing [what `state:modified` misses](/blog/dbt-state-modified-misses/). [Clone incremental models](https://docs.getdbt.com/best-practices/clone-incremental-models) from production first with `dbt clone`. Otherwise CI builds them from scratch, and your diff shows differences that came from the build.
+The one answer to avoid is widening the list until the job turns green. Each name on it should be a change you can explain.
 
-## Choose the diff for your team
+## Build both sides from the same input
 
-- Choose **plain SQL** if a handful of monthly figures matter and you want the job to fail on them.
-- Choose **dbt-audit-helper** if you're rewriting a model and want to stay in dbt.
-- Choose **SQLMesh table_diff** if you use SQLMesh, or want a fast look at two tables with a key you've tested.
-- Choose **Recce** if people review dbt changes and need something to read and sign off.
-- Choose **Datafold** if you're already on Classic and it's working.
+A diff is only as fair as its inputs. If production ran this morning and your branch ran now, new orders show up as differences. Build both from the same snapshot, or compare only the period both cover.
 
-Your team can combine them: a short SQL check that fails the job on unlisted changes in closed months, and Recce or `table_diff` to find which rows did it. Keep your [dbt tests](/blog/dbt-tests-which-catches-what/) too. A diff says what changed, and a test says what's wrong even when nothing changed.
+Building everything twice gets expensive. Build the changed models and what's downstream, after reading [what `state:modified` misses](/blog/dbt-state-modified-misses/). For incremental models, which change only part of a table on each run, [copy them from production first with `dbt clone`](https://docs.getdbt.com/best-practices/clone-incremental-models). Otherwise your CI job builds them from scratch, and your diff shows differences that came from the build.
+
+## Try it on one change this week
+
+1. **Pick a change that should move one number.** A filter or a new status rule is ideal.
+2. **Write down what you expect** before you run anything.
+3. **Run the diff** and compare the answer with your note.
+4. **Make a slip on purpose.** Double some rows and see whether your tool notices.
+5. **Check the exit code.** Run it in CI and see whether the job turns red.
+6. **Add the check to your pull request template**, so the next change gets the same look.
+
+Keep your [dbt tests](/blog/dbt-tests-which-catches-what/) too. A diff says what changed, and a test says what's wrong even when nothing changed. If you want to see where a total can go missing, read about [full joins](/blog/full-join-loses-total/).
+
+Want to see our approach? [Open the live demo](https://demo.metricsbook.io/) or [set up the sample shop](/docs/quickstart/) and move a number yourself. Prices and versions were read on 31 December 2026.

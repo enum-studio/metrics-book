@@ -1,136 +1,243 @@
 ---
 title: "Why totals don't add up in Power BI and Tableau"
-description: "Power BI and Tableau work totals out from the data behind the rows, so averages and distinct counts differ from the column. Check yours with one query."
+description: "Find out whether your total row is right. What each odd total means, how to fix the wrong ones in Power BI, Tableau and Looker, and how to test yours."
 headline: "Why totals don't add up in Power BI and Tableau"
-lede: "Check whether your total row is right, with one query."
+lede: "Find out in a minute whether your total row is right, and fix it when it isn't."
 topic: Metrics
 featured: true
 published: 2026-12-29
-related: [blog/drill-down-rows-dont-add-up, blog/two-right-numbers-one-wrong-query, glossary/average-order-value]
+updated: 2027-01-01
+related: [blog/drill-down-rows-dont-add-up, blog/same-total-on-every-row, glossary/average-order-value]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Shot from "../../components/product/Shot.astro";
 
-Your total row differs from the column above it, and someone asks which is right. Usually both are. Power BI, Tableau and SQL's `ROLLUP` work a total row out again from the data instead of adding the cells above it, and for averages, rates and distinct counts that gives a different number than adding the column. The total is wrong when it covers other data than the rows you see.
+Your total row says one thing, and the column above it adds up to another. Most of the time your total is right. Power BI, Tableau and Looker don't add up the cells you see. They go back to the data and work the number out again, and for customers, averages and rates that gives another answer than adding the column.
 
-You can follow both cases in one made-up example: three stores and seven sales.
+Sometimes the total really is wrong. It then covers rows you can't see, or it answers a different question than the rows do. Here is how to tell the two apart, and what to change.
 
-```sql
-create table stores as from (values
-  ('North', date '2026-03-01'), ('South', date '2026-06-15'),
-  ('Harbour', date '2019-05-01')) t(store, opened);
-create table sales as from (values
-  ('North', 'Ann', 100), ('North', 'Bo', 20),
-  ('South', 'Ann', 40), ('South', 'Cy', 60), ('South', 'Cy', 110),
-  ('Harbour', 'Di', 500), ('Harbour', 'Bo', 200)) t(store, customer, amount);
-```
+## Read what your total is telling you
 
-## See how a total is calculated
+Start with the difference between your total and the sum of the column.
 
-You want a table of the stores that opened this year, with a total.
-
-```sql
-with shown as (
-  from sales where store in
-    (select store from stores where opened >= date '2026-01-01'))
-select coalesce(store, 'Total') as store,
-  sum(amount) as sales, count(*) as orders,
-  count(distinct customer) as customers,
-  round(avg(amount), 2) as avg_order
-from shown
-group by rollup (store)
-order by grouping(store), store;
-```
-
-| store | sales | orders | customers | avg_order |
-|---|---|---|---|---|
-| North | 120 | 2 | 2 | 60.0 |
-| South | 210 | 3 | 2 | 70.0 |
-| Total | 330 | 5 | 3 | 66.0 |
-
-Sales and orders add up. Customers differ, because Ann bought in both stores: 2 + 2 is 4 above, and there are 3 people. So does the average order. The mean of 60 and 70 is 65, but South has more orders, so it weighs more, and 330 over 5 is 66.
-
-Adding the column would have given 4 customers, and averaging it 65. Both look reasonable and both are wrong.
-
-## Pick the right total per metric
-
-| Kind of metric | The total should be | If you add up the column |
+| What you see | What it usually means | What to do |
 |---|---|---|
-| Sum, such as sales | the rows' sum | Right |
-| Count of events, such as orders | the rows' sum | Right |
-| Distinct count, such as customers | the distinct count over all the rows' data | Too high when one thing is in two rows |
-| Average or ratio | all the tops over all the bottoms, such as 330 / 5 | Meaningless |
-| Rate, such as return rate | all returns over all orders | Meaningless |
-| Level, such as stock | the rows' sum on one day, usually the last | Right across stores, far too high across days |
-| Median, percentile | worked out from the underlying values | Meaningless |
-| Share of a total | depends on which total, see below | Depends |
+| A count of customers is lower than the column's sum | Some customers are in more than one row | Keep it, it's right |
+| An average or a rate lies somewhere between the rows | Large rows weigh more than small ones | Keep it, it's right |
+| The total is off by a cent or a decimal | The rows are rounded, and the total is rounded once | Keep it, it's right |
+| Sales are higher than the column's sum | Rows are hidden, and the total still counts them | Fix it |
+| A gap to target is off by whole targets | The target was taken off once, and not once per row | Fix it |
+| Stock is many times too high | The days are added together | Fix it |
+| Shares add up to far less than 100%, under a total of 100% | Rows and total are shares of two different things | Fix it |
 
-Rounding is a smaller cause. Three rows of 10.004 each show as 10.00, and their total of 30.012 shows as 30.01.
+The rest of this page takes them one at a time.
 
-## Make the total cover the same rows
+## Follow one small example
 
-Now take the same two rows and ask for "the total" without the condition:
+Take three stores and seven sales. The shop is made up, and small enough to check by hand.
 
-```sql
-select sum(amount) as sales, count(distinct customer) as customers
-from sales;
+| Store | Opened | Sales |
+|---|---|---|
+| North | March 2026 | Ann 100, Bo 20 |
+| South | June 2026 | Ann 40, Cy 60, Cy 110 |
+| Harbour | May 2019 | Di 500, Bo 200 |
+
+Your manager asks how the stores that opened this year are doing. That's North and South:
+
+| Store | Sales | Orders | Customers | Average order |
+|---|---|---|---|---|
+| North | 120 | 2 | 2 | 60 |
+| South | 210 | 3 | 2 | 70 |
+| **Total** | **330** | **5** | **3** | **66** |
+
+Sales and orders add up. Customers and the average order don't, and all four totals are right.
+
+## Know which totals should differ
+
+### Customers are counted once
+
+North has two customers and South has two, and the total says three. Ann bought in both stores. She belongs in both rows, and she is still one person.
+
+If you force the column to add up, you report a customer who doesn't exist. The more stores, months or product groups you split by, the more often the same people come back, and the larger that mistake gets.
+
+The same goes for anything you count once: products sold, active users, suppliers.
+
+### Averages and rates follow the large rows
+
+The average order is 60 in North and 70 in South. The middle of those is 65, but the total says 66. South had three orders and North had two, so South pulls the average its way. All five orders make 330, and 330 divided by 5 is 66.
+
+With more rows of different sizes, the two drift further apart. This is our demo, with the sample shop's four product groups for 2025:
+
+<Shot
+  shot="products"
+  alt="A table in Metrics Book with four product groups. Return rates of 9.2, 8.3, 6.2 and 3.6 percent stand above a total of 7.9 percent."
+/>
+
+The four return rates are 9.2%, 8.3%, 6.2% and 3.6%. Add them and divide by four, and you get 6.8%. The total says 7.9%. It divides all the items that came back by all the items sold, so a group that sells a lot counts for a lot, and Home's low rate changes little.
+
+### Rounded rows leave a small gap
+
+Three rows of 10.004 each show as 10.00. Together they are 30.012, which shows as 30.01. Nobody has made a mistake. If your readers trip over it, show one more decimal or none at all.
+
+## Pick the right total for each number
+
+You can settle this once for each kind of number, and then stop discussing it.
+
+| Kind of number | The right total | If you add up the column |
+|---|---|---|
+| Sales, orders, pieces | The rows' sum | Right |
+| Customers, products, active users | Each one counted once, over all rows | Too high |
+| Average order, price per piece | All the money divided by all the orders | Meaningless |
+| Return rate, conversion rate | All returns divided by everything sold | Meaningless |
+| Stock, open orders, headcount | The last day's number, added across stores | Right across stores, far too high across days |
+| Median delivery time | The middle of all deliveries | Meaningless |
+| Share of sales | It depends on the whole, see below | It depends |
+
+## Find the totals that are wrong
+
+### The total counts rows you can't see
+
+This is the one to worry about, because everything looks fine. You want the table of new stores in Power BI, so you write a measure that checks the opening date:
+
+```dax
+New store sales =
+IF ( MAX ( Stores[opened] ) >= DATE ( 2026, 1, 1 ), [Sales] )
 ```
 
-It says 1,030 sales and 4 customers, under rows that hold 330. Harbour is in it and isn't in the table.
-
-Both queries work. One total is over everything your filters select, the other over the rows you see. They're the same until the table lists fewer things than the filters select, for example when the list of rows comes from a second table, here the opening date.
+North shows 120 and South shows 210. Harbour is old, so its cell is blank and Power BI leaves the row out. Then the total says **1,030**.
 
 <Bars
-  caption="Sales in the example: the two rows shown, and the total without their condition."
+  caption="Sales in the example: what you see, what you don't, and the total."
   unit="in sales"
   bars={[
-    { name: "The two rows shown", value: 330 },
-    { name: "Total without the condition", value: 1030, loud: true },
+    { name: "North and South, on the page", value: 330 },
+    { name: "Harbour, hidden", value: 700 },
+    { name: "What the total says", value: 1030, loud: true },
   ]}
 />
 
-Make the condition reach the total. In SQL that's the `where` above, before the `rollup`. In a BI tool, put the condition in a filter on a column, so rows and total both get it. Be careful with a measure that returns blank for old stores. It can hide their rows, but the total is worked out on its own, so check it with the query above.
+The total isn't the sum of North and South. It's the same measure, asked once for all stores. The newest of them opened in June 2026, so the check passes, and the measure returns every sale there is. Harbour's 700 are in it, and nothing on the page tells you.
 
-Tables in Metrics Book offer [both totals](https://github.com/enum-studio/metrics-book/blob/v0.8.0/docs/decisions/pages.md#a-total-of-the-shown-rows). `totals: true` is over everything the filters select, `totals: rows` over the rows shown, headed "Total of 2 rows". For the second we ask the database again with one more filter, the keys of the rows on screen. It costs a second query, and we don't offer it past 1,000 rows. The total is never summed in the browser, and typing in the table's search box doesn't change it. That's why the heading says how many rows it covers.
+The filter pane is safer than the `IF`. When you filter the visual itself on a measure, such as "sales over 100", Power BI [uses only the rows that passed](https://www.sqlbi.com/articles/applying-a-measure-filter-in-power-bi/) for the total too.
 
-## Choose one base for your shares
+### The target is taken off once
 
-North has 120 of the sales. Of what?
+Each store has a target of 100, and you want to show how far ahead it is. So you write sales minus 100. North is 20 ahead, South is 110 ahead, and the total says 230. It should be 130.
 
-```sql
-with s as (
-  select store, sum(amount) as sales from sales
-  where store in ('North', 'South') group by store)
-from (
-select store,
-  round(100 * sales / (select sum(amount) from sales), 1) as of_all,
-  round(100 * sales / sum(sales) over (), 1) as of_shown
-from s
-union all
-select 'Total',
-  round(100 * sum(sales) / (select sum(amount) from sales), 1), 100
-from s)
-order by store = 'Total', store;
+The calculation ran once for the total: 330 minus 100. It took off one target for two stores. A rent per store, a bonus over a limit and "days with sales over 30,000" go wrong the same way. SQLBI [takes the last one apart](https://www.sqlbi.com/articles/obtaining-accurate-totals-in-dax/) step by step.
+
+Ask what your number means for one row. If "for each store" or "for each day" is in the answer, the total has to visit the stores or the days one by one.
+
+### The total adds up days
+
+You have 400 pairs of shoes on Monday and 390 on Tuesday. That's not 790 pairs. Stock is a level, so its total over time is the last day, and its total across stores is the sum.
+
+Power BI has functions for this. [CLOSINGBALANCEMONTH](https://learn.microsoft.com/en-us/dax/closingbalancemonth-function-dax) takes the last date of the month, and comes out blank when that day has no stock count yet, as in a month that isn't over. Then use [LASTNONBLANKVALUE](https://learn.microsoft.com/en-us/dax/lastnonblankvalue-function-dax), which takes the last day that has one. Open orders, headcount and subscribers behave the same way.
+
+### The share changes its whole
+
+North sold 120. Of what?
+
+| Store | Share of all stores | Share of the new stores |
+|---|---|---|
+| North | 11.7% | 36.4% |
+| South | 20.4% | 63.6% |
+| Total | 32.0% | 100.0% |
+
+Both columns are fine. Trouble starts when the rows come from the first and the total from the second: 11.7% and 20.4% above 100%. Choose one whole, and put it in the column's name.
+
+## Look at your own measure
+
+Your measure is probably longer than these. Open it and look for the words on the left. If it has more than one of them, start with `IF`.
+
+| Your measure has | What its total does | Next step |
+|---|---|---|
+| Only `SUM` or `COUNTROWS` | Adds up | Nothing |
+| `DISTINCTCOUNT` | Counts each one once | Keep it |
+| `AVERAGE`, or `DIVIDE` of two sums | Weighs the rows by size | Keep it |
+| `IF` or `SWITCH` that tests a date, a name or an amount | Runs the test once, for everything | Move the test to a filter, or go row by row |
+| Plus, minus or times a fixed number | Uses the number once | Go row by row |
+| `SELECTEDVALUE` | Finds several values at the total, and gives a blank | Go row by row |
+| `ALL` or `REMOVEFILTERS` | May cover more than the page shows | Say so in the name, such as "share of all stores" |
+| `HASONEVALUE` or `ISINSCOPE` | Takes a path somebody wrote for the total | Read that path |
+
+## Fix the total in Power BI
+
+Go through these in order, and stop at the first that fits.
+
+**1. Leave it.** For customers, averages and rates, Power BI's own total is the right one. Microsoft describes it as [the field worked out over the page's whole filter](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-matrix-visual#custom-totals), and calls that "correct in most cases".
+
+**2. Move the test into a filter.** Put the opening date in the filter pane or in a slicer, and rows and total both get it. If it has to live in the measure, write it as a filter instead of an `IF`:
+
+```dax
+New store sales =
+CALCULATE ( [Sales], KEEPFILTERS ( Stores[opened] >= DATE ( 2026, 1, 1 ) ) )
 ```
 
-| store | of_all | of_shown |
-|---|---|---|
-| North | 11.7 | 36.4 |
-| South | 20.4 | 63.6 |
-| Total | 32.0 | 100.0 |
+Now Harbour is out everywhere, and the total is 330. Do the same with your customer count and it says 3, which is right too.
 
-(11.7 and 20.4 make 32.1. The total says 32.0 because it's rounded once, from 330 of 1,030.)
+**3. Go row by row when the question is "for each".** For the targets, let the measure visit each store and add up what it finds:
 
-Keep them apart. If the rows are shares of everything and the total narrows both the top and the bottom to the rows shown, it reads 100% under rows that add to 32%. Our own `totals: rows` does that with a share of the grand total, and we say in the design that it isn't useful there. Pick one bottom and put it in the column's name.
+```dax
+Ahead of target =
+SUMX ( VALUES ( Stores[store] ), [Sales] - 100 )
+```
 
-## Change the total in Power BI or Tableau
+With the opening date in the filter pane, the total is now 130. Leave the date in the filter pane. With the `New store sales` measure in its place, Harbour's blank minus its target becomes -100, and the total says 30. `SUMX` is popular advice for any total that looks odd. Use it for sums like this one. On customers it would give you 4, and count Ann twice.
 
-In Power BI, [the total row is by default](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-matrix-visual#custom-totals) "the result of evaluating the field across the entire filter context of the report page". In a table or matrix you can right-click a numeric column and choose **Customize total calculation**: Sum, Average, Min, Max, Count, Count (Distinct) or None. These work on the values in the displayed rows. So **Sum** is right for sales, and wrong for the customers above, where it gives 4. **Count (Distinct)** gives the wrong figure there too: it counts the different numbers in the column, and 2 and 2 are one number.
+**4. Change the total for one table.** Right-click the column, choose **Customize total calculation**, and pick Sum, Average, Min, Max, Count, Count (Distinct) or None. You need no DAX. It works on the numbers in the table, so **Count (Distinct)** doesn't count customers. It counts how many different numbers the column shows: North has 2, South has 2, so the total would be 1. Choose **None** when no total makes sense.
 
-In Tableau, **Automatic** totals [are based on the underlying data](https://help.tableau.com/current/pro/desktop/en-us/calculations_totals_grandtotal_turnon.htm), not on what's in the view. Tableau's own example shows a total of $339 next to four values whose average is $343.25. Under **Total Using** you can pick Sum, Average, Minimum or Maximum instead, which are computed from the values you see. **Average** of averages is our 65. Tableau only offers Automatic for table calculations and for fields from a secondary data source.
+## Test any total in two minutes
 
-## Check your total with one query
+You can do this in every tool, and you don't have to trust the table.
 
-Ask what the number should mean, then test it with one query of your own: the same metric, with the rows' condition and no grouping. If your total matches that, it's right, even though the column doesn't add to it. Tell your reader why in the column's hint.
+1. **Say in words what the total should be.** "Sales in the stores that opened this year."
+2. **Put the plain number on its own.** Make a card with plain `Sales`, and put the condition in the filter pane. Leave your clever measure out, because it would repeat its own mistake.
+3. **Compare.** The card says 330. If your table's total says the same, it's right.
+4. **Remove the filter from the card.** It now says 1,030. If that is your table's total, the total counts rows you can't see.
+5. **For a target, use a calculator.** Add up the rows by hand. Here the column is right, and the total has to follow.
+6. **For stock, count one day.** Add up the stores' stock on the last day only. A plain card adds up the days as well, so it can't warn you. For a share, divide the two numbers yourself, by the whole that the column's name promises.
 
-If it matches the query without the condition, your total covers more than the table. If you've clicked a figure and the list of orders behind it doesn't add up, that's [another problem](/blog/drill-down-rows-dont-add-up/).
+If you can reach the database, ask it as well. This is the example's whole table in one query, with the condition placed before the total is made:
+
+```sql
+select coalesce(s.store, 'Total') as store, sum(amount) as sales,
+  count(*) as orders, count(distinct customer) as customers,
+  avg(amount) as average_order
+from sales s join stores t on t.store = s.store
+where t.opened >= date '2026-01-01'
+group by rollup (s.store)
+order by grouping(s.store), s.store;
+```
+
+## Fix the total in Tableau
+
+Tableau starts out with **Automatic**, which [uses the data behind the view](https://help.tableau.com/current/pro/desktop/en-us/calculations_totals_grandtotal_turnon.htm). Its help page has a good example: four averages with a middle of $343.25, and a total of $339. The $339 is right, because Tableau averaged all the orders.
+
+- **To change it,** right-click the field, choose **Total Using**, and pick Sum, Average, Minimum or Maximum. Tableau then uses the numbers you see. An average of averages, our 65, is what you get from **Average**.
+- **When a filter hides rows and the total still counts them,** look for a table calculation on the Filters shelf. It [takes nothing out of the data](https://help.tableau.com/current/pro/desktop/en-us/filtering.htm) behind the view, so the total doesn't notice it. Use a plain filter on the store or the date instead. The menu's **Apply to totals** runs the filter on the total row as well, which isn't the same as counting only the rows you see.
+- **When the choice is missing,** your number is a table calculation or comes from a second data source. Those only have Automatic.
+
+## Fix the total in Looker
+
+Looker asks the database for the total with a query of its own, and says plainly that totals are [never calculated from the results on the screen](https://docs.cloud.google.com/looker/docs/best-practices/how-to-troubleshoot-looker-totals). So customers and averages come out right.
+
+Two things make its total cover more than you see. A filter on a measure, such as "sales over 100", hides rows after the total is made, and it can even leave the total empty. A row limit cuts the table, but not the total. Filter on a dimension such as the store, or raise the limit, which goes to 5,000 rows unless your admin allows more. For a sum of only what's on the screen, Google suggests a table calculation, `sum(${view_name.field_name})`. Use that for sales, and leave customers alone.
+
+## See where Metrics Book does this better
+
+We make Metrics Book, an open-source BI platform. Like the tools above, it asks the metric for the total. Two things are different:
+
+- **Nobody can override it.** In Power BI and Tableau, anyone who edits the report can turn customers into a sum, or an average into an average of averages. A table's Total row in Metrics Book has no such setting, so the same metric gives the same total in every report.
+- **You choose which rows it covers, and the row says so.** It covers everything your filters select, or only the rows in the table. The second kind is headed "Total of 16 rows", on the screen and in the CSV download. That line is what the 1,030 above was missing.
+
+You still have to choose the right one of the two. If a table lists only the new stores and you pick the first kind, you get the 1,030, headed "Total". A total of the shown rows stops at 1,000 rows, and a share of all sales reads 100% in it, the fault described above. Power BI and Tableau also give you more choices, such as a minimum in the total row. [The guide to pages](/docs/guides/pages/) has the details.
+
+## Tell your readers once
+
+A right total that looks wrong costs you the same trust as a wrong one. Someone checks it with a calculator, and from then on they check everything.
+
+So write one line where they'll see it, in the column's description or under the table. "A customer who shops in two stores counts once in the total" is enough.
+
+If you click a number and the orders behind it don't add up to it, that's another problem, with [its own five causes](/blog/drill-down-rows-dont-add-up/). And if every row shows the same number as the total, [a link between two tables is missing](/blog/same-total-on-every-row/).

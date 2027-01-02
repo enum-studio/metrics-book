@@ -58,6 +58,9 @@ explore {
 }
 ```
 
+With `| week()`, go back 52 weeks instead: `interval(-364 day)`. A year moves days
+into another week, and can add two weeks together.
+
 A date range, and a plain field filter. Separate clauses with `and` or a comma:
 
 ```

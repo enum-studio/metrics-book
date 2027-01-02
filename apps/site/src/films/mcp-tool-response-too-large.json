@@ -9,7 +9,7 @@
     "An outline lists every item once, on one line, and marks where there's more. It is 29,715 bytes.",
     "Asking for three fields by name brings back 1,336 bytes."
   ],
-  "note": "Sample shop on the public demo, 28 December 2026, version 0.8.0. Client limits from their docs and source that day, Codex 0.180.0. Tokens weren't counted.",
+  "note": "Sample shop on the public demo, 28 December 2026, version 0.8.0. Client limits from their docs and source that day, Codex 0.180.0. Claude's tokens weren't counted.",
   "still": {
     "hook": "Send half as much",
     "art": [

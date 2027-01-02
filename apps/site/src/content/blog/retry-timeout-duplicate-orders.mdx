@@ -1,18 +1,20 @@
 ---
 title: "How to retry a timed-out request without ordering twice"
-description: "Report four outcomes after a request: none, all, part or unknown. Send one key per click, and stop your scripts before they send the order again."
+description: "A timeout doesn't say whether your order went in. Save a key before you send, retry with the same key, and know what to do when the other system takes no keys."
 headline: "How to retry a timed-out request without ordering twice"
 lede: "Retry safely when the other system takes a key, and stop when it doesn't."
 topic: AI agents
 published: 2026-12-28
+updated: 2027-01-01
 related: [glossary/writeback, blog/mcp-server-asks-to-sign-in-again, glossary/mcp-server]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
 import Talk from "../../components/article/drawings/Talk.astro";
 
-Your app sends an order or a refund to another system, and the call times out. Report the outcome as unknown, and send one key with each click.
+Your app sent an order, a payment or a refund, and the call timed out. The other system may have done the work and been slow to say so. Send the request again as it was, and you may order twice. Call it failed, and a colleague clicks again with the same result.
 
-Our internal apps can change things in other systems: send an order to a supplier, refund a payment. When such a call times out, most software calls it a failure. That's a guess. The other system may have done the work and been slow to say so.
+There are two safe ways on. If the other system accepts an idempotency key, save one before the first try and send the same key with every retry. If it takes no keys, send once, call the outcome unknown, and look the order up before anyone sends it again.
 
 <Talk
   caption="The app sees a timeout. The supplier sees an order."
@@ -27,63 +29,66 @@ Our internal apps can change things in other systems: send an order to a supplie
   ]}
 />
 
-So we report four outcomes instead of two, and you can too:
+## Find your error in this table
 
-| Outcome | When it's true | What the person reads |
+The question is always the same: can you prove that nothing was done? Only then may you send again without a key.
+
+| What you got | Did the order go in? | What to do |
 |---|---|---|
-| None | Nothing left us, or it was clearly refused | It failed, and nothing was done |
-| All | The work was answered with a yes | Done |
-| Part | Some calls went through and some didn't | What was done, and what wasn't |
-| Unknown | We sent it and can't tell | Look in the other system first |
+| Connection refused, `ENOTFOUND`, `ConnectTimeout`, `UND_ERR_CONNECT_TIMEOUT` | No, it never left | Send again |
+| `ReadTimeout`, or `TimeoutError` from `fetch` | Unknown | Same key, or look it up |
+| `ECONNRESET`, `RemoteDisconnected`, `other side closed` | Unknown | Same key, or look it up |
+| 400, 401, 403, 404, 422 | No, by convention | Fix the request first |
+| 429 | No, by convention | Wait, then send again |
+| 409 | Read the answer. It can mean "already done" or "still working on it" | Depends on the answer |
+| 408, or any 5xx | Unknown. It may have saved first and failed later | Same key, or look it up |
+| 200 with an error inside | Read the body | Tell your code where the error is |
+| An answer you can't read | Unknown | Same key, or look it up |
+| Your own process was killed | Unknown | Same key, or look it up |
 
-## Prove that nothing was done
+The table holds for a first try. After a timeout, a 401 or 422 on the retry says nothing about the order you sent before it.
 
-This is where the work is. "Nothing was done" invites a second try, so you have to prove it.
+Two names hide more than they say. In Python's `requests` 2.34, a plain `ConnectionError` came up both when the port was closed and when the server hung up after reading the whole order. In Node 24, `AbortSignal.timeout()` gave the same `TimeoutError` whether the connection was never made or the answer was late. If you can't tell which it was, treat it as unknown.
 
-| What came back | Was anything done? |
-|---|---|
-| Nothing was sent | No |
-| 400, 401, 403, 404, 422 or 429 | No, by convention. The service refused |
-| 409 | Read the answer. It can mean "already done" |
-| 408, or any 5xx | Unknown. It may have saved first and failed later |
-| A timeout or a lost connection | Unknown |
-| An answer we can't read | Unknown |
-| Our own process was killed on the way | Unknown |
+## Understand why a timeout says so little
 
-Watch the last one. A killed process leaves no record, and no record looks like "nothing was done". So count a missing record as unknown.
+A timeout is your own clock. The other side doesn't know that you stopped waiting, and it may well carry on. From where you stand, three different things look exactly alike:
 
-Some services refuse inside a 200, with an error in the body. Then tell your integration where to look, or a refusal counts as a yes.
+<Flow
+  caption="Three places to lose an answer. You see the same silence each time."
+  steps={[
+    { icon: "send", name: "On the way there", note: "no order was made" },
+    { icon: "hourglass", name: "Still working", note: "the order comes later", look: "bad" },
+    { icon: "check", name: "On the way back", note: "the order is made", look: "bad" },
+  ]}
+/>
 
-## Stop an `except` from ordering twice
+The one in the middle is easy to forget. You look in the supplier's system right after the timeout, the order is missing, and you send again. Then the first one lands. We tried this with a toy supplier that works for a second before it saves. Our program gave up after 0.3 seconds, looked, found nothing and sent again. That made two orders.
 
-Our integrations are small Python scripts, and many are written by agents. This may look reasonable when you review it:
+A longer timeout makes all this rarer, and it's worth having. Some of it will remain, because a connection can also break, and your own process can be stopped halfway.
+
+## Save a key before you send
+
+An idempotency key is a random text that names one intention: this click, this order. The receiver remembers the keys it has seen. When the same key comes again, it gives you the first result instead of doing the work twice. So a retry becomes a question: what came of that one?
+
+That only works if the key outlives your program, which is easy to get wrong:
+
+1. **Make the key when the person clicks,** and save it beside the order. A key made inside the retry loop is new every time.
+2. **Save "unknown" as the outcome, before you send.** If your process dies, the truth is already written down.
+3. **Send.** Retry with the same key and the same values, and wait a little longer each time.
+4. **Write down what you learned:** done or refused. Anything else stays unknown.
+
+Here it is with a toy shop that saves an order at once and answers a second later. The client gives up after 0.3 seconds and tries up to three times. Then we run the whole job again, as a queue may do after a crash:
 
 ```python
-try:
-    supplier.order(200)
-except Exception:
-    supplier.order(200)  # Try once more.
-```
-
-We leave the catching to code instead of review. When a call is left without an answer, [the run ends there](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/cli/src/metrics_book/handlers/host.py), outside the script, out of reach of every `except`. One of our tests is a script that catches everything and calls again. One call is made, and the outcome is unknown.
-
-A refusal is different. If the supplier says the item doesn't exist, your script gets that answer and can do something sensible with it.
-
-Be careful with a 500. It is an answer, so your script can go on after it, but it proves as little as a timeout. Write your integrations so that they stop there.
-
-## Send one key with each click
-
-The other half is well known: send a key with your request, so the receiver can see that it's the same one again. Here is a toy that shows you the effect. The shop takes an order at once and answers a second later. The client gives up after 0.3 seconds and tries three times:
-
-```python
-import threading, time, urllib.request, uuid
+import sqlite3, threading, time, urllib.error, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 orders, seen = [], set()
 
 class Shop(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["content-length"]))
+        self.rfile.read(int(self.headers["Content-Length"]))
         key = self.headers.get("Idempotency-Key")
         if key is None or key not in seen:
             seen.add(key)
@@ -92,8 +97,8 @@ class Shop(BaseHTTPRequestHandler):
         try:
             self.send_response(201)
             self.end_headers()
-        except BrokenPipeError:
-            pass
+        except OSError:
+            pass  # The client has hung up.
 
     def log_message(self, *args):
         pass
@@ -102,31 +107,139 @@ shop = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
 threading.Thread(target=shop.serve_forever, daemon=True).start()
 
 def order(headers):
+    url = f"http://127.0.0.1:{shop.server_port}"
+    request = urllib.request.Request(url, b"{}", headers)
+    return urllib.request.urlopen(request, timeout=0.3).status
+
+def careless(order_no):
     for attempt in range(3):
         try:
-            request = urllib.request.Request(
-                f"http://127.0.0.1:{shop.server_port}", b"{}", headers)
-            return urllib.request.urlopen(request, timeout=0.3).status
+            return order({})
         except OSError:
             continue  # "Failed", so try again.
 
-order({})
-print("without a key:", len(orders), "orders")
-orders.clear()
-order({"Idempotency-Key": str(uuid.uuid4())})
-print("with a key:", len(orders), "order")
+db = sqlite3.connect("outgoing.db", isolation_level=None)
+db.execute("create table if not exists outgoing (order_no primary key, key, outcome)")
+
+def careful(order_no):
+    first = db.execute("insert or ignore into outgoing values (?, ?, 'unknown')",
+                       (order_no, str(uuid.uuid4()))).rowcount == 1
+    key, outcome = db.execute("select key, outcome from outgoing where order_no = ?",
+                              (order_no,)).fetchone()
+    for wait in (0, 1, 4):
+        if outcome != "unknown":
+            break
+        time.sleep(wait)
+        try:
+            order({"Idempotency-Key": key})
+            outcome = "done"
+        except urllib.error.HTTPError as answer:
+            if first and answer.code in (400, 401, 403, 404, 422):
+                outcome = "refused"
+        except OSError:
+            pass  # No answer, so it stays unknown.
+        first = False  # A refusal now says nothing about the earlier try.
+    db.execute("update outgoing set outcome = ? where order_no = ?", (outcome, order_no))
+    return outcome
+
+for name, place in [("without a key", careless), ("with a key", careful)]:
+    orders.clear()
+    order_no = str(uuid.uuid4())
+    for run in ("", " after a restart"):
+        place(order_no)
+        print(f"{name}: {len(orders)} order{'s'[:len(orders) - 1]}{run}")
 ```
 
-It prints 3 orders without a key and 1 with it. Your real shop needs more than this toy has:
+On Python 3.11, 3.13 and 3.15, with nothing to install:
 
-- **Make the key when the person clicks,** ahead of sending the request. A key made inside the retry loop is new every time.
-- **Save the key and the order in one transaction,** with a unique index on the key. Our toy checks first and adds afterwards, so two requests in the same moment could both get through.
-- **Answer a repeat with the first result,** or say that it's still running.
-- **Keep the values with the key.** The same key with 300 in place of 200 is a mistake somewhere, so refuse it.
-- **Let an agent pass its key on.** An agent whose command came back silent may run it again, and a new command makes a new key. Ours can take the first one along, as `--press-id`.
+```text
+without a key: 3 orders
+without a key: 6 orders after a restart
+with a key: 1 order
+with a key: 1 order after a restart
+```
+
+Keep this as a test. Put your own sending function in place of `careful`, point it at the toy shop, and expect one order on both lines. The restart is there for a reason. We also ran a version that makes its key at the top of the function and keeps it in memory. It gets through its retries with one order, and the restart makes a second. The test only counts orders, so check the saved outcome too: it should say done or unknown, never failed.
+
+## Look up what your service does with a key
+
+Keys work differently from service to service, and the services below forget them after a while. We read these docs on 1 January 2027:
+
+| Service | Where the key goes | How long it lasts |
+|---|---|---|
+| [Stripe](https://docs.stripe.com/api/idempotent_requests), API v1 | `Idempotency-Key` header, on any `POST` | At least 24 hours |
+| [Shopify](https://shopify.dev/docs/apps/build/apis/graphql-admin/implementing-idempotency), GraphQL Admin API | `@idempotent(key: "...")`, on the mutations that support it | 24 hours |
+| [Adyen](https://docs.adyen.com/development-resources/api-idempotency) | `idempotency-key` header | 7 to 14 days |
+| [PayPal](https://developer.paypal.com/api/rest/reference/idempotency/) | `PayPal-Request-Id` header, where the API supports it | Depends on the API |
+
+**Stripe** saves the first answer, and that includes a 500. Sending the same key again gives you the same 500, and you've learned nothing. Stripe's advice is to treat the outcome as open, [look up the object and use webhooks to find out](https://docs.stripe.com/error-low-level#server-errors), and hold back a new key until you know. Its SDKs retry by themselves (by default, `stripe-python` 17.2 up to twice and `stripe-node` once) and make a key for it. That key covers one call. If your job restarts and calls again, it gets a new key, unless you pass your own.
+
+**Shopify** requires a key on `refundCreate` and several inventory mutations, from API version 2026-04 [by its changelog](https://shopify.dev/changelog/posts/making-idempotency-mandatory-for-inventory-adjustments-and-refund-mutations) and from 2026-07 [by the mutations' own pages](https://shopify.dev/docs/api/admin-graphql/latest/mutations/refundCreate). The page for [`orderCreate`](https://shopify.dev/docs/api/admin-graphql/latest/mutations/orderCreate) doesn't mention one, so handle it as the next section does.
+
+Whatever the service, stop retrying before the key runs out. After that the same key counts as new, and the order can go in again.
+
+## Send once when there is no key
+
+An older supplier system or a small API often lacks keys. A blind retry is never safe there, but you can usually find out what happened.
+
+1. **Put your own number in the order.** Many order systems have a field for the buyer's reference. Ask the supplier whether they refuse a reference they've seen before. If they do, you have a key under another name.
+2. **Send once,** with "unknown" saved first, as above.
+3. **After a silence, look for your number.** If the order is there, you're done.
+4. **If it isn't there, wait and look again.** Keep looking for longer than the supplier ever needs for an order. "Not found" right after the timeout proves nothing, as the toy supplier showed.
+5. **Then hand it to a person,** with the number and the time, and say that it may have gone through.
+
+If you can't look it up at all, the supplier's confirmation mail or a daily order list has to do.
+
+## Find the retries you didn't write
+
+Something around your code may already be sending again.
+
+- **Your HTTP library.** urllib3, which `requests` uses, [leaves POST out](https://github.com/urllib3/urllib3/blob/2.8.1/src/urllib3/util/retry.py) when it retries after a read timeout. A tip you'll meet is to pass `allowed_methods=None`, so that POST is retried too. With that and `total=3`, one `POST` reached our silent test server four times.
+- **Your queue.** A standard queue in Amazon SQS [may deliver a message more than once](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html), and a job may run again when its worker dies. Save the key with the job, outside the worker.
+- **Your AI agent.** An agent that sees an error may simply try again. The MCP specification says that when the answer to a tool call is lost, [the tool may already have run](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). So let the tool take a key as an argument and give it back in its answers. Set `idempotentHint` only if repeating the call with the same arguments is harmless.
+- **A helpful `except`.** A script calls the supplier inside a `try`, and calls once more in the `except Exception:` below. It looks reasonable in review. Take the temptation away: put all sending in one function, and let it raise `SystemExit` when no answer came. `except Exception` lets that through, so the script stops. A bare `except:` would still catch it.
+
+## Accept keys in your own API
+
+If you're the one receiving orders, save the key and the order together, and let the database decide who was first. Our toy checks first and adds afterwards, so two requests in the same moment could both get through. In Postgres one table does it:
+
+```sql
+create table orders (
+  account text,
+  key text,
+  body jsonb not null,
+  primary key (account, key)
+);
+
+insert into orders (account, key, body) values ($1, $2, $3)
+on conflict do nothing returning key;
+```
+
+If a row comes back, the order is new. If you get none, you've seen the key: read the saved order and answer with that. We ran two at once on Postgres 18.6. The second waited until the first had committed, and came back empty.
+
+Compare the values as well. The same key with 300 in place of 200 is a mistake somewhere, and the [draft standard for the header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/) suggests a 422. The account belongs in the primary key, so that two customers who pick the same key each get their own answer. And write in your docs how long you keep keys.
+
+## Say "unknown" on the screen
+
+Most software knows two outcomes, done and failed. You need four, because each asks something else of the person reading it.
+
+| Outcome | When it's true | What the person reads |
+|---|---|---|
+| None | It never left, or it was clearly refused | It failed, and nothing was done |
+| All | The work was answered with a yes | Done |
+| Part | Some calls went through and some didn't | What was done, and what wasn't |
+| Unknown | You sent it and can't tell | Look in the other system first |
+
+Say it in words to an agent too: "This may have gone through. Don't send it again. Look for order 4711 first."
 
 ## Know what a key can promise
 
-We avoid the phrase "exactly once", because it's more than a key can promise. A key lives only as long as somebody keeps it, and a restored backup has forgotten every click made since it was taken. And if your supplier takes no key, you can only make sure that you ask once. You still can't know what that one request did.
+A key lives only as long as somebody keeps it. A receiver that restores yesterday's backup has forgotten every click made since, and will take the same key as new. Keys also end at the service's door: if it passes your order on to a warehouse, its own retry needs a key as well. So we avoid the phrase "exactly once".
 
-That's why "unknown" is worth building. It tells your colleague to look before they click again, and it tells an agent to stop.
+All this is work, and you can skip it where a second request is harmless. Reading gives the same result twice, and so does setting a price to 4. Ordering, paying, refunding and sending a message are where you need it.
+
+## See what we learned building this
+
+Internal apps built with Metrics Book can send orders and refunds to other systems, through small Python scripts that are often written by agents. We didn't want to rely on a reviewer to catch every `except`. So when a call gets no answer, [the run ends there](https://github.com/enum-studio/metrics-book/blob/v0.7.0/apps/cli/src/metrics_book/handlers/host.py), outside the script, and the outcome is unknown. One of our tests is a script that catches everything and calls again. One call is made.
+
+Each click gets a key of its own, and an agent whose command came back silent can pass the first one along as `--press-id`. Looking in your supplier's system is still up to your team. If the supplier takes no key, somebody has to check.

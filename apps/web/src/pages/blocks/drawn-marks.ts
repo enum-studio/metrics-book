@@ -58,6 +58,10 @@ export const scriptWithheld = () =>
  */
 export const DRAWING_CONTRACT = "1.9";
 
+/** The height of a drawing that has not set one: its block's `height`, or 320 px. */
+export const frameHeight = (height: unknown) =>
+  typeof height === "number" ? height : 320;
+
 /**
  * The least and most height a drawing may fit itself to, in pixels. The least
  * is one line of text, so a single bar keeps no empty space below it.
@@ -83,6 +87,13 @@ export const FIRST_DRAW_MS = 60_000;
  * too: the controls then come in and move the drawing.
  */
 export const LISTENS_WITHIN_MS = 3000;
+
+/**
+ * How long a script whose questions failed has to say so itself before the
+ * page says it: long enough for one that catches the failure and writes why.
+ * One that says it later still takes the page's words away.
+ */
+export const SAYS_WITHIN_MS = 500;
 
 /** A choice a block offers its drawing: the values it takes, where they are a list. */
 export type Offered = {

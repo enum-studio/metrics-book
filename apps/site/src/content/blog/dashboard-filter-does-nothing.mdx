@@ -1,44 +1,129 @@
 ---
 title: "How to test that a dashboard filter really works"
-description: "Test a dashboard filter by splitting each figure by every value and adding the parts. Then read the SQL to catch a filter that only picks days."
+description: "Find out why a Power BI slicer does nothing, or changes a number for the wrong reason. Seven causes, how to spot each one, and a test that covers them."
 headline: "How to test that a dashboard filter really works"
 lede: "Test your dashboard's filters, and find the figures they don't really filter."
 topic: Metrics
 published: 2026-12-29
-related: [blog/two-right-numbers-one-wrong-query, blog/full-join-loses-total, glossary/semantic-layer]
+updated: 2027-01-01
+related: [blog/total-row-doesnt-add-up, blog/full-join-loses-total, glossary/semantic-layer]
 ---
 
 import Days from "../../components/article/drawings/Days.astro";
 
-Your team filters a dashboard and trusts the number that comes back. That number can stay as it was, or move to one that means something else. You catch most of both with one test: split the figure by every value of the filter, and see whether the parts add up to the whole.
+You pick Denmark in a slicer, and a number stays where it was. Either the filter never reached that visual, or it reached it and your data model had no way to pass it on. In Power BI you can tell the two apart in ten seconds: hover over the visual and select its small filter icon. If "Country is Denmark" is missing from the list, look at the page. If it's there, look at the model or the measure.
 
-Say you run a shop with two figures and a country filter. The data is made up:
+The harder case is a number that does change, and is still wrong. It went down, so everybody believes it. You catch that one with a test: split the number by every country, add up the parts, and compare them with the whole.
+
+## Find your case
+
+| What you see | The filter icon says | Look at |
+|---|---|---|
+| The number stays the same | Country isn't listed | [Interactions](#1-turn-the-interaction-on), or [the page](#2-bring-the-slicer-to-this-page) |
+| The number stays the same | Country is Denmark | [The slicer's table](#3-use-the-column-that-is-linked), [the link](#4-check-the-link-between-the-tables) or [the measure](#5-read-the-measure) |
+| The number goes blank | Denmark, and something else too | [Two filters at once](#6-look-for-a-second-filter) |
+| The number goes blank | Only Country is Denmark | [The link](#4-check-the-link-between-the-tables): the values may not match |
+| The number changes, and seems odd | Country is Denmark | [A detour through the calendar](#7-follow-the-detour-through-the-calendar) |
+| Nothing moves until you press a button | It depends | The page has an **Apply all slicers** button |
+
+## Follow one small example
+
+A made-up shop sells in Denmark and Germany, and buys the same amount of ads every day. These are its five days:
+
+| Day | Sales in Denmark | Sales in Germany | Ad spend |
+|---|---|---|---|
+| 1 | 90 | | 100 |
+| 2 | 80 | 150 | 100 |
+| 3 | | 200 | 100 |
+| 4 | 70 | | 100 |
+| 5 | | 90 | 100 |
+| **Total** | **240** | **440** | **500** |
+
+The report has two figures and a country slicer:
 
 | Figure | All countries | Country = Denmark |
 |---|---|---|
 | Sales | 680 | 240 |
 | Ad spend | 500 | 300 |
 
-Only one of the filtered numbers can be trusted. Both went down, so both seem to follow the filter.
+Both went down, so the slicer seems to work. Sales is right. Ad spend is wrong: the shop never wrote down which country an ad was for, so nobody can know the Danish share. Keep that 300 in mind. The seventh cause explains where it comes from.
 
-Sales is right. Ad spend is wrong: the ad table has no country column at all. It holds 100 for each of five days, and the Danish share of it is unknown.
+## Go through the causes in Power BI
 
-## Spot a filter that stays behind
+They're in the order that saves you the most time: first the page, then the model.
 
-The simpler version of this bug is a number that stays put. Your semantic layer or BI tool writes SQL from a model of your tables and their joins.
+### 1. Turn the interaction on
 
-When the filtered field has no route to a metric, the tool may leave the filter out of that metric's query. The query runs, and the tile under "Country: Denmark" shows 500, the spend for everywhere.
+Each pair of visuals on a page has a setting for whether one filters the other. Somebody may have switched it off for one tile, often to keep a grand total in view, and it's saved with the report.
 
-We've had this one. Our semantic layer is [anfra](https://github.com/holistics/anfra), and there such a query compiles without an error. A page showed the total of everything under a country filter, and the screen gave no sign that the filter was left out.
+**Spot it:** the other tiles follow the slicer, and one doesn't. Its filter icon doesn't mention Denmark.
 
-## Check what your shared calendar passes on
+**Fix it:** select the slicer, then **Format** > **Edit interactions**. Every other visual now shows small icons. If [the None icon](https://learn.microsoft.com/en-us/power-bi/create-reports/service-reports-visual-interactions) is the bold one on your tile, select the filter icon instead.
 
-Your model probably has what most models have: a date table that both orders and ad spend join to. Set the joins so a filter can travel both ways, and there is a route from country to ad spend. It goes customers, orders, calendar, ad spend.
+### 2. Bring the slicer to this page
 
-The route only carries days. Your filter picks the days on which a Danish customer ordered something, and ad spend adds up everything on those days.
+A slicer works on its own page unless you sync it. The same goes for the filter pane: a card under **Filters on this page** stops at the page, and one under **Filters on all pages** doesn't.
+
+**Spot it:** you chose Denmark on the first page, and the second page still says 680.
+
+**Fix it:** open **View** > **Sync slicers** and select the slicer. The list has two boxes for each page. **Sync** makes the choice count there, and **Visible** shows the slicer. With only the first one ticked, [the page is filtered without showing the slicer](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-slicers#sync-and-use-slicers-on-other-pages), and you only see it behind each visual's filter icon. That gives you the opposite complaint, "why is this page too low?", so tick both.
+
+### 3. Use the column that is linked
+
+Your model may have three columns called "country": one on customers, one on stores, and one in a list somebody loaded for a map. They look the same in a slicer. Only one of them leads to your sales.
+
+**Spot it:** select the slicer and look at the table its field comes from. Then see in **Model view** whether a line runs from that table towards the number's table.
+
+**Fix it:** replace the field with the linked one, usually from the customer or store table. Hide the others from the report, so your team can't pick them again.
+
+### 4. Check the link between the tables
+
+Filters travel along the lines in Model view, in the direction of the arrow. Go from the slicer's table to the number's table, and check five things:
+
+- **Is there a line at all?** Without one, the number shows its total for every country.
+- **Is the line solid?** A dashed line is [inactive](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand), and does nothing until a measure asks for it.
+- **Does the arrow point the right way?** It normally runs from the short list, such as customers, to the long one, such as orders. A customer slicer can then filter orders. An order slicer can't filter customers.
+- **Does the line join the right columns?** Hover over it. A product number tied to a customer number gives nonsense or nothing.
+- **Do the values match?** "DK" on one side and "Denmark" on the other never meet. Neither do a text and a number.
+
+Microsoft has the same list as [a checklist for relationships](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-troubleshoot).
+
+### 5. Read the measure
+
+A measure can overrule your slicer. That can be on purpose, and then the name should say so. These two are easy to miss:
+
+```dax
+Sales, all countries = CALCULATE ( [Sales], REMOVEFILTERS ( Customers ) )
+
+German sales = CALCULATE ( [Sales], Customers[country] = "DE" )
+```
+
+The first one throws the country filter away, and shows 680 under Denmark. `ALL ( Customers )` in the same place does the same. You need it for a share of the total, for instance. Anywhere else, ask why it's there.
+
+The second one looks harmless. But a condition in `CALCULATE` [replaces the filter you already have on that column](https://learn.microsoft.com/en-us/dax/keepfilters-function-dax). So it shows 440 whatever you pick, Denmark included. Wrap the condition, and both filters count:
+
+```dax
+German sales = CALCULATE ( [Sales], KEEPFILTERS ( Customers[country] = "DE" ) )
+```
+
+Under Denmark it's now blank, which is the honest answer.
+
+### 6. Look for a second filter
+
+A visual can stand under filters from the visual itself, the page, the whole report and every slicer, all at the same time. If the page is set to Germany and the slicer to Denmark, no order fits both, and the number is blank.
+
+**Spot it:** the filter icon lists all of them, slicers included. Look for the same field twice, or a date you didn't choose.
+
+**Fix it:** remove the one that's left over. If it has to stay, show it on the page.
+
+### 7. Follow the detour through the calendar
+
+This is where the 300 comes from. Orders and ad spend have no direct link, but both are linked to the calendar. If the line between orders and the calendar filters in both directions, there's a road from country to ad spend: customers, orders, calendar, ad spend.
+
+That road only carries days. Your slicer picks the days on which a Danish customer bought something, and ad spend adds up everything on those days, for all countries.
 
 <Days
-  caption="Five days of the made-up shop. A day with a Danish order brings all of that day's ad spend with it."
+  caption="Denmark picks days 1, 2 and 4, and brings all of their ad spend along: 300."
   labels={["1", "2", "3", "4", "5"]}
   rows={[
     { name: "Danish order", days: ["full", "full", "none", "full", "none"] },
@@ -46,89 +131,104 @@ The route only carries days. Your filter picks the days on which a Danish custom
   ]}
 />
 
-Germany gets days 2, 3 and 5, which is also 300. Denmark and Germany together make 600, out of a total of 500. Day 2 had orders from both, so its spend was counted twice.
+**Spot it:** look for a double arrow at the calendar in Model view. Then compare the parts with the whole. Germany gets days 2, 3 and 5, which is 300 as well. Two countries at 300 make 600, and the shop spent 500. Day 2 had orders from both, so it was counted twice.
 
-In SQL, the filtered figure is this:
+**Fix it:** set the line back to **Single**. Ad spend then says 500 under every country, which is at least easy to recognize. The next section says what to do with it.
+
+## Be careful with "set it to Both"
+
+The advice you'll meet most often for a slicer that does nothing is to change the relationship's **Cross filter direction** to **Both**. The number starts to move, and the question is closed.
+
+In our shop that turns 500, which looks unfiltered, into 300, which looks right and isn't. A number that moves is no proof. Microsoft [recommends as few of these as possible](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering), because they slow a model down and can confuse its readers.
+
+People often reach for it to answer "how many brands did we sell in Denmark?", because the brand sits in the product table and the filter arrives at the orders. One measure can answer that and leave the model alone:
+
+```dax
+Brands sold = COUNTROWS ( SUMMARIZE ( Orders, Products[brand] ) )
+```
+
+It starts from the orders, which your slicer already filters, and looks up the brand of each. Where that isn't enough, `CROSSFILTER` turns on both directions [inside a single measure](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering#dimension-to-dimension-analysis). (We worked out the measures on this page on the example, and didn't run them in Power BI.)
+
+## Test every filter on one page
+
+You can check all your numbers against one filter in a few minutes. Make a page for it in Power BI Desktop, hide it when you publish, and your team can run the test again after each change.
+
+1. **Make a table.** Put the slicer's own field, `Customers[country]`, in the first column, and your measures beside it.
+2. **Set each total to the sum of the rows.** Right-click the column, choose **Customize total calculation** and pick **Sum**.
+3. **Put the same measures on cards** next to it, with no filter.
+4. **Compare the sum with the card.**
+
+This is what our shop gives, for a number without a link and for the one with the detour:
+
+| Number | Denmark | Germany | Sum of rows | Card |
+|---|---|---|---|---|
+| Sales | 240 | 440 | 680 | 680 |
+| Ad spend, no link | 500 | 500 | 1,000 | 500 |
+| Ad spend, through the calendar | 300 | 300 | 600 | 500 |
+
+Don't skip step 2. Power BI's normal total row isn't the sum of its rows: it's the number [worked out once more without the country](/blog/total-row-doesnt-add-up/). It would say 500 under 300 and 300, and the mistake would pass.
+
+Read the result like this:
+
+- **The sum matches.** The filter splits the number, as it should.
+- **Every row shows the card's number.** The filter doesn't reach it. Go back to causes 3 to 5.
+- **The sum is too high.** For money and row counts, that's the detour. For customers or products it can be right, since one customer can belong to several rows.
+- **The sum is too low.** Some orders match no country, and Power BI doesn't always show a row for them. It leaves them out when the link is many-to-many or crosses two sources. Compare the values on both sides.
+- **There's a row without a name.** Some orders have no country. They count in the total, and vanish as soon as someone picks a country.
+- **An average or a rate** never adds up. Test the two numbers it's made of.
+
+The test has a blind spot. If every day had orders from one country only, the detour would give parts that add up to 500 by luck. So run it over a whole year, where busy days have orders from everywhere.
+
+**Then test the page itself.** The table proves that the measures work, and it can't see a switched-off interaction. Go to the real page, set the same period and the same other filters as on the test page, and pick Denmark. Then hold each tile against the Danish row: sales must say 240. Do it once for each slicer, on each page it's meant for.
+
+## Run the same test in SQL
+
+If you can reach the database, one query does it. This one holds the whole example and runs in DuckDB as it is (we used 1.5.6 and 2.0.1):
 
 ```sql
-select sum(spend) from ads
-where day in (
-  select o.day from orders o
-  join customers c using (customer_id)
-  where c.country = 'DK'
-);
+with customers(id, country) as (values (1, 'DK'), (2, 'DE')),
+  orders(day, customer, sales) as (values
+    (1, 1, 90), (2, 2, 150), (2, 1, 80), (3, 2, 200), (4, 1, 70), (5, 2, 90)),
+  ads(day, spend) as (values (1, 100), (2, 100), (3, 100), (4, 100), (5, 100)),
+  parts as (
+    select country,
+      (select sum(sales) from orders where customer = c.id) as sales,
+      (select sum(spend) from ads
+       where day in (select day from orders where customer = c.id)) as spend
+    from customers c)
+select sum(sales) as sales_parts, (select sum(sales) from orders) as sales_total,
+  sum(spend) as spend_parts, (select sum(spend) from ads) as spend_total
+from parts;
 ```
 
-It's valid SQL and it answers a real question, "what did we spend on days with a Danish order". Your dashboard shows it as the Danish spend.
+It answers 680 and 680 for sales, 600 and 500 for spend. The line with `where day in` is the detour. If your BI tool shows its SQL, look for that shape: a filter on country inside, and only a list of days handed on.
 
-## Add up the parts and compare
+## Check the filter in Tableau
 
-You can test this with your data alone. Split the figure by every value of the filter and add the parts up. This script builds the made-up shop in DuckDB and does that for all three figures:
+- **The filter covers one sheet.** A new filter [applies to its own worksheet](https://help.tableau.com/current/pro/desktop/en-us/filtering_global.htm) until you say otherwise. Open the filter card's menu on the dashboard, choose **Apply to Worksheets** > **Selected Worksheets**, then **All on dashboard**.
+- **The sheets use different data sources.** That choice covers only sheets with the same or a related source. Relate the two sources on the country first.
+- **The number is a FIXED calculation.** Tableau works those out [before it applies a normal filter](https://help.tableau.com/current/pro/desktop/en-us/order_of_operations.htm), so `{FIXED : SUM([Sales])}` stays at 680. Right-click the country on the Filters shelf and choose **Add to Context**, and it says 240.
 
-```python
-import duckdb
+For the test, put the country on Rows, add your numbers, turn on the grand total for columns and set **Total Using** to **Sum**. Compare it with the same number on an empty sheet of its own. A FIXED number repeats on every row here, even when the context filter works. Test that one by picking Denmark: it must say 240.
 
-db = duckdb.connect()
-db.execute("""
-create table customers as from (values (1, 'DK'), (2, 'DE')) t(customer_id, country);
-create table orders as from (values (1, 1, 90), (2, 2, 150), (2, 1, 80),
-    (3, 2, 200), (4, 1, 70), (5, 2, 90)) t(day, customer_id, sales);
-create table ads as from (values (1, 100), (2, 100), (3, 100), (4, 100), (5, 100)) t(day, spend);
-""")
+## Check the filter in Looker
 
-figures = {
-    "sales": "select sum(sales) from orders join customers using (customer_id) where country = $c",
-    "spend, no path": "select sum(spend) from ads where $c is not null",
-    "spend, via calendar": """select sum(spend) from ads where day in
-        (select day from orders join customers using (customer_id) where country = $c)""",
-}
-totals = {
-    "sales": "select sum(sales) from orders",
-    "spend, no path": "select sum(spend) from ads",
-    "spend, via calendar": "select sum(spend) from ads",
-}
-for name, sql in figures.items():
-    parts = [db.execute(sql, {"c": c}).fetchone()[0] for c in ("DK", "DE")]
-    total = db.execute(totals[name]).fetchone()[0]
-    print(f"{name}: {parts[0]} + {parts[1]} = {sum(parts)}, total {total}")
-```
+Edit the dashboard, open the filter and go to **Tiles To Update**. Looker [turns a filter on for tiles from the same Explore](https://docs.cloud.google.com/looker/docs/filters-user-defined-dashboards) as the filter. For a tile from another Explore you choose the matching field yourself. Tiles built from merged results deserve a second look: when someone changes the merge, all dashboard filters are switched off for that tile.
 
-It prints this on DuckDB 1.5.6 and on 2.0.1:
+## Decide what to do when a number can't follow
 
-```text
-sales: 240 + 440 = 680, total 680
-spend, no path: 500 + 500 = 1000, total 500
-spend, via calendar: 300 + 300 = 600, total 500
-```
+Ad spend in our shop will never have a country, whatever you do to the model. You have three honest choices:
 
-The `$c is not null` line stands in for a filter that was dropped: the parameter is there, and nothing uses it.
+- **Move it** to a page without the country slicer.
+- **Record it.** If ads are bought by country, load that column, and the filter works.
+- **Keep it, and say so** beside the number: "All countries". Your team can live with a number that stands still, once they know why.
 
-The test has limits. It works for sums and row counts, split by a field with exactly one value per row. A count of unique customers can add up to more than its total and be right.
+Sometimes the days are what you want, as in "ad spend on days with a Danish order". Then that is its name.
 
-A figure can also add up by luck, if the days of the two countries stay apart. So run it over a period with many days.
+## See how Metrics Book catches it for you
 
-## Ask your tool for the SQL twice
+We make Metrics Book, an open-source BI platform. We had this fault ourselves: a page showed the total of everything under a country filter, and gave no sign of it. So now a check goes through every number and every filter on a page before you publish. It stops a page where a filter doesn't reach a number, or reaches it only by picking days.
 
-For a test that works without data or luck, ask your tool for the SQL twice: once with the filter `country is null` and once with `country is not null`. If the two queries are the same, the filter doesn't reach the metric.
+You can keep such a number on purpose, by writing down which filter it leaves out. The page then marks it, "Not filtered by Market", on screen and in the PDF. The check has a limit too: it doesn't test the period, so a number that leaves the date out shows the same in every month without a warning. [The guide to pages](/docs/guides/pages/#figures-a-filter-does-not-reach) has the rest.
 
-Compare the SQL itself. With every country filled in, `is not null` returns the unfiltered number for a filter that works perfectly.
-
-This catches the first case only. In the calendar case the SQL does change, so read it. Look for a subquery or CTE that the filter sits in and that hands on only dates, which are then used to limit the metric's table.
-
-Be careful when you automate that. Some correct queries also pass only dates along, for example to find the latest day in a period or the total behind a share.
-
-Our first rule, which flagged any part of a query that handed on only dates, refused figures that were right. The one we kept flags a metric only when every other part of the query is free of row filters.
-
-## Choose what a stubborn figure shows
-
-When a figure stays outside the filter's reach, you have three good choices:
-
-- Move the figure to a page without that filter.
-- Add the column to your data. If ads really are bought by country, load it that way.
-- Keep it, and say on screen that the filter is left out of this figure.
-
-Sometimes picking days is what you want, as with "spend on campaign days". Then say so in words next to the number.
-
-In Metrics Book, [a check](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/checks/page_reach.py) asks the semantic layer the `null` question for each pair of metric and filter on a page, and [reads the SQL](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/cli/src/metrics_book/checks/picked_days.py) for the calendar case. A page passes when each filter reaches each figure, or when the author lists the figure as ignoring that filter, and the screen marks such a figure too. One case the screen can't work out, a calendar joined over a range of dates, is left to the check.
-
-It costs one pair of compiles for every metric and field, 94 pairs in our shop template. It doesn't look at the period: a metric that leaves the date out on purpose shows the same number every month, and you get no warning.
+If the number is right and the list behind it isn't, the filter may have been lost on the way there. That has [its own guide](/blog/drill-down-rows-dont-add-up/).

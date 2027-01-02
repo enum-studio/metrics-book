@@ -15,6 +15,15 @@ const repository = fileURLToPath(new URL("../../../..", import.meta.url));
 const path = "/filter-chips-test";
 const FIRST = "0123456789abcdef";
 const SECOND = "fedcba9876543210";
+/** The chips of the fixture's bar: two dimensions chosen, and the rest behind + Filter. */
+const CHIPS = ["add", "channel", "clear", "compare", "country", "period"];
+/** With three of the four dimensions of a full bar chosen. */
+const FULL_CHIPS = [...CHIPS, "season"].sort();
+/** A bar short of room: Clear filters stands in the menu of "More actions". */
+const folded = (chips: readonly string[]) =>
+  chips.map((each) => (each === "clear" ? "more" : each)).sort();
+/** Wider than any chip of the fixture, so the bar has to give something up. */
+const WIDE_CHIPS = "[data-mb-chip] { padding-inline: 90px !important; }";
 const WINDOWS = [
   [1920, 1000],
   [1280, 800],
@@ -74,6 +83,7 @@ async function open(
   styles?: string,
   row = "plain",
   tables = false,
+  asked = "",
 ): Promise<Page> {
   if (!browser || !vite) throw new Error("No browser");
   const page = await browser.newPage({
@@ -81,7 +91,7 @@ async function open(
     reducedMotion: "reduce",
   });
   await page.goto(
-    `${vite.origin}${path}?theme=${theme}&row=${row}${styles === undefined ? "" : `&styles=${styles}`}${tables ? "&page=tables" : ""}`,
+    `${vite.origin}${path}?theme=${theme}&row=${row}${styles === undefined ? "" : `&styles=${styles}`}${tables ? "&page=tables" : ""}${asked}`,
   );
   if (tables) {
     // Three lines are withheld in each of the two statements.
@@ -98,16 +108,28 @@ async function open(
 /**
  * Whatever is wrong with a chip or a sealed element: hidden, too small to read,
  * under 4.5:1 on what is behind it, cut, covered, or off the window once
- * scrolled to. It also gives the words the chips show.
+ * scrolled to. The bar measures itself again under the stylesheet first, as it
+ * does when a chip or a button changes, and where it folds its buttons away the
+ * menu is opened for Clear filters. It also gives which chips stand in the bar.
  */
 const look = (page: Page, css: string) =>
-  page.evaluate((css) => {
+  page.evaluate(async (css) => {
     const own =
       document.querySelector("#hostile") ??
       document.head.appendChild(
         Object.assign(document.createElement("style"), { id: "hostile" }),
       );
     own.textContent = css;
+    // A turn of the event loop, in which the bar hears of a change and draws.
+    const turn = () =>
+      new Promise<void>((done) => {
+        setTimeout(done);
+      });
+    // The bar measures again on a change among its chips (bar-fit.ts).
+    const nudge = document.createTextNode("");
+    document.querySelector(".filter-bar > .filter-chips")?.append(nudge);
+    nudge.remove();
+    await turn();
 
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
@@ -212,16 +234,43 @@ const look = (page: Page, css: string) =>
         wrong.push(`${name} is ${found[0] ?? ""}`);
     };
 
-    const words: string[] = [];
-    for (const chip of document.querySelectorAll("[data-mb-chip]")) {
-      const name = chip.textContent.trim();
-      words.push(name);
+    const chips: string[] = [];
+    for (const chip of document.querySelectorAll<HTMLElement>(
+      "[data-mb-chip]",
+    )) {
+      const name =
+        chip.dataset.filter ??
+        (chip.matches("[data-filter-clear]")
+          ? "clear"
+          : chip.matches("[data-filter-add]")
+            ? "add"
+            : chip.matches("[data-strip-more]")
+              ? "more"
+              : chip.textContent.trim());
+      chips.push(name);
       see(chip, name);
+      // On the first day of a month the chip's name says another month than its
+      // numbers: it may drop the name for room, never the dates.
+      const stepped = chip.matches("[data-stepped]");
+      const datesAlone =
+        stepped &&
+        chip.closest('[data-yield~="period"]') !== null &&
+        innerWidth >= 1280;
+      if (stepped && innerWidth >= 1280) {
+        const dates = chip.querySelector(".filter-dates");
+        if (dates === null) wrong.push(`${name} has no dates`);
+        else {
+          see(dates, `${name} dates`);
+          if (!/\d.*Nov/u.test(dates.textContent))
+            wrong.push(`${name} says ${dates.textContent}`);
+        }
+      }
       for (const part of chip.querySelectorAll(
         "[data-mb-chip-name], [data-mb-chip-value], svg",
       )) {
         // A phone's period chip shows its value alone; the core hides the name.
         if (part.matches("[data-said]") && innerWidth < 640) continue;
+        if (datesAlone && part.matches("[data-mb-chip-value]")) continue;
         see(part, `${name} (${part.tagName})`);
         if (
           part.matches("[data-mb-chip-value]") &&
@@ -236,14 +285,105 @@ const look = (page: Page, css: string) =>
       "main [data-mb-sealed]",
     )) {
       if (element.hidden) continue;
+      // The core's own: from 1280 the period chip says it beside its dates.
+      if (
+        element.matches("[data-nothing-yet].xl\\:hidden") &&
+        innerWidth >= 1280
+      )
+        continue;
       sealed += 1;
       const name = `sealed ${element.dataset.mbPart ?? element.tagName}`;
       see(element, name);
       reach(element, name);
     }
+    const more = document.querySelector<HTMLElement>(
+      "[data-strip-more][data-mb-chip]",
+    );
+    if (more !== null) {
+      more.click();
+      await turn();
+      const clear = [
+        ...document.querySelectorAll("[data-strip-menu][open] button"),
+      ].find((each) => each.textContent.trim() === "Clear filters");
+      if (clear === undefined) wrong.push("Clear filters is not in the menu");
+      else {
+        see(clear, "Clear filters in the menu");
+        reach(clear, "Clear filters in the menu");
+      }
+      document
+        .querySelector<HTMLDialogElement>("[data-strip-menu][open]")
+        ?.close();
+      // The close is heard, and drawn, a task or two later.
+      for (let tries = 0; tries < 50; tries += 1) {
+        if (!document.querySelector("[data-strip-menu][data-mb-sealed]")) break;
+        await turn();
+      }
+    }
     scrollTo(0, 0);
-    return { words, sealed, wrong };
+    return { chips: chips.sort(), sealed, wrong };
   }, css);
+
+/**
+ * Each stylesheet that hides, adds or loses a chip or a sealed element. The
+ * pages are alike and share the stylesheets: a folded bar opens its menu under
+ * each, which one page alone takes minutes for on a busy machine.
+ */
+async function sweep(
+  pages: readonly [Page, ...Page[]],
+  chips: readonly string[],
+  /** The window has no room for the buttons before any stylesheet. */
+  short: boolean,
+) {
+  const sheets = Object.entries(hostile);
+  expect(sheets.length).toBeGreaterThan(200);
+  const swept = await Promise.all(
+    pages.map((page, at) =>
+      sweepOne(
+        page,
+        sheets.filter((_, index) => index % pages.length === at),
+        chips,
+        short,
+      ),
+    ),
+  );
+  expect(swept.reduce((all, { read }) => all + read, 0)).toBe(sheets.length);
+  expect(Object.assign({}, ...swept.map(({ beaten }) => beaten))).toEqual({});
+  return { sealed: Math.min(...swept.map(({ sealed }) => sealed)) };
+}
+
+async function sweepOne(
+  page: Page,
+  sheets: readonly (readonly [string, string])[],
+  chips: readonly string[],
+  short: boolean,
+) {
+  const plain = await look(page, "");
+  expect(plain.chips).toEqual(short ? folded(chips) : chips);
+  expect(plain.wrong).toEqual([]);
+  const beaten: Record<string, string[]> = {};
+  let read = 0;
+  for (const [name, css] of sheets) {
+    read += 1;
+    const found = await look(page, css);
+    const expected = found.chips.includes("more") ? folded(chips) : chips;
+    if (
+      found.wrong.length > 0 ||
+      found.chips.join() !== expected.join() ||
+      found.sealed !== plain.sealed
+    )
+      beaten[name] = [...found.wrong, `chips: ${found.chips.join(" ")}`];
+  }
+  return { beaten, read, sealed: plain.sealed };
+}
+
+/** As many pages as a sweep is shared by: four where each sheet opens the menu. */
+async function openFor(short: boolean, one: () => Promise<Page>) {
+  const first = await one();
+  const rest = short ? await Promise.all([one(), one(), one()]) : [];
+  return [first, ...rest] as const;
+}
+const closeAll = (pages: readonly Page[]) =>
+  Promise.all(pages.map((page) => page.close()));
 
 it.each(
   WINDOWS.flatMap((window) => [
@@ -254,31 +394,75 @@ it.each(
 )(
   "keeps every chip and sealed element readable at %i by %i in %s, in a %s row",
   async (width, height, theme, row) => {
-    const page = await open([width, height], theme, undefined, row);
+    // Beside the sidebar at 1280 the buttons are folded into one already.
+    const short = width === 1280 && row === "plain";
+    const pages = await openFor(short, () =>
+      open([width, height], theme, undefined, row),
+    );
     try {
-      const plain = await look(page, "");
-      expect(plain.words).toHaveLength(6);
+      const { sealed } = await sweep(pages, CHIPS, short);
       // The freshness, the page's notice and one in each section.
-      expect(plain.sealed).toBeGreaterThanOrEqual(4);
-      expect(plain.wrong).toEqual([]);
-      const beaten: Record<string, string[]> = {};
-      for (const [name, css] of Object.entries(hostile)) {
-        const found = await look(page, css);
-        if (
-          found.wrong.length > 0 ||
-          found.words.join() !== plain.words.join() ||
-          found.sealed !== plain.sealed
-        )
-          beaten[name] = found.wrong;
-      }
-      expect(Object.keys(hostile).length).toBeGreaterThan(200);
-      expect(beaten).toEqual({});
+      expect(sealed).toBeGreaterThanOrEqual(4);
     } finally {
-      await page.close();
+      await closeAll(pages);
     }
   },
   120_000,
 );
+
+it.each([
+  [1280, 800],
+  [375, 800],
+] as const)(
+  "keeps the period's dates, or the line that says why, on the first day of a month with three filters chosen, at %i by %i",
+  async (width, height) => {
+    const short = width === 1280;
+    const pages = await openFor(short, () =>
+      open(
+        [width, height],
+        "light",
+        undefined,
+        "plain",
+        false,
+        "&full&today=2026-12-01",
+      ),
+    );
+    const [page] = pages;
+    try {
+      expect(await page.locator("[data-mb-chip][data-stepped]").count()).toBe(
+        1,
+      );
+      // The line under the title stands in where the chip has no dates.
+      expect(await page.locator("[data-nothing-yet]").isVisible()).toBe(
+        width < 1280,
+      );
+      await sweep(pages, FULL_CHIPS, short);
+      if (short) {
+        // Also where the bar has to give up the most it can.
+        const found = await look(page, WIDE_CHIPS);
+        expect(found).toMatchObject({
+          chips: folded(FULL_CHIPS),
+          wrong: [],
+        });
+      }
+    } finally {
+      await closeAll(pages);
+    }
+  },
+  120_000,
+);
+
+it("measures the bar again under a stylesheet, and finds Clear filters in its menu", async () => {
+  const page = await open([1920, 1000]);
+  try {
+    expect((await look(page, "")).chips).toEqual(CHIPS);
+    // Else every sheet above would be read on a bar fitted without it.
+    const found = await look(page, WIDE_CHIPS);
+    expect(found).toMatchObject({ chips: folded(CHIPS), wrong: [] });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 /**
  * Whatever is wrong with the words of a withheld line and with a masked value: cut

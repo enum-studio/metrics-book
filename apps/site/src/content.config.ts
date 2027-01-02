@@ -3,6 +3,7 @@ import { defineCollection } from "astro:content";
 import { z } from "astro/zod";
 import { SOURCES, type SourceKey } from "./lib/sources";
 import { SHELVES, TOPICS } from "./lib/articles";
+import { FILMS, type FilmName } from "./lib/films";
 
 const cites = z.array(
   z.enum(SOURCES.map((s) => s.key) as [SourceKey, ...SourceKey[]]),
@@ -14,6 +15,8 @@ const related = z.array(
 // What a search result shows: a longer title or description is cut off there.
 const title = z.string().max(75);
 const description = z.string().min(70).max(200);
+/** The release a piece of news came in, such as 0.10.0. */
+const release = z.string().regex(/^\d+\.\d+\.\d+$/);
 
 // One MDX file is one page. The fields below are the parts every page of its
 // kind has, in the page's order; the text under them is the rest. A missing or
@@ -85,6 +88,74 @@ export const collections = {
       published: z.date(),
       updated: z.date().optional(),
       related,
+    }),
+  }),
+  // One month of product news. The page's parts and the words' rules are in
+  // docs/agents/site-page-types.md; only what a release already has goes in.
+  news: defineCollection({
+    loader: glob({ base: "./src/content/news", pattern: "*.yml" }),
+    schema: z.strictObject({
+      title,
+      description,
+      /** "December 2026" */
+      month: z.string(),
+      headline: z.string(),
+      lede: z.string(),
+      /** The capture of the demo under the headline, from public/shots/. */
+      lead: z.strictObject({ shot: z.string(), alt: z.string() }),
+      posted: z.date(),
+      features: z
+        .array(
+          z.strictObject({
+            id: z.string().regex(/^[a-z]+$/),
+            /** Its name in the row of links under the headline. */
+            nav: z.string().max(18),
+            title: z.tuple([z.string(), z.string()]),
+            text: z.string().max(200),
+            release,
+            show: z.union([
+              z.strictObject({
+                film: z.enum(Object.keys(FILMS) as [FilmName, ...FilmName[]]),
+                title: z.string(),
+              }),
+              z.strictObject({ shot: z.string(), alt: z.string() }),
+              /** A picture of its own in public/news/<month>/. */
+              z.strictObject({ picture: z.string(), alt: z.string() }),
+              /** A drawing NewsShow.astro knows. */
+              z.strictObject({ drawing: z.enum(["bigquery"]) }),
+            ]),
+            points: z
+              .array(
+                z.strictObject({
+                  title: z.string(),
+                  text: z.string().max(170),
+                }),
+              )
+              .min(2)
+              .max(4),
+            link: z.strictObject({ label: z.string(), href: z.string() }),
+          }),
+        )
+        .min(2)
+        .max(5),
+      more: z
+        .array(
+          z.strictObject({
+            title: z.string(),
+            text: z.string().max(170),
+            release,
+            href: z.string(),
+          }),
+        )
+        .min(3)
+        .max(6),
+      /** What somebody who upgrades has to know, when a release needs it. */
+      upgrade: z
+        .strictObject({
+          text: z.string(),
+          items: z.array(z.strictObject({ release, text: z.string() })).min(1),
+        })
+        .optional(),
     }),
   }),
   glossary: defineCollection({

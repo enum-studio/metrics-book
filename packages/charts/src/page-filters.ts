@@ -113,6 +113,13 @@ export type PageFilters = {
   dimensions: Record<string, string[]>;
   /** The period's days. One that is running ends today, which is not over. */
   range: Range;
+  /**
+   * Said where the period to date holds no complete day on this page, so
+   * `range` is the whole week, month, quarter or year before it: "January has
+   * no complete day yet, so this is December." `period` keeps the name the
+   * reader chose.
+   */
+  steppedBack?: string | undefined;
   /** The comparison range: as many whole days, or null for "none" and with `soFar`. */
   comparison: Range | null;
   /**
@@ -122,8 +129,8 @@ export type PageFilters = {
    */
   whole?: Range | undefined;
   /**
-   * The period holds no complete day yet, as on the first of a month and in
-   * `today`: it compares with nothing.
+   * The period holds no complete day yet, as in `today`, or for a block whose
+   * own source is behind: it compares with nothing.
    */
   soFar?: boolean | undefined;
   /**
@@ -179,6 +186,18 @@ type Shape = {
   step: { days: number } | { months: number; full: boolean };
 };
 
+/** The whole week, month, quarter or year before the one a shape is in. */
+function before({ start, step }: Shape): Shape {
+  const end = addDays(start, -1);
+  return "months" in step
+    ? {
+        start: addMonths(start, -step.months),
+        end,
+        step: { ...step, full: true },
+      }
+    : { start: addDays(start, -step.days), end, step };
+}
+
 function shape(period: Period, today: string, weekStart: number): Shape {
   const rolling = (length: number, end = today): Shape => ({
     start: addDays(end, 1 - length),
@@ -190,14 +209,7 @@ function shape(period: Period, today: string, weekStart: number): Shape {
     end: today,
     step: { months, full: false },
   });
-  const last = (months: number): Shape => {
-    const start = addMonths(blockStart(today, months), -months);
-    return {
-      start,
-      end: addDays(addMonths(start, months), -1),
-      step: { months, full: true },
-    };
-  };
+  const last = (months: number) => before(toDate(months));
   switch (period) {
     case "today":
       return rolling(1);
@@ -249,6 +261,42 @@ function shifted(base: Shape, compare: Exclude<Compare, "none">): Range {
   };
 }
 
+const weekDay = (weekStarts: string) =>
+  WEEK_DAYS.findIndex((day) => day === weekStarts);
+
+/** How a period to date names the one that holds a day; a week has no name. */
+const NAMES: Partial<Record<Period, (day: string) => string>> = {
+  // In English whatever the brand's locale, as the sentence around it is.
+  month_to_date: (day) =>
+    new Intl.DateTimeFormat("en-GB", {
+      month: "long",
+      timeZone: "UTC",
+    }).format(date(day)),
+  quarter_to_date: (day) =>
+    `Q${String(Math.ceil(Number(day.slice(5, 7)) / 3))}`,
+  year_to_date: (day) => day.slice(0, 4),
+};
+
+/**
+ * Why a page on a period to date covers the one before it: none of the page's
+ * days of it is complete. Undefined where it covers the period itself.
+ */
+function steppedBackWords(
+  period: Period,
+  days: DataDays,
+  weekStarts: string,
+): string | undefined {
+  const name = NAMES[period];
+  if (name === undefined && period !== "week_to_date") return undefined;
+  const { start } = shape(period, days.today, weekDay(weekStarts));
+  if (lastCompleteDay(days) >= start) return undefined;
+  const [asked, shown] =
+    name === undefined
+      ? ["This week", "last week"]
+      : [name(start), name(addDays(start, -1))];
+  return `${asked} has no complete day yet, so this is ${shown}.`;
+}
+
 /**
  * The one rule for the days of a period and of what it compares with.
  *
@@ -258,25 +306,32 @@ function shifted(base: Shape, compare: Exclude<Compare, "none">): Range {
  *   against each other, so an unfinished day never meets a whole one. A period
  *   that is over is cut the same way while a source has not brought its last
  *   days.
- * - A period without a complete day, and `today`, compares with nothing.
+ * - A week, month, quarter or year to date without a complete day, as on its
+ *   first day, is the whole one before it, compared as `last_month` is, and
+ *   a whole week with the week 52 weeks earlier, as its chart is. The
+ *   page's own day decides that, once for every block (`steppedBackWords`), so
+ *   a late source never puts one number in another month than its neighbours.
+ *   It steps back once: loads that are later still cut it as any past period.
+ * - Any other period without a complete day, and `today`, compares with nothing.
+ *
+ * `through` is the last complete day of what reads the numbers: the page, or a
+ * block whose source is behind it.
  */
 function periodRanges(
   {
     period,
     compare,
     weekStarts,
-  }: Pick<PageFilters, "period" | "compare" | "weekStarts">,
+    steppedBack,
+  }: Pick<PageFilters, "period" | "compare" | "weekStarts" | "steppedBack">,
   today: string,
   through: string,
 ): Pick<PageFilters, "range" | "comparison" | "whole"> & {
   soFar: boolean;
   through: string;
 } {
-  const base = shape(
-    period,
-    today,
-    WEEK_DAYS.findIndex((day) => day === weekStarts),
-  );
+  const named = shape(period, today, weekDay(weekStarts));
+  const base = steppedBack === undefined ? named : before(named);
   const { start, end } = base;
   const range = { start, end };
   if (period === "today" || through < start)
@@ -290,7 +345,14 @@ function periodRanges(
           step:
             "months" in base.step ? { ...base.step, full: false } : base.step,
         };
-  const comparison = compare === "none" ? null : shifted(cut, compare);
+  const comparison =
+    compare === "none"
+      ? null
+      : compare === "prior_year" &&
+          period === "week_to_date" &&
+          steppedBack !== undefined
+        ? yearEarlier(cut, "week")
+        : shifted(cut, compare);
   return {
     range,
     comparison,
@@ -310,6 +372,7 @@ export type PeriodFilters = Pick<
   | "compare"
   | "weekStarts"
   | "range"
+  | "steppedBack"
   | "comparison"
   | "whole"
   | "soFar"
@@ -633,16 +696,18 @@ export function pageFilters(
   }
   const { today, through, late, weekStarts } = context;
   const days: DataDays = { today, through, late };
+  const steppedBack = steppedBackWords(period, days, weekStarts);
   return {
     period,
     compare,
     currency,
     dimensions,
     ...periodRanges(
-      { period, compare, weekStarts },
+      { period, compare, weekStarts, steppedBack },
       today,
       lastCompleteDay(days),
     ),
+    steppedBack,
     input,
     weekStarts,
     days,
@@ -659,8 +724,9 @@ export function guideRanges(
 ): {
   range: Range;
   comparison: Range;
-  /** Its days are all complete, whatever the page's own period holds. */
+  /** Its days are its own and all complete, whatever the page's period holds. */
   whole: undefined;
+  steppedBack: undefined;
 } {
   const end = lastCompleteDay(days, metrics);
   const base: Shape = {
@@ -672,6 +738,7 @@ export function guideRanges(
     range: { start: base.start, end: base.end },
     comparison: shifted(base, "prior_year"),
     whole: undefined,
+    steppedBack: undefined,
   };
 }
 
@@ -717,8 +784,10 @@ function stepStart(value: string, grain: TrendGrain, weekStarts: string) {
   if (grain === "day") return value;
   const months = MONTHS[grain];
   if (months !== null) return blockStart(value, months);
-  const weekStart = WEEK_DAYS.findIndex((day) => day === weekStarts);
-  return addDays(value, -((date(value).getUTCDay() - weekStart + 7) % 7));
+  return addDays(
+    value,
+    -((date(value).getUTCDay() - weekDay(weekStarts) + 7) % 7),
+  );
 }
 
 /** How many steps a range touches, its first and last ones counted whole. */
@@ -759,6 +828,7 @@ type TrendPage = Pick<
   PageFilters,
   | "period"
   | "range"
+  | "steppedBack"
   | "comparison"
   | "compare"
   | "weekStarts"
@@ -1351,7 +1421,7 @@ export function pointDays(
   };
 }
 
-/** The periods that ended before today; every other one is running. */
+/** The periods that ended before today, whatever day it is. */
 const ENDED: readonly Period[] = [
   "yesterday",
   "last_month",
@@ -1359,10 +1429,17 @@ const ENDED: readonly Period[] = [
   "last_year",
 ];
 
+/** Whether the days a page covers are over; those of any other period are running. */
+const isOver = ({
+  period,
+  steppedBack,
+}: Pick<PageFilters, "period" | "steppedBack">) =>
+  steppedBack !== undefined || ENDED.includes(period);
+
 /** What says whether a step is whole: the period drawn and its last complete day. */
 export type StepPage = Pick<
   PageFilters,
-  "period" | "range" | "soFar" | "through"
+  "period" | "range" | "steppedBack" | "soFar" | "through"
 >;
 
 /**
@@ -1374,10 +1451,10 @@ export type StepPage = Pick<
 export function unfinishedStep(
   step: string,
   grain: TrendGrain,
-  { period, range, soFar = false, through }: StepPage,
+  { period, range, steppedBack, soFar = false, through }: StepPage,
 ): "running" | "cut" | null {
   const end = stepEnd(step, grain);
-  const over = ENDED.includes(period);
+  const over = isOver({ period, steppedBack });
   // Every day the period holds is complete: the step only ends after it.
   if (over && end > range.end && (through ?? range.end) >= range.end)
     return "cut";
@@ -1427,13 +1504,17 @@ function weeksBack(
   compared: Range,
   {
     period,
+    steppedBack,
     compare,
     weekStarts,
     through = range.end,
-  }: Pick<PageFilters, "period" | "compare" | "weekStarts" | "through">,
+  }: Pick<
+    PageFilters,
+    "period" | "steppedBack" | "compare" | "weekStarts" | "through"
+  >,
 ): Range | null {
   const whole =
-    ENDED.includes(period) &&
+    isOver({ period, steppedBack }) &&
     stepStart(range.start, "week", weekStarts) === range.start &&
     stepEnd(stepStart(range.end, "week", weekStarts), "week") === range.end;
   if (!whole) return compared;
@@ -1458,9 +1539,10 @@ function weeksBack(
 export function wholeSteps(
   range: Range,
   grain: TrendGrain,
-  { period, weekStarts }: Pick<PageFilters, "period" | "weekStarts">,
+  page: Pick<PageFilters, "period" | "steppedBack" | "weekStarts">,
 ): Range {
-  if (grain === "day" || !ENDED.includes(period)) return range;
+  if (grain === "day" || !isOver(page)) return range;
+  const { weekStarts } = page;
   const first = stepStart(range.start, grain, weekStarts);
   const months = MONTHS[grain];
   const start =
@@ -1469,7 +1551,7 @@ export function wholeSteps(
       : months === null
         ? addDays(first, grain === "week" ? 7 : 1)
         : addMonths(first, months);
-  const end = wholeEnd(range.end, grain, { period, weekStarts });
+  const end = wholeEnd(range.end, grain, page);
   return start <= end ? { start, end } : range;
 }
 
@@ -1477,10 +1559,10 @@ export function wholeSteps(
 function wholeEnd(
   end: string,
   grain: TrendGrain,
-  { period, weekStarts }: Pick<PageFilters, "period" | "weekStarts">,
+  page: Pick<PageFilters, "period" | "steppedBack" | "weekStarts">,
 ): string {
-  if (grain === "day" || !ENDED.includes(period)) return end;
-  const last = stepStart(end, grain, weekStarts);
+  if (grain === "day" || !isOver(page)) return end;
+  const last = stepStart(end, grain, page.weekStarts);
   return stepEnd(last, grain) <= end ? stepEnd(last, grain) : addDays(last, -1);
 }
 
@@ -1523,6 +1605,7 @@ export function sparkRanges(
     PageFilters,
     | "period"
     | "range"
+    | "steppedBack"
     | "comparison"
     | "compare"
     | "weekStarts"

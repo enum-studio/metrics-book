@@ -91,6 +91,47 @@ say "you" or "your", and at most one names a failure.
 **Button and link.** A verb and what you get: "Open the live demo", "Compare your
 costs".
 
+## Take a side
+
+A guide or a comparison has an opinion, and the opinion has facts.
+
+1. **Name our pick near the top,** and say in the same breath that we make it.
+   When Metrics Book fits the reader best, it is the pick.
+2. **Say where we are better, tool by tool.** Each point holds a fact the reader
+   can check: a price, a line in the other tool's own docs, or a test we ran and
+   how. "More flexible" is no fact. "Permissions stay outside git", with the
+   link, is one.
+3. **Say where the other tool is better,** and who should choose it. A reader who
+   finds one unfair line stops believing the rest.
+4. **Look for the counter-example before you write "none" or "only".** Then write
+   "we found none", and what you read.
+5. **Compare the price of the same job.** Metrics Book loads, builds, stores,
+   answers and shows. A BI tool often only shows, so add the loading, the tables
+   and the warehouse in front of it before you set the two prices side by side,
+   for the same people, data and questions. Then say what makes theirs cheaper.
+6. **Follow a price as it grows.** The entry price says little when the next step
+   doubles it, as a rented capacity does. Show the steps, and what forces the
+   reader up one.
+7. **Say what the reader takes on** with ours: the server, the age, what it can't
+   do yet.
+
+## Go deep in plain words
+
+Depth is what the reader learns about their own choice, never how much code or
+how many terms a page holds.
+
+- A guide to a choice has no script. Tell what you did and what happened, in
+  sentences or a small table: "We renamed one metric. The check named 52 places."
+  Code belongs in a deep dive, where the reader came to fix that very thing, and
+  there each block is as short as it can be.
+- Give each tool the same parts: what it is, why it's good, where we're better,
+  who should choose it.
+- Explain what the thing is, what to ask of any tool, how to try it and what
+  comes after the choice. That's where a thin guide stops.
+- Explain a word the first time, or leave it out: what dbt is, what a
+  capacity costs.
+- Show the product once, as a screen a colleague would open.
+
 ## What to leave out
 
 This voice goes wrong in five ways.

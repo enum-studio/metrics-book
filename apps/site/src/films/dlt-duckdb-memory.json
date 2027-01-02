@@ -1,28 +1,26 @@
 {
   "title": "Load your rows with far less memory",
   "page": "/blog/dlt-duckdb-memory/",
-  "made": "2026-12-30",
-  "about": "The same dlt load into DuckDB took 2,092 MiB and 19 seconds with the defaults, and 306 MiB and 10 seconds with two settings changed.",
+  "made": "2027-01-01",
+  "about": "The same dlt load into DuckDB peaked at 2,092 MiB on dlt 1.31 and at 424 MiB on 1.34, which sends shorter SQL statements. With one worker it was 218.",
   "steps": [
-    "A dlt load of a million made-up rows into DuckDB peaks at 2,092 MiB and takes 19 seconds.",
-    "By default dlt hands DuckDB long SQL insert statements, and your own process has to take them apart.",
-    "Two settings change that: files as jsonl, and one load worker.",
-    "The same load then peaks at 306 MiB and takes 10 seconds."
+    "A dlt load of a million made-up rows into DuckDB peaks at 2,092 MiB on dlt 1.31.",
+    "dlt hands DuckDB SQL statements of 16 MiB, and your own process has to take each one apart.",
+    "dlt 1.34 sends short statements. On an older version you set max_query_length yourself.",
+    "The same load then peaks at 424 MiB, and at 218 with one worker."
   ],
-  "note": "dlt 1.31.0 and DuckDB 1.5.6 on a Mac, 28 December 2026, made-up rows, run once each. The code is shortened.",
+  "note": "dlt 1.31.0 on 28 December 2026 and 1.34.0 on 1 January 2027, DuckDB 1.5.6, on a Mac, made-up rows, run once each. The code is shortened.",
   "still": {
     "hook": "Load with less memory",
     "art": [
       ["box", 24, 16, 250, 430, "bad", 22],
       ["text", "2,092", 149, 232, 84, "ink", "middle"],
       ["text", "MiB", 149, 296, 48, "ink", "middle"],
-      ["box", 396, 58, 150, 72, "warn", 36],
-      ["box", 480, 66, 56, 56, "ink", 28],
-      ["box", 396, 154, 150, 72, "warn", 36],
-      ["box", 480, 162, 56, 56, "ink", 28],
-      ["text", "2 settings", 476, 276, 46, "warn", "middle"],
+      ["box", 396, 120, 150, 72, "warn", 36],
+      ["box", 480, 128, 56, 56, "ink", 28],
+      ["text", "1 upgrade", 476, 276, 46, "warn", "middle"],
       ["box", 356, 310, 250, 136, "good", 22],
-      ["text", "306 MiB", 481, 398, 58, "ink", "middle"]
+      ["text", "424 MiB", 481, 398, 58, "ink", "middle"]
     ]
   },
   "scenes": [
@@ -42,7 +40,7 @@
           "cap": "A million rows peak / at 2,092 MiB",
           "lines": [
             {
-              "bad": "peak 2,092 MiB, 19 s"
+              "bad": "peak 2,092 MiB"
             }
           ],
           "hold": 0.5
@@ -53,9 +51,9 @@
       "kind": "steps",
       "beats": [
         {
-          "cap": "By default your rows / travel as long SQL text",
+          "cap": "Your rows travel / as long SQL text",
           "steps": [
-            ["dlt writes", "insert into ... values"],
+            ["dlt writes", "16 MiB in one statement"],
             ["Your process", "takes the text apart", "low"]
           ]
         }
@@ -63,21 +61,31 @@
     },
     {
       "kind": "code",
-      "title": "load.py",
+      "title": "Terminal",
       "beats": [
         {
-          "cap": "Change two settings / in your script",
+          "cap": "So upgrade to a dlt / that sends short ones",
           "lines": [
             {
-              "code": "dlt.config[\"load.workers\"] = 1"
-            },
-            {
-              "code": "pipeline.run(source,"
-            },
-            {
-              "code": "    loader_file_format=\"jsonl\")"
+              "cmd": "pip install --upgrade \"dlt[duckdb]>=1.34\""
             }
           ]
+        },
+        {
+          "cap": "On an older version, / set the length yourself",
+          "lines": [
+            "gap",
+            {
+              "dim": "in load.py"
+            },
+            {
+              "code": "destinations.duckdb("
+            },
+            {
+              "code": "  max_query_length=1024 * 1024)"
+            }
+          ],
+          "mark": ["max_query_length"]
         }
       ]
     },
@@ -88,15 +96,15 @@
         {
           "cap": "You keep the same rows / and save memory",
           "bars": [
-            ["Defaults, 19 s", 2092, "2,092", "low"],
-            ["jsonl", 660, "660", "soft"],
-            ["jsonl, 1 worker, 10 s", 306, "306", ""]
+            ["dlt 1.31", 2092, "2,092", "low"],
+            ["dlt 1.34", 424, "424", ""],
+            ["dlt 1.34, 1 worker", 218, "218", ""]
           ],
           "hold": 0.6
         }
       ]
     }
   ],
-  "end": ["Same rows, less memory", "The script and one trap are below."],
-  "seconds": 23
+  "end": ["Same rows, less memory", "The script and the other ways are below."],
+  "seconds": 28
 }

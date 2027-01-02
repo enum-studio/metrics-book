@@ -1,35 +1,216 @@
 ---
 title: "How to cut a large MCP tool response in half"
-description: "Answer with one line for each thing and a mark where the text goes on, and let the agent ask for the rest. On one dataset that took 60 KB to 30 KB."
+description: "See what Claude Code and Codex do with a large tool answer, find out which keys hold the bytes, and send an outline or a page with a way to ask for the rest."
 headline: "How to cut a large MCP tool response in half"
 lede: "Send your agent a short outline first, and let it ask for the rest by name."
 topic: AI agents
 published: 2026-12-29
+updated: 2027-01-01
 related: [glossary/mcp-server, glossary/semantic-layer, blog/mcp-server-asks-to-sign-in-again]
 ---
 
 import Bars from "../../components/article/drawings/Bars.astro";
+import Flow from "../../components/article/drawings/Flow.astro";
 
-Your tool's answer is too big for the agent. Send an outline in place of a cut at a byte count: every item once, one line each, a mark where there's more, and a way to ask for the rest by name.
+Your MCP tool's answer is too big. Claude Code says it `exceeds maximum allowed tokens` or puts it in a file, Codex cuts out the middle, or nothing is said and your agent just gets slower and vaguer.
 
-Metrics Book has an MCP tool, `get_dataset`, that tells your agent which metrics and fields it can query. The whole answer for the sales data of our sample shop is 60,172 bytes today. The outline is 29,715.
+Raising the limit is quick, and your model still has to read it all. The lasting fix is in the tool: send an outline that names every item once, with one line each and a mark where there's more. Then let the agent ask for the rest by name. For one of our tools that took an answer from 60,172 bytes to 29,715. If your answer is rows instead, send a page that says how many there are and how to get the next.
+
+## Find your case
+
+| What you see | What happened | Where to start |
+|---|---|---|
+| [`response (351378 tokens) exceeds maximum allowed tokens (25000)`](https://developers.figma.com/docs/figma-mcp-server/mcp-clients-issues/) | Over Claude Code's token limit | Shorten the answer. Raise the limit for today |
+| "Output has been saved to" and a path, in Claude Code | Over 50,000 characters, or over the token limit | The same. Your agent now has to read a file in pieces |
+| `… tokens truncated…` in the middle, in Codex | Over the model's budget. What's left of your JSON is broken | Shorten the answer |
+| The request itself fails in Claude Code | One HTTP answer over 16 MiB | Send pages or a link |
+| No message, and your agent picks the wrong item or forgets | It fits, and fills the room the agent thinks in | Look for what is sent twice |
 
 ## Check what your client does
 
-These are the limits for two clients, from their docs and source on 28 December 2026:
+These are the limits of two clients, from their docs and source. We read both on 28 December 2026, and the docs again on 1 January 2027:
 
 | Client | What happens |
 |---|---|
 | Claude Code | [Warns over 10,000 tokens](https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings). Allows 25,000 by default. Saves a text result longer than 50,000 characters to a file, and the model gets the file's path |
 | Codex 0.180.0 | Its bundled models have a budget of [10,000 tokens](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/models-manager/models.json), [plus 20%](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/utils/output-truncation/src/lib.rs), counted as [4 bytes a token](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/utils/string/src/truncate.rs). Over that, the middle is cut out |
 
-In Claude Code, `MAX_MCP_OUTPUT_TOKENS` raises the token limit but not the 50,000 characters. Your server can raise both for one tool with `anthropic/maxResultSizeChars`, up to 500,000 characters, and that holds for everyone who connects with Claude Code. Codex has [`output_token_limit`](https://developers.openai.com/codex/config-reference) per tool, which each user sets for themselves. Either way your model still has to read it all.
+So 50,000 characters and 48,000 bytes are the two numbers to stay under. Both can be raised:
 
-A 60,172-byte answer is over Claude Code's 50,000 characters and over Codex's 48,000 bytes. The outline is under both of those. We haven't counted its tokens, so we don't claim it stays under the 10,000-token warning.
+- **In Claude Code,** `MAX_MCP_OUTPUT_TOKENS` raises the token limit. This is the tip you'll find most, and it leaves the 50,000 characters as they are.
+- **In your server,** `"_meta": {"anthropic/maxResultSizeChars": 200000}` on a tool raises both for its text, up to 500,000 characters, for everyone who connects with Claude Code.
+- **In Codex,** each user can set an [`output_token_limit`](https://developers.openai.com/codex/config-reference) per tool.
+
+Use these when the answer is large because it has to be. For the rest, think about what happens next. A tool's answer stays in the conversation, and the model goes through it again at every step that follows. An answer of 15,000 tokens, read once and needed for one line, takes up that room until the conversation ends or is summarized.
+
+## See where the bytes are
+
+Save the JSON inside one real answer's text to a file, and let this script tell you which keys it is made of:
+
+```python
+import collections, json, sys
+
+sizes = collections.Counter()
+
+def walk(value, path="answer"):
+    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    sizes[path] += len(text.encode())
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            walk(inner, f"{path}.{key}")
+    elif isinstance(value, list):
+        for inner in value:
+            walk(inner, path + "[]")
+
+walk(json.load(open(sys.argv[1])))
+for path, size in sizes.most_common(15):
+    print(f"{size:>8,}  {path}")
+```
+
+Our tool is `get_dataset` in Metrics Book, which tells your agent which metrics and fields it can query. This is the whole answer for the sales data of our sample shop, shortened to the lines that matter:
+
+```text
+  60,172  answer
+  26,061  answer.dimensions
+  15,527  answer.metrics
+  12,208  answer.models
+   9,488  answer.models[].fields
+   7,131  answer.metrics[].use_instead
+   5,865  answer.dimensions[].details
+```
+
+There it was. Every field stood in the answer twice, once under its table and once in a flat list, `dimensions`, that also carried the long texts. That list alone was 26,061 of the 60,172 bytes. It was the same answer our screens get, and nobody had weighed it for an agent.
+
+Look for the same three things in yours: a list that appears twice, long texts that are only needed for one item at a time, and keys that are empty or internal.
+
+## Check that your SDK isn't sending it twice
+
+An MCP tool can answer with text and with `structuredContent` side by side. The specification [asks for both](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#structured-content), so that older clients can read the text. In the Python SDK you can get the second one without asking, because your function says what it returns. We sent the same 1,962 bytes of JSON from four small tools, on version 2.4.1:
+
+| Your tool | Text | `structuredContent` |
+|---|---|---|
+| `-> dict[str, Any]` | 1,962 | 1,962 |
+| No return type | 1,962 | None |
+| `-> str`, and you return JSON text | 2,122 | 2,457 |
+| `structured_output=False` | 1,962 | None |
+
+The third row is the sneaky one. The SDK wraps your text in `{"result": "..."}` and has to escape every quote in it. And Codex 0.180.0, by default, [shows the model the structured part](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/models.rs) in place of the text when there is one.
+
+So whatever you shorten, shorten both. If you're on version 1, look at the spaces too: 1.30.0 wrote the same answer with line breaks and indents, at 3,010 bytes.
+
+## Choose the short form that fits
+
+| Your answer is | Send first | Let the agent ask for |
+|---|---|---|
+| A description: a schema, a catalog, an API | An outline with every name once | The full text of the names it picked |
+| Rows | One page, the total count and where to go on | The next page, a filter or a sum |
+| A log or a long document | The lines that match, with their numbers | A range of lines |
+| One record with many fields | The fields most people need, and the names of the rest | Those fields |
+| A file or a picture | A [`resource_link`](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#resource-links) | The file itself |
+
+<Flow
+  caption="Two small answers in place of one large one."
+  steps={[
+    { icon: "list", name: "Outline", note: "every name, one line" },
+    { icon: "bot", name: "Your agent", note: "picks three names" },
+    { icon: "file-text", name: "The rest", note: "of those three", look: "good" },
+  ]}
+/>
+
+Resist cutting at a byte count, which is the first thing most of us reach for. The end of the list is gone, the JSON may not parse, and the agent takes what it got for everything there is. If you have to cut, cut between whole items and say so in the answer.
+
+## Write the outline and the pages
+
+This file has both, with a made-up catalog and made-up rows. The last part is a test you can keep: point it at your own largest answer.
+
+```python
+import json, re
+
+LIMIT = 40_000  # Bytes. Under both limits in the table above.
+
+def size(answer):
+    text = json.dumps(answer, separators=(",", ":"), ensure_ascii=False)
+    return len(text.encode())
+
+def outline(doc):
+    """Every name once, one sentence each, and a mark where the text goes on."""
+    fields = []
+    for name, text in doc.items():
+        first, *rest = re.split(r"(?<=\.)\s", text.strip(), maxsplit=1)
+        fields.append({"name": name, "summary": first} | ({"more": True} if rest else {}))
+    return {"fields": fields}
+
+def read(doc, names):
+    """The whole text of the names an agent picked."""
+    return {"fields": {n: doc[n] for n in names if n in doc},
+            "not_found": [n for n in names if n not in doc]}
+
+def page(rows, start=0):
+    """As many whole rows as fit, always one at least, and where to go on."""
+    end, used = start, 200  # Room for the keys around the rows.
+    while end < len(rows) and (end == start or used + size(rows[end]) + 1 <= LIMIT):
+        used += size(rows[end]) + 1
+        end += 1
+    return {"rows": rows[start:end], "total": len(rows),
+            "next": end if end < len(rows) else None}
+
+# Made up: 150 fields with long descriptions, and 2,000 rows.
+DOC = {f"orders.field_{n}": "What the field holds. " + "When it is empty, and why. " * 12
+       for n in range(1, 151)}
+ROWS = [{"order": n, "city": "Odense", "amount": n * 7} for n in range(2000)]
+
+small = outline(DOC)
+print("everything", size(DOC), "| outline", size(small), "| one field",
+      size(read(DOC, ["orders.field_7"])))
+print(read(DOC, ["orders.field_999"]))
+
+assert size(small) < LIMIT
+assert [f["name"] for f in small["fields"]] == list(DOC)  # Nothing is missing.
+assert all("more" in f or f["summary"] == DOC[f["name"]].strip()
+           for f in small["fields"])  # A cut text says so.
+assert read(DOC, ["gone"])["not_found"] == ["gone"]
+start, seen = 0, []
+while start is not None:
+    answer = page(ROWS, start)
+    assert size(answer) < LIMIT and answer["total"] == len(ROWS)
+    seen, start = seen + answer["rows"], answer["next"]
+assert seen == ROWS  # The pages add up to all rows.
+```
+
+On Python 3.11, 3.13 and 3.15 it prints:
+
+```text
+everything 55093 | outline 11004 | one field 393
+{'fields': {}, 'not_found': ['orders.field_999']}
+```
+
+We put four wrong versions in place of these functions: the first 20 fields with no mark, everything as it was, the first 500 rows with no way on, and a fixed page of 1,000 rows. The test stopped each of them.
+
+Three details are easy to miss:
+
+- **Say what you didn't find.** An agent that guessed a name should hear so. An empty answer reads as "there is nothing to know".
+- **Give rows their own `next`.** The [`nextCursor` in the specification](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination) is for lists of tools, resources and prompts. For rows, your tool needs an argument of its own, and its description has to mention it.
+- **Size a page in bytes.** Rows grow. A page of 100 rows is fine until somebody adds a comment field.
+
+If the rows can change while your agent pages through them, hand out the last row's key as `next` instead of a position, or it may skip some.
+
+## Keep what your agent needs to choose
+
+A short answer that forces a second call for every question saves you nothing. So ask of each key: does the agent need it to pick the right thing? This is what stayed in our outline:
+
+- **Each metric:** name, one sentence, other names people use, and `use_instead`, the metrics it gets mistaken for.
+- **Each field:** name, type, one sentence and other names, under its table. `"more": true` stands only on fields that have more text.
+- **How tables join,** so a query can be written straight away.
+- **How fresh the data is,** once for the whole dataset.
+- **`truncated`,** so a cut list never looks complete.
+
+`use_instead` takes the most room, 7,131 of the 12,526 bytes of metrics. We keep it, because your agent picking the wrong one of two look-alike metrics costs more than the bytes. Left out are the long explanations, what each stored value means, empty lists and the names of the underlying tables.
+
+Then tell the agent how to get more, in the tool's description. Ours says to call again with `fields` for the ones you picked.
 
 ## Compare sizes before and after
 
-These are four datasets of the sample shop from the [public demo](https://demo.metricsbook.io), open to you without a sign-in, read on 28 December 2026 on version 0.8.0. The outline is the text that `get_dataset` returns over MCP. The whole answer is what the REST route returns for the same dataset.
+These are four datasets of the sample shop from the [public demo](https://demo.metricsbook.io), read on 28 December 2026 on version 0.8.0. The outline is the text that `get_dataset` returns over MCP. The whole answer is what the REST route returns for the same dataset.
 
 | Dataset | Fields | Whole, bytes | Outline, bytes |
 |---|---|---|---|
@@ -48,112 +229,22 @@ These are four datasets of the sample shop from the [public demo](https://demo.m
   ]}
 />
 
-The whole answer lists every field twice, under its table and again in a flat list that also carries the long texts. That flat list is 26,061 of the 60,172 bytes. The outline keeps one entry per field, under its table.
+One field on demand came back in 586 bytes and three in 1,336. Even an agent that asks for all 57 fields marked `more` gets less than before: the outline and the two calls together are 56,147 bytes.
 
-## Keep what your agent needs to choose
+In tokens, OpenAI's `o200k_base` counts 14,385 for the whole sales answer and 7,094 for the outline, about 4.2 bytes a token. Claude counts in its own way, so take that as a rough guide there.
 
-A short answer that forces a second call for every question saves you nothing. So test each key: does your agent need it to choose?
+## Cut from the answer you already have
 
-- **Each metric:** name, one sentence, other names people use, and `use_instead`, the metrics it gets mistaken for and what each one shows.
-- **Each field:** name, type, one sentence and other names, under its table.
-- **How tables join,** so a query can be written straight away.
-- **How fresh the data is,** said once for the whole dataset.
-- **`truncated`,** so a cut list never looks complete.
-- **`more: true`,** only on fields that have text the outline left out.
+[Our outline function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/dataset-outline.ts) reads no data of its own. It takes the answer that was already built for this person, with access decided and hidden things removed, and only drops parts. The text on demand comes from the same answer.
 
-`use_instead` takes the most room, 7,131 of the 12,526 bytes of metrics. We keep it, because your agent picking the wrong one of two look-alike metrics costs more than the bytes.
+That leaves you one set of rules about who sees what. A field you may not see and a field that doesn't exist both end up under `not_found`. If the short form had its own query, you'd have two places to get access right.
 
-Left out: the long explanations, what each stored value means, empty lists and the names of the underlying tables.
+## Know what it costs you
 
-One table from the demo's answer:
+- **A second call.** When your agent nearly always needs the long text, send it the first time.
+- **Good first sentences.** If a field's summary leaves out what matters, the agent may never open the rest.
+- **A limit of its own.** 29,715 bytes is still a large answer. A dataset twice the size would likely need a search in front.
 
-```json
-{
-  "name": "dim_ecommerce_high_level__channels",
-  "label": "Channels",
-  "summary": "One row per channel in actuals or budgets.",
-  "fields": [
-    {
-      "primary_key": true,
-      "name": "channel",
-      "type": "text",
-      "summary": "Shared channel member for actuals and budgets."
-    }
-  ]
-}
-```
+Keep the whole answer for everything that isn't a model. Our REST route and command line still return all of it, since a screen shows it and you can filter it in a shell.
 
-## Send the rest on demand
-
-The same tool takes a `fields` list, such as `["fct_orders_base__orders.time_to_ship_in_hours"]`, up to 50 names. On the sales data, one field came back in 586 bytes and three in 1,336. All 57 fields marked `more` took two calls and 26,432 bytes. Outline and all fields together are 56,147 bytes, still less than the whole answer.
-
-Tell your agent how to get more in the tool's description, so it knows what `more` means. Ours says to call again with `fields` for the ones you picked.
-
-You can run this sample. It uses a made-up catalog of 40 fields:
-
-```python
-import json, re
-
-# A made-up catalog of 40 fields, each with a long description.
-DOC = {
-    f"orders.field_{n}": "What the field holds. " + "When it is empty, and why. " * 12
-    for n in range(1, 41)
-}
-
-def outline(doc):
-    """Every name once, one sentence each, and a mark where text goes on."""
-    fields = []
-    for name, text in doc.items():
-        first = re.split(r"(?<=\.)\s", text.strip(), maxsplit=1)
-        entry = {"name": name, "summary": first[0]}
-        if len(first) > 1:
-            entry["more"] = True
-        fields.append(entry)
-    return {"fields": fields}
-
-def read(doc, names):
-    """The whole text of the names an agent picked."""
-    return {
-        "fields": {n: doc[n] for n in names if n in doc},
-        "not_found": [n for n in names if n not in doc],
-    }
-
-def size(answer):
-    return len(json.dumps(answer, separators=(",", ":")).encode())
-
-print("everything:", size(DOC), "bytes")
-print("outline:   ", size(outline(DOC)), "bytes")
-print("one field: ", size(read(DOC, ["orders.field_7"])), "bytes")
-print(read(DOC, ["orders.field_99"]))
-```
-
-On Python 3.13 and 3.15:
-
-```text
-everything: 14672 bytes
-outline:    2923 bytes
-one field:  393 bytes
-{'fields': {}, 'not_found': ['orders.field_99']}
-```
-
-Name what was missing. On the demo, `orders.channel` comes back under `not_found`, because no table there is called that. An agent that guessed a name should hear so, in place of a silent empty answer.
-
-## Cut from the answer you have
-
-[Our outline function](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/dataset-outline.ts) reads nothing. It takes the answer that was already built for this person, with access decided and hidden things removed, and only drops parts. The text on demand comes from the same answer.
-
-That gives you one set of rules about who sees what. A field you may not see and a field that doesn't exist give the same `not_found`. If you build the short form with its own query, you have two places to get access right.
-
-## Shorten your structuredContent too
-
-An MCP tool can answer with text and with `structuredContent` side by side. Codex 0.180.0 [shows the model the structured part](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/models.rs) in place of the text when there is one. A short outline as text with the whole object beside it still fills your agent's context, so put the outline in both.
-
-## Send everything to screens and shells
-
-Send the whole answer when something other than a model reads it. Our REST route and command line still return all of it, since a screen shows it and you can filter it in a shell.
-
-Use the outline for answers that describe things. For query results with many rows, return one page and a way to get the next, or a file.
-
-An outline also leans on your first sentences. If a field's summary leaves out what matters, the agent may never open the rest. And it only buys so much room: 29,715 bytes is still a large answer, and a dataset twice the size would likely need a search step in front.
-
-The numbers here are sizes. We haven't measured whether agents pick the right metric more often with the outline, or how often they need the second call. To check yours, save one real tool answer to a file, count its bytes, and count how much of it is the same thing twice.
+What we have measured is size. We haven't measured whether agents pick the right metric more often with the outline, or how often they need the second call. If you try this, that's the number worth finding out for your own tool.

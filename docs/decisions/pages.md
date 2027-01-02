@@ -1272,9 +1272,32 @@ table on one row. The first number of one product stood 557 px down the page at
   page is for, and the subtitle is its first sentence. A PDF, a slide, Present
   and a preview have nothing to open, so there it keeps its line.
 - **Dashboard filters stand above the title.** The period and comparison come
-  first. A wide screen shows the comparison dates in the chip. Its menu gives
-  the same dates on a phone. Family tabs follow the title. A block that fills
+  first. A wide screen shows the comparison dates in the chip where the bar has
+  room. Its menu gives the same dates on a phone. Family tabs follow the title. A block that fills
   the window keeps its compact toolbar.
+- **From 1280 px the bar is one line, and it measures itself to stay one.** The
+  chips have a box of their own and the buttons stand at the right. When they do
+  not all fit, the bar gives up the least it can, in this order: the buttons'
+  words, for icons; the buttons, for one "More actions" that opens them as a menu;
+  the comparison's dates; the words "Period" and "Compare"; the period's dates.
+  On the first day of a month, when "Month to date" shows the month before, the
+  chip gives up its name there and keeps the dates.
+  Who read the page, Save, the alert, Save view, Clear filters and the page's own
+  actions are in the menu. Export and the freshness mark stay beside it. Every
+  date and name left out is in the chip's hover text, its description or its
+  list. Fixed widths were tried first and failed: with the sidebar open a 1280 px
+  window has 948 px for the bar, and the room chips need depends on their words.
+  So the bar reads its own height at a step (`bar-fit.ts`) and takes the first
+  step with the fewest lines, before the page is painted. The same room gives the
+  same bar, so nothing flickers between two. Three short values beside "+ Filter"
+  fit at 1280 px; more, or long ones, wrap, and then it gives up only what saves a
+  line. The page's name in a bar that sticks shows only in room that is left, so
+  scrolling moves nothing. It measures again when the window, the sidebar, a chip
+  or a button changes, never for a size a project's stylesheet gives the page.
+  What it leaves out is not drawn, rather than hidden, so a chip that is there
+  keeps its words (`filter-chips.css`). A layout that asks for words (`labels:
+  words`) keeps its buttons. One that puts the bar in a row of boxes, has a middle
+  group or lets it scroll keeps its own width.
 - **An entity page is titled with the entity's name.** The page's name stands above
   it and leads to the page whose block links to this one, if the reader may open
   that page.
@@ -1609,9 +1632,37 @@ today's orders beside it.
 - **The reader's rights play no part.** The day follows every source, also one the
   reader may not see, so two readers never get different numbers. Only the date
   leaves, and only for metrics of datasets they may see (`threat_model.md`).
-- **No complete day yet.** Today, and a period on its first day, show the day so far
-  and compare nothing. The filter bar says so beside its dates. Below 1280 px it has no
-  room for them, so one line under the page's title says it.
+- **No complete day yet.** `today` shows the day so far and compares nothing. The filter
+  bar says so beside its dates. Below 1280 px it has no room for them, so one line under
+  the page's title says it.
+- **A period to date with no complete day is the one before it** (1 January 2027). On the
+  1st, Month to date covered today alone: balances read 0, rates had no value, and a page
+  that opens on it looked broken to every reader until the next load. Week, month, quarter
+  and year to date now cover the whole week, month, quarter or year before, compared as
+  `last_month` is, until the page's last complete day lies in the period. The chip keeps
+  the name the reader chose and shows the dates covered. Its tooltip, the filters a PDF,
+  slide or picture names, and the `Period:` line of Markdown and `get_page` say why:
+  "January has no complete day yet, so this is December." Below 1280 px the chip has no
+  room for its dates, so the line under the page's title says it, whatever the page
+  compares with. A page with no period chip says it there at every width. The line is
+  sealed from a project's stylesheet. A block kept in Your space and an answer of Ask AI
+  have no chip either, and say it beside their numbers. `steppedBack` on the page's filters holds those words, in English on
+  every project, as the rest of the app is.
+  - Under `prior_year` a whole week meets the week 52 weeks earlier, so the tile, its
+    sparkline and its chart set the same days against it.
+  - An app's declared read goes by the same days, those its datasets are loaded to, and
+    its answer's `period.stepped_back` holds the sentence.
+  - The page's own day (`days.through`) decides, once, so every block covers the same
+    period. A source that is later than the page's ends its own changes early inside that
+    period, as on any other day, and never moves one tile to another month.
+  - It steps back once. Where the loads are so late that the period before is not complete
+    either, that period is cut as `last_month` is.
+  - We did not end the number yesterday all month long: a reader who asks for this month
+    expects today in it as soon as there is a day to compare it with.
+  - A rule by the calendar alone ("on the 1st") would leave the page empty on the 2nd when
+    a load fails, so the rule asks what is loaded.
+  - This stops being right if sources load through the day and readers open a page on the
+    1st to watch the month begin. `today` is for that now.
 - **A resource that yields nothing at all counts as not read.** It may have asked
   nobody. A pipeline that looked and knows its file is still current yields an empty
   page (`docs/standards/pipelines.md`). Guessing here would call a day complete
@@ -1653,12 +1704,15 @@ today beside a gap without it would show three numbers that do not add up.
 - **The actual's sources decide the day.** A plan is written ahead, so when it was last
   loaded says nothing about the days it is for. A late plan holds nothing back, also
   where the block shows the gap without its actual.
-- **No complete day yet.** On a period's first day, and in `today`, the plan and the gap
-  are empty and the block says there is no complete day to compare. A tile of the metric
-  itself shows the day so far. A table keeps its rows and their actuals so far, leaves the
-  plan and the gap out of its queries and draws their cells empty: a table with no rows on
-  the first of every month reads as broken. A map, pivot or statement with a plan in it is
-  empty that day. A trend with a `window` ends on the day before.
+- **No complete day yet.** In `today`, and where the actual's own source has brought no day
+  of the page's period, the plan and the gap are empty and the block says there is no
+  complete day to compare. A tile of the metric itself shows the day so far. A table keeps
+  its rows and their actuals so far, leaves the plan and the gap out of its queries and
+  draws their cells empty: a table with no rows reads as broken. A map, pivot or statement
+  with a plan in it is empty then. A trend with a `window` ends on the last complete day.
+  A period to date on its first day is no such case since 1 January 2027: it covers the
+  period before (the decision above), so its actual and its plan are both whole. This stops
+  being right when that decision does.
 - **A period that is over does not change** once all its days are loaded. It asks the same
   queries as before.
 - **What keeps its own days.** A block with `period: false`, a waterfall and an explained
@@ -1928,3 +1982,42 @@ numbers of two teams side by side under one heading may answer no question.
 
 Stops being right when one page needs to compare values of a filter that other
 pages take one at a time. The option then belongs on the page's entry.
+
+## A block that waits shows the outline of what is coming
+
+Decided 1 January 2027.
+
+A reader clicked through places on a map whose pages are drawn by a script. The
+panel showed a title over an empty white box for about 40 seconds: the script's
+frame is blank until it draws, and its questions had met the query limit and
+waited without a word. Nobody could tell that from a broken page.
+
+- **One outline for each kind of block** (`apps/web/src/pages/blocks/skeleton.tsx`):
+  tiles, a table, a line, bars, a bridge, a map, a pivot, a statement, a card, a list,
+  text, and a plain one for a project's own drawing. They are made of the kit's
+  `mb-loading`, take their number of tiles, columns and rows from the block's
+  inputs, and have the height the block will have, so the page does not move
+  when the numbers arrive. To an export, a preview and a screen reader an
+  outline is the loading line it replaces. Screens outside pages keep that line.
+- **A drawing's frame is covered until it shows something.** The frame says so
+  once its document holds words, a picture, a mark or a loading shape of its
+  own. A box with nothing in it does not count. A script may send this message
+  itself: it only takes the outline off its own frame. The outline comes back
+  only when the frame starts again empty, never over a drawing that stands.
+- **A wait for a limit is said, with the seconds left.** "Busy, trying again in
+  8 seconds." stands on the outline, or on the drawing when it shows something.
+  When the last try is refused the failure box takes the outline's place, with
+  Try again. A drawing that stands stays, with a line that some numbers did not
+  arrive and the same button. Both lines go to a screen reader through a region
+  that is there before its words.
+- **A drawing's own words come first.** When its questions fail and it shows
+  nothing within half a second, the page says that it could not read its numbers.
+  Those words stand over the frame, which stays drawn and unseen: a hidden frame runs
+  no animation frames and counts nothing in it as visible. So a script that says why
+  later, or asks again and draws, takes the page's words away.
+- **A drawing that closes asks nothing more.** Its questions are cancelled, and
+  so are those that wait for their next try.
+
+The limit itself: [reports.md](reports.md), a 429 on a query.
+
+Stops being right when pages arrive with their numbers and nothing waits.

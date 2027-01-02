@@ -97,12 +97,17 @@ function meant(
   return written === undefined
     ? undefined
     : PERIODS.find((period) => {
-        const { range } = pageFilters(
+        const { range, steppedBack } = pageFilters(
           [{ name, kind: "period" }],
           { [name]: period },
           { ...days, weekStarts },
         );
-        return range.start === written.start && range.end === written.end;
+        // On a month's first day both names cover December: `last_month` says it.
+        return (
+          steppedBack === undefined &&
+          range.start === written.start &&
+          range.end === written.end
+        );
       });
 }
 

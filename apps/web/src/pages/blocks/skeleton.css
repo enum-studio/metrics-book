@@ -1,0 +1,275 @@
+/* A waiting block: the outline of what is coming, in the kit's shimmer
+   (packages/kit/kit.css, mb-loading), which holds still under reduced motion.
+   Each shape has the height its block will have, so nothing moves when the
+   numbers arrive. */
+.block-skeleton {
+  position: relative;
+  overflow: hidden;
+  min-inline-size: 0;
+}
+
+.skeleton-bones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mb-space-3);
+  block-size: 100%;
+}
+
+.bone {
+  flex: none;
+  min-block-size: 0;
+  block-size: 0.75rem;
+}
+
+.bone-title {
+  block-size: 1rem;
+  inline-size: 40%;
+}
+
+.bone-label {
+  inline-size: 55%;
+}
+
+.bone-value {
+  block-size: 1.5rem;
+  inline-size: 40%;
+}
+
+.bone-change {
+  inline-size: 30%;
+}
+
+.bone-text:nth-child(even) {
+  inline-size: 86%;
+}
+
+.bone-text:last-child:not(:first-child, .skeleton-item > *) {
+  inline-size: 62%;
+}
+
+/* A tile's bones stand in the tile's own box, which has its own gap. */
+.mb-kpi > .bone,
+[data-skeleton="tile"] .bone {
+  margin-block: var(--mb-space-1);
+}
+
+[data-skeleton="tile"] > .skeleton-bones {
+  gap: var(--mb-space-1);
+}
+
+/* Tables: a head, then the rows, divided as the table divides them. */
+.skeleton-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(
+      calc(var(--columns) - 1),
+      minmax(0, 1fr)
+    );
+  align-items: center;
+  gap: var(--mb-space-5);
+  block-size: 2.25rem;
+  padding-inline: var(--mb-space-3);
+  border-block-end: 1px solid var(--mb-border);
+}
+
+.skeleton-row > .bone:not(:first-child) {
+  inline-size: 60%;
+  justify-self: end;
+}
+
+.skeleton-row:first-child > .bone {
+  block-size: 0.5rem;
+}
+
+.skeleton-row:nth-child(3n) > .bone:first-child {
+  inline-size: 72%;
+}
+
+.skeleton-row:nth-child(3n + 2) > .bone:first-child {
+  inline-size: 88%;
+}
+
+[data-skeleton="pivot"] .skeleton-row {
+  gap: var(--mb-space-1);
+}
+
+[data-skeleton="pivot"] .skeleton-row > .bone:not(:first-child) {
+  block-size: 1.75rem;
+  inline-size: 100%;
+}
+
+/* A trend has its chart's own height (charts/line.tsx, h-72). */
+[data-skeleton="trend"],
+[data-skeleton="bridge"] {
+  block-size: 18rem;
+}
+
+.bone-line {
+  flex: 1;
+  min-block-size: 0;
+  clip-path: polygon(
+    0 74%,
+    14% 58%,
+    28% 66%,
+    42% 40%,
+    56% 50%,
+    70% 26%,
+    84% 34%,
+    100% 10%,
+    100% 16%,
+    84% 40%,
+    70% 32%,
+    56% 56%,
+    42% 46%,
+    28% 72%,
+    14% 64%,
+    0 80%
+  );
+}
+
+.skeleton-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-block-start: var(--mb-space-2);
+  border-block-start: 1px solid var(--mb-border);
+}
+
+.bone-tick {
+  block-size: 0.5rem;
+  inline-size: 2.5rem;
+}
+
+.skeleton-bar,
+.skeleton-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: center;
+  gap: var(--mb-space-4);
+}
+
+.bone-name {
+  inline-size: 80%;
+}
+
+.bone-bar {
+  block-size: 1.25rem;
+}
+
+.skeleton-bar:nth-child(2) > .bone-bar {
+  inline-size: 78%;
+}
+
+.skeleton-bar:nth-child(3) > .bone-bar {
+  inline-size: 60%;
+}
+
+.skeleton-bar:nth-child(4) > .bone-bar {
+  inline-size: 44%;
+}
+
+.skeleton-bar:nth-child(n + 5) > .bone-bar {
+  inline-size: 30%;
+}
+
+/* A bridge: a whole bar at each end, and the steps between them. */
+[data-skeleton="bridge"] > .skeleton-bones {
+  flex-direction: row;
+  align-items: flex-start;
+  border-block-end: 1px solid var(--mb-border);
+}
+
+.bone-step {
+  flex: 1;
+  block-size: 22%;
+  margin-block-start: 2.5rem;
+}
+
+.bone-step:nth-child(3n) {
+  block-size: 14%;
+  margin-block-start: 5rem;
+}
+
+.bone-step:nth-child(3n + 1) {
+  margin-block-start: 4rem;
+}
+
+.bone-step:is(:first-child, :last-child) {
+  block-size: auto;
+  align-self: stretch;
+  margin-block-start: 3rem;
+}
+
+.bone-step:last-child {
+  margin-block-start: 1.5rem;
+}
+
+/* A map has the height of the street map (map/city.css). */
+[data-skeleton="map"] {
+  block-size: clamp(32rem, 82svh, 46rem);
+}
+
+@media (min-width: 64rem) {
+  [data-skeleton="map"] {
+    block-size: clamp(34rem, 78vh, 54rem);
+  }
+}
+
+.bone-map,
+.bone-fill {
+  flex: 1;
+  border-radius: var(--mb-radius-card);
+}
+
+/* Without a height of its own, a shape of the project's own takes what a
+   drawing takes (custom/index.tsx). */
+[data-skeleton="block"] {
+  block-size: 20rem;
+}
+
+.page-skeleton-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--density-gap, var(--mb-space-5));
+}
+
+/* Over a drawing's frame, where it stands, until the drawing shows something.
+   It takes no click and no room. */
+.frame-cover {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  pointer-events: none;
+}
+
+.frame-cover button {
+  pointer-events: auto;
+}
+
+/* Why a drawing shows nothing, over its frame. */
+.frame-says {
+  block-size: 100%;
+  overflow: auto;
+}
+
+/* Why a block waits longer than it should, over its outline or its drawing. */
+.busy-line {
+  position: absolute;
+  inset-block-start: var(--mb-space-2);
+  inset-inline-end: var(--mb-space-2);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--mb-space-2);
+  max-inline-size: calc(100% - 2 * var(--mb-space-2));
+  margin: 0;
+  padding: var(--mb-space-1) var(--mb-space-3);
+  border: 1px solid var(--mb-border);
+  border-radius: var(--mb-radius-control);
+  background: var(--mb-surface);
+  color: var(--mb-ink-secondary);
+  font-size: var(--mb-type-meta);
+}
+
+/* A tile is too small to lay a line over. */
+[data-skeleton="tile"] .busy-line {
+  position: static;
+}

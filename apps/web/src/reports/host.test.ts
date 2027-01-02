@@ -24,6 +24,101 @@ it("asks a limited query once more after its Retry-After and returns that answer
   expect(query).toHaveBeenCalledTimes(2);
 });
 
+/** What a page hears of a question held back by a limit. */
+const heard = () => {
+  const said: (string | number)[] = [];
+  return {
+    said,
+    watch: {
+      waits(ms: number) {
+        said.push(ms);
+        return () => {
+          said.push("over");
+        };
+      },
+      refused(error: ApiError) {
+        said.push(error.status);
+      },
+    },
+  };
+};
+
+it("tells the page of a wait at once and of its end", async () => {
+  vi.useFakeTimers();
+  const { said, watch } = heard();
+  const query = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(limited())
+    .mockResolvedValueOnce("rows");
+  const answer = retryQuery(query, new AbortController().signal, watch);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(said).toEqual([5000]);
+  await vi.advanceTimersByTimeAsync(5000);
+  await expect(answer).resolves.toBe("rows");
+  expect(said).toEqual([5000, "over"]);
+});
+
+it("tells the page when the last try is refused too, and not of any other failure", async () => {
+  vi.useFakeTimers();
+  const { said, watch } = heard();
+  const refused = retryQuery(
+    () => Promise.reject(limited()),
+    new AbortController().signal,
+    watch,
+  ).catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await refused).toMatchObject({ code: "rate_limited", status: 429 });
+  expect(said).toEqual([5000, "over", 429]);
+  const other = heard();
+  await expect(
+    retryQuery(
+      () => Promise.reject(new ApiError(403, "forbidden", "No.")),
+      new AbortController().signal,
+      other.watch,
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(other.said).toEqual([]);
+});
+
+it("never sends a waiting question again once its drawing is gone", async () => {
+  vi.useFakeTimers();
+  const { said, watch } = heard();
+  const body = { error: "rate_limited", message: "Rate limited." };
+  const post = vi.spyOn(api, "POST").mockImplementation(() =>
+    Promise.resolve({
+      data: undefined,
+      error: body,
+      response: new Response(JSON.stringify(body), {
+        status: 429,
+        headers: { "Retry-After": "8" },
+      }),
+    }),
+  );
+  const closed = new AbortController();
+  const backend = createBackend(undefined, undefined, watch);
+  const asked = Array.from({ length: 12 }, () =>
+    backend
+      .submitQuery(pagedRequest({ page: 1, pageSize: 10 }), closed.signal)
+      .catch((error: unknown) => error),
+  );
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(post).toHaveBeenCalledTimes(12);
+  expect(said).toEqual(Array(12).fill(8000));
+  closed.abort();
+  await Promise.all(asked);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(post).toHaveBeenCalledTimes(12);
+  expect(said.slice(12)).toEqual(Array(12).fill("over"));
+  // One already closed when its refusal arrives does not wait at all.
+  const late = retryQuery(
+    () => Promise.reject(limited()),
+    closed.signal,
+    watch,
+  ).catch((error: unknown) => error);
+  await late;
+  expect(said).toHaveLength(24);
+});
+
 it("carries the api's refusal across the frame bridge with its own message", async () => {
   const body = {
     error: "unavailable",

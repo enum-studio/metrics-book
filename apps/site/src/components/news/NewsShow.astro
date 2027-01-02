@@ -1,0 +1,94 @@
+---
+// The large picture of one piece of news: a film, a capture of the demo, a
+// picture of its own or a drawing.
+import type { CollectionEntry } from "astro:content";
+import Flow from "../article/drawings/Flow.astro";
+import FilmPlayer from "../product/FilmPlayer.astro";
+import Shot from "../product/Shot.astro";
+
+interface Props {
+  /** The page's file name, such as "december-2026". */
+  month: string;
+  show: CollectionEntry<"news">["data"]["features"][number]["show"];
+}
+
+const { month, show } = Astro.props;
+const picture = "picture" in show ? `/news/${month}/${show.picture}` : "";
+---
+
+{"film" in show && <FilmPlayer film={show.film} title={show.title} />}
+{
+  "shot" in show && (
+    <div class="frame" data-glow="read">
+      <Shot shot={show.shot} alt={show.alt} whole />
+    </div>
+  )
+}
+{
+  "picture" in show && (
+    <picture>
+      <source media="(max-width: 639px)" srcset={`${picture}-phone.webp`} />
+      <img src={`${picture}.webp`} width="2200" height="1240" loading="lazy" decoding="async" alt={show.alt} />
+    </picture>
+  )
+}
+{
+  "drawing" in show && (
+    <div class="frame drawing" data-glow="build">
+      <Flow
+        caption="BigQuery bills the first two steps. Your server answers every question."
+        steps={[
+          { icon: "cloud", name: "BigQuery", note: "builds the tables" },
+          { icon: "table", name: "Finished tables", note: "are copied" },
+          { icon: "server", name: "Your server", note: "answers from DuckDB", look: "good" },
+          { icon: "users", name: "People and agents", note: "ask all day", look: "good" },
+        ]}
+      />
+    </div>
+  )
+}
+
+<style>
+  .frame {
+    padding: clamp(1rem, 4vw, 3.5rem);
+  }
+  .drawing :global(figure) {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .drawing :global(.good .tile) {
+    background: var(--surface);
+  }
+  .drawing :global(figcaption) {
+    margin-top: var(--space-7);
+    font-size: var(--type-body);
+    text-align: center;
+  }
+  @media (min-width: 960px) {
+    .drawing {
+      padding-block: var(--space-10, 6rem);
+    }
+    .drawing :global(.tile) {
+      width: 104px;
+      height: 104px;
+      border-radius: 28px;
+    }
+    .drawing :global(.tile svg) {
+      width: 48px;
+      height: 48px;
+    }
+    .drawing :global(.words b) {
+      font-size: var(--type-title);
+    }
+    .drawing :global(.words small) {
+      font-size: var(--type-body);
+    }
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-sheet);
+  }
+</style>

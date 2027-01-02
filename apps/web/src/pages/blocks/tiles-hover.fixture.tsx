@@ -31,7 +31,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  */
 const LONG = location.hash === "#long";
 // Fixed there, so its period has complete days to compare on any date.
-const TODAY = LONG ? "2026-11-24" : new Date().toISOString().slice(0, 10);
+// Days inside a month, so the answers seeded here are those the page asks for.
+const TODAY = LONG ? "2026-11-24" : "2026-11-20";
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const SHELL: Shell = {
   days: DAYS,

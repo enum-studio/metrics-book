@@ -1,93 +1,116 @@
 {
-  "title": "Check what Superset restores from git",
+  "title": "Rename one metric and see what it breaks",
   "page": "/blog/bi-as-code-tools/",
-  "made": "2026-12-30",
-  "about": "Superset 6.1.0 answers OK when you import a committed dashboard with overwrite, but the changed metric and chart title stay as they were.",
+  "made": "2026-12-31",
+  "about": "One renamed metric in a sample shop breaks 21 files. A good check names each of them before the change is live.",
   "steps": [
-    "You commit a Superset dashboard export, then change its metric to SUM(amount) + 1 and a chart title on screen.",
-    "You import the committed export with overwrite, and Superset answers OK.",
-    "The metric is still SUM(amount) + 1 and the title is still Changed on screen.",
-    "An assets export sent to the assets import put both back. It also writes over what's on screen."
+    "You ask your agent to rename the net sales metric.",
+    "The old name is still used in 21 files: 11 pages, 3 files of metrics, 2 yearly goals, 2 forms, an alert, the menu and a guide to names.",
+    "The check stops the change and names each of the 52 places with its line.",
+    "Your agent fixes them, and you read one proposal. Do the same test on any BI as code tool."
   ],
-  "note": "We ran this on Superset 6.1.0 with a test database. The commands are shortened.",
+  "note": "We ran this on 31 December 2026 with Metrics Book 0.9.1 and its sample shop. The lines are shortened.",
   "still": {
-    "hook": "Check what git brings back",
+    "hook": "Break one metric on purpose",
     "art": [
-      ["text", "in git", 0, 42, 46, "soft", "start"],
-      ["box", 0, 62, 520, 100],
-      ["mono", "SUM(amount)", 34, 132, 58, "ink"],
-      ["arrow", 130, 180, 130, 268],
-      ["text", "import: OK", 190, 240, 50, "good", "start"],
-      ["text", "on screen", 640, 300, 46, "soft", "end"],
-      ["box", 0, 320, 640, 120],
-      ["mono", "SUM(amount) + 1", 30, 400, 56, "ink"],
-      ["ring", 519, 382, 92, 54]
+      ["arrow", 200, 230, 345, 90, "soft"],
+      ["arrow", 200, 230, 345, 230, "soft"],
+      ["arrow", 200, 230, 345, 370, "soft"],
+      ["tile", "tag", 110, 230, 160, "warn"],
+      ["tile", "file-text", 410, 85, 108, "bad"],
+      ["tile", "target", 410, 230, 108, "bad"],
+      ["tile", "bell", 410, 375, 108, "bad"],
+      ["text", "11 pages", 485, 102, 44, "", "start"],
+      ["text", "2 goals", 485, 247, 44, "", "start"],
+      ["text", "1 alert", 485, 392, 44, "", "start"]
     ]
   },
   "scenes": [
     {
       "kind": "code",
-      "title": "Superset 6.1.0",
+      "title": "Your repository",
       "beats": [
         {
-          "cap": "You commit a dashboard, / then edit it on screen",
+          "cap": "Your agent renames / one metric",
           "lines": [
             {
-              "dim": "# committed: SUM(amount)"
+              "bad": "- metric total_net_sales_excl_vat"
             },
             {
-              "dim": "# then edited on screen"
+              "good": "+ metric net_sales"
             }
           ]
-        },
-        {
-          "cap": "You import your file, / with overwrite",
-          "lines": [
-            "gap",
-            {
-              "code": "POST /dashboard/import/  overwrite=true"
-            },
-            {
-              "out": "{'message': 'OK'}"
-            }
-          ],
-          "mark": ["'OK'"]
-        },
-        {
-          "cap": "You get OK, but the edits / stay on screen",
-          "lines": [
-            "gap",
-            {
-              "out": "SUM(amount) + 1"
-            },
-            {
-              "out": "Changed on screen"
-            }
-          ],
-          "bad": ["SUM(amount) + 1", "Changed on screen"],
-          "hold": 0.5
         }
       ]
     },
     {
       "kind": "table",
-      "title": "After each import",
-      "head": ["", "Dashboard", "Assets"],
+      "title": "Files that still use the old name",
+      "head": ["Where", "Files"],
       "beats": [
         {
-          "cap": "Commit your assets export / to get both back",
+          "cap": "Your reports still / use the old name",
           "rows": [
-            ["Metric", "SUM + 1", "SUM"],
-            ["Title", "Changed", "Revenue"]
+            ["Pages", "11"],
+            ["Other metrics", "3"]
           ],
-          "mark": ["SUM", "Revenue"]
+          "bad": ["11"]
         },
         {
-          "cap": "It also writes over / your screen edits"
+          "cap": "So do your goals, / forms and alert",
+          "rows": [
+            ["Goals", "2"],
+            ["Forms", "2"],
+            ["Alert", "1"]
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "code",
+      "title": "The check",
+      "beats": [
+        {
+          "cap": "A good check stops it / and names each line",
+          "lines": [
+            {
+              "cmd": "mb check"
+            },
+            {
+              "out": "pages/management/overview.yml:22"
+            },
+            {
+              "out": "goals/2027.yml:8"
+            },
+            {
+              "out": "alerts/net_sales_down.yml:2"
+            },
+            {
+              "bad": "52 places in 21 files"
+            }
+          ],
+          "mark": ["52 places"]
+        }
+      ]
+    },
+    {
+      "kind": "steps",
+      "title": "One review",
+      "beats": [
+        {
+          "cap": "Your agent fixes them, / and you approve once",
+          "steps": [
+            ["Fix", "52 places"],
+            ["Approve", "you", "good"],
+            ["Live", "", "good"]
+          ]
+        },
+        {
+          "cap": "Try this on any tool / before you choose it"
         }
       ]
     }
   ],
-  "end": ["Keep your BI in git", "One pick per team, in the post."],
-  "seconds": 22
+  "end": ["Break one metric on purpose", "Read on for eleven tools compared"],
+  "seconds": 26
 }

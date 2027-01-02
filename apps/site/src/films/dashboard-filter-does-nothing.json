@@ -9,7 +9,7 @@
     "The filter only picks the days with a Danish order, and counts all of that day's spend.",
     "Split by country: Denmark 300 plus Germany 300 is 600, but the total is 500."
   ],
-  "note": "A made-up shop, run in DuckDB 1.5.6 and 2.0.1 by the script in the post. The route runs through a shared calendar with joins that filter both ways.",
+  "note": "A made-up shop, run in DuckDB 1.5.6 and 2.0.1 by the query in the post. The route runs through a shared calendar with joins that filter both ways.",
   "still": {
     "hook": "Make your filters add up",
     "art": [

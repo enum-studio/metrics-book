@@ -3,11 +3,14 @@ import { LoaderCircle } from "lucide-react";
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
+  useState,
   type ReactNode,
 } from "react";
 import { accountQueryReference } from "../api/account-reference";
 import { ApiError } from "../api/client";
+import { queryRetryDelay } from "../api/query-retry";
 
 /**
  * Told of each state that stands where content would, so what holds it knows
@@ -90,6 +93,72 @@ export function Loading({ what }: { what: string }) {
       Loading {what}
     </p>
   );
+}
+
+/** What a screen reader hears while a limit holds a question back. */
+export const BUSY = "Busy, trying again soon.";
+
+/**
+ * Why a wait is long: a limit was reached, and when the next try goes out.
+ * `until` is that moment, in the clock of Date.now(). A screen reader hears it
+ * once, not every second, from the live region this stands in. `told` is for one
+ * that stands in none: its caller says `BUSY` in a region of its own.
+ */
+export function BusyLine({
+  until,
+  told = false,
+}: {
+  until: number;
+  told?: boolean;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const tick = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(tick);
+    };
+  }, [until]);
+  const left = Math.ceil((until - now) / 1000);
+  return (
+    <p data-busy className="busy-line">
+      {!told && <span className="sr-only">{BUSY}</span>}
+      <span aria-hidden="true">
+        {left > 0
+          ? `Busy, trying again in ${String(left)} ${left === 1 ? "second" : "seconds"}.`
+          : "Busy, trying again now."}
+      </span>
+    </p>
+  );
+}
+
+/** The reads a part waits for, as React Query hands them out. */
+export type Waits = readonly {
+  failureCount: number;
+  failureReason: unknown;
+}[];
+
+/** Says so when one of these reads was refused for a limit and is asked again. */
+export function BusyReads({ waits }: { waits: Waits }) {
+  const waiting = waits.find(
+    ({ failureReason }) =>
+      failureReason instanceof ApiError && failureReason.status === 429,
+  );
+  return waiting === undefined ? null : (
+    // One more refusal is one more wait, counted from when it came.
+    <BusyRead
+      key={waiting.failureCount}
+      refusals={waiting.failureCount}
+      error={waiting.failureReason}
+    />
+  );
+}
+
+function BusyRead({ refusals, error }: { refusals: number; error: unknown }) {
+  const [until] = useState(() => Date.now() + queryRetryDelay(refusals, error));
+  return <BusyLine until={until} />;
 }
 
 /**

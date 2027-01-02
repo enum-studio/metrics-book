@@ -1,37 +1,48 @@
 ---
 title: "How to ask Claude Code and Codex for your sales numbers"
-description: "One command connects a coding agent to your team's metrics. We asked Claude Code and Codex the same question and got the same eight rows, to the euro."
+description: "Connect a coding agent to your team's metrics, ask for sales in words, and get the same figure as the report. With steps for Power BI, Tableau and Looker."
 headline: "How to ask Claude Code and Codex for your sales numbers"
 lede: "Connect your coding agent to your team's metrics and ask for sales in words."
 topic: AI agents
 featured: true
 published: 2027-01-03
-related: [glossary/semantic-layer, blog/llm-wrong-numbers-return-ids, blog/mcp-tool-response-too-large]
+related: [glossary/semantic-layer, blog/llm-wrong-numbers-return-ids, blog/semantic-layer-for-ai-agents]
 ---
 
+import Flow from "../../components/article/drawings/Flow.astro";
 import Talk from "../../components/article/drawings/Talk.astro";
 
-You already work in Claude Code or Codex, and you can ask it for sales the way you ask it about code. It needs one connection, to a server that knows what your team means by "net sales".
+Your team has questions no dashboard was built for, and the person who could answer them is busy until Thursday. You can ask Claude Code or Codex instead, in your own words, and have a table in about half a minute.
 
-[Metrics Book](/ask/mcp/), our open-source BI platform, is such a server.
+It works when the agent can look up what your company means by "net sales". You connect it once to a server that knows, and it asks that server for the figures. [Metrics Book](/ask/mcp/), our open-source BI platform, has such a server built in. Power BI, Tableau and Looker now have one too, and the steps for those are further down.
 
-## Connect your agent to the demo
+## See what your team can ask
 
-Try it now on the public demo, which holds a made-up shop and needs no sign-in:
+These are questions for the sample shop in our demo. Yours will have other names in them.
+
+| Who asks | The question | What they'd do without it |
+|---|---|---|
+| A marketer, before the weekly meeting | "Net sales last month by channel, against the year before?" | Export two reports and join them by hand |
+| A buyer | "Which product categories have the highest return rate this year?" | Ask the data team |
+| A founder, writing to investors | "What exactly is in our net sales?" | Guess, or search old messages |
+| A developer, halfway through a change | "How many orders last month came from the app?" | Write SQL and hope for the right filters |
+
+The developer gains the most from having it in a coding agent. The figure arrives in the window where the work is, and the agent can use it at once: in a pull request, a slide or a test.
+
+## Try it on the demo first
+
+The public demo holds a made-up shop and needs no sign-in. Run the line for your agent in a terminal:
 
 ```bash
 claude mcp add --transport http metrics-book-demo https://demo.metricsbook.io/api/mcp
-```
-
-```bash
 codex mcp add metrics-book-demo --url https://demo.metricsbook.io/api/mcp
 ```
 
-The first adds the server for the folder you're in. The second prints a registration error at the end, because Codex tries to sign you in and the demo has no sign-in. The server is added all the same. Then ask in your own words.
+Claude Code adds the server to the folder you're in, and with `--scope user` to all of them. Codex adds it for every folder. Then start your agent and type a question.
 
-## Ask both agents the same question
+## Compare two agents on one question
 
-On 29 December 2026 we gave each of them this, and nothing else:
+On 29 December 2026 we gave both agents this, and nothing else:
 
 > What were our net sales last month by channel, and how is that against the year before?
 
@@ -49,11 +60,17 @@ Claude Code (with Sonnet) and Codex 0.160.0 (with GPT-6.1-Sol) wrote different t
 | Referral | €13,075 | €12,814 | +2.0% |
 | **Total** | **€442,643** | **€429,226** | **+3.1%** |
 
-Each row is rounded to whole euros, so the rows add up to a euro or two off the total.
+Each row is rounded to whole euros, so the rows add up to a euro or two off the total. The demo's data moves on every day, so ask for November 2026 by name to compare. Later refunds can still change it a little.
 
-That's one question, asked once in each, so read it as one test and not a promise. It shows what was settled for them: whether VAT is in, whether a refund counts, and on which day.
+The report agreed as well. On the same day, the demo's [Management overview](https://demo.metricsbook.io/pages/management/overview) showed €442.6k for November. That's the part your team will notice: nobody has to ask whose number is right.
 
-## See how your question becomes a table
+It's one question, asked once in each, so read it as one test and no promise.
+
+## Follow your question to the answer
+
+An agent that gets a database and a question has to make a dozen small decisions. Does VAT count? Is a refund taken off on the day it's paid, or on the day of the order? What about test orders and gift cards? Two agents will decide differently, and so will one agent on two days. Each answer looks fine on its own.
+
+With a metrics server, your team has already decided. The agent's job is to find the right metric and ask for it:
 
 <Talk
   caption="Your agent names the metric, and the server writes the SQL."
@@ -67,31 +84,80 @@ That's one question, asked once in each, so read it as one test and not a promis
   ]}
 />
 
-Both agents read the metric's definition, and which channels and dates it can be split by, before they wrote a query. The definition says that net sales is what customers paid for items after sale prices, discounts and refunds, and that shipping, VAT, gift cards, cancelled orders and test orders are left out.
+1. **It searches.** Your words, "net sales by channel", bring back the metrics that could fit, each with one sentence on what it is.
+2. **It reads the definition.** Net sales is what customers paid for items, after sale prices, discounts and refunds. Left out are shipping, VAT, gift cards, cancelled orders and test orders.
+3. **It asks for the metric by name,** and says what to split it by and for which days. The server turns that into SQL, the same way it does for a report.
+4. **It writes your answer.** The words are the agent's. The figures come from the server.
 
-Both leave the SQL to the server. They write a short query that names the metric and what to split it by, and the server turns that into SQL. That's why your figure is also the one in the report: on the same day, the demo's [Management overview](https://demo.metricsbook.io/pages/management/overview) showed €442.6k for November. The demo's data moves on every day, so your figures will differ a little.
+The definition also carries a warning, under "Watch out": a refund counts on the day of the order, so a recent month can still shrink. Both agents passed that on without being told to. Write such a line once, and everyone who asks gets it.
 
-Both also warned about the same thing without being told to. A refund counts on the day of the order, so November can still shrink. That line stands in the metric's own text, under "Watch out".
+## Watch it choose between two meanings
 
-## Ask for something your data lacks
+"What is our return rate?" has two honest answers, the share of items and the share of money. We asked Claude Code. It answered 7.8% of items, said how that's counted, and named the other metric in case we meant money.
 
-We also asked Claude Code how many subscribers cancelled last month. The shop has no subscriptions. It searched three times and answered:
+It also left out November and December. Customers of this shop have 60 days to send something back, so recent months always read too low. That rule stands in the metric's text as well.
+
+Then we asked how many subscribers cancelled last month. The shop has no subscriptions. Claude Code searched three times and answered:
 
 > I couldn't answer this. The metrics catalog has no subscriber or subscription data.
 
-It had found a cancellation rate for orders, said that this was a different number, and offered to look that up if we meant orders.
+It had found a cancellation rate for orders, and said that this was a different number. An agent with only tables to look at might have counted something.
 
 ## Check these before you share a table
 
-- **Your first query may well be refused.** Claude Code got the form of the query wrong once in the sales question and three times when we asked for the return rate. Codex got it wrong twice. Each time the server said what was wrong and the agent tried again. You wait a little longer. The whole sales answer took Claude Code 33 seconds.
-- **Read which "channel" you got.** The shop also records whether an order came from the web or a store. Both agents picked the marketing channel and said so. Read that line before you paste the table anywhere.
-- **Say which month you mean.** Both took November, the last whole month. If you ask about the current month, also ask what date the figures run to.
+- **Read which split you got.** The shop records a marketing channel, and also whether an order came from the web or a store. Both agents picked the marketing channel and said so. That line is easy to lose when you paste a table into a slide.
+- **Say which month you mean.** Both took November, the last whole month. If you ask about the running month, also ask up to which day the figures go.
+- **Be careful with the reasons.** The server supplies the figures, and the agent supplies the "because". It wrote that a fall in untracked visits might come from tracking. Treat that as an idea to check.
+- **Expect a refused query or two.** The agent writes its request in a small query language it may not know well. Claude Code got the form wrong once in the sales question and three times for the return rate, and Codex twice. The server said what was wrong, and the agent tried again. The whole sales answer took Claude Code 33 seconds.
+- **Ask for a file when the table is long.** Your agent reads the first page of a long answer, and can download the rest as a CSV. [A long table is a poor fit for a chat](/blog/mcp-tool-response-too-large/).
+- **Know where the rows go.** What the agent reads, it sends to the company behind its model. Use the plan your company has approved for its own data.
 
-## Connect your agent to your own numbers
+## Set it up for your team
 
-1. Get a Metrics Book running: [the first steps](/docs/). On a server it needs a sign-in provider and an access rule that names you. On your laptop, `mb dev up` prints the address, which starts with `http://localhost`.
-2. Take the two commands above with that address, ending in `/api/mcp`. In Claude Code, type `/mcp`, pick the server and choose Authenticate. In Codex, run `codex mcp login <name>`.
-3. Sign in the way your company does. Your agent then sees what you may see, and nothing more.
-4. Ask for a number you know by heart. If it's off, ask your agent for the definition it used. The difference is usually in there.
+<Flow
+  caption="Who does what. Only the last step is for everyone."
+  steps={[
+    { icon: "file-text", name: "Define", note: "the data team writes ten metrics" },
+    { icon: "key", name: "Give access", note: "an admin says who sees what" },
+    { icon: "message-square", name: "Connect", note: "each person signs in once", look: "good" },
+  ]}
+/>
 
-Claude on the web, ChatGPT and Cursor can connect to a server too. The web apps can't reach a server on your laptop. [The guide](/docs/guides/connecting-mcp/) has the steps for each. Your agent can't change a definition through the connection. That's a change in git, which a person on your team reviews.
+1. **Get a Metrics Book running.** [The first steps](/docs/quickstart/) start one on your laptop with sample data, and `mb dev up` prints the address for your agent. For a team it runs [on a server](/docs/deploy/) with your company's sign-in.
+2. **Start with the ten numbers people ask for most.** For each one, write what it is, what's left out and how it can mislead. Your agent reads this text, so it's worth more than a hundred bare names.
+3. **Connect.** Use the two commands above with your own address, ending in `/api/mcp`. In Claude Code, type `/mcp`, pick the server and choose Authenticate. In Codex, run `codex mcp login <name>`.
+4. **Sign in the way your company does.** Your agent then sees what you may see, and nothing more. It can't change a definition either. That's a change in git, which a person on your team reviews.
+5. **Ask for a number you know by heart.** If it's off, ask your agent which definition it used. The difference is usually in there.
+
+To save colleagues the command, run it with `--scope project` and commit the `.mcp.json` it writes. Claude Code then offers the server to everyone who opens the project, and each person signs in as themselves.
+
+People who never open a terminal can use Claude on the web, or ChatGPT on a [Business, Enterprise or Edu plan](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Those run on the internet and can't reach a server on your laptop, so they need the one your team runs. [The guide](/docs/guides/connecting-mcp/) has the steps for each app.
+
+## Do the same with Power BI, Tableau or Looker
+
+Each has an official server now. We read their docs on 1 January 2027 and haven't run these three ourselves.
+
+| Tool | Address for your agent | What you need first |
+|---|---|---|
+| Power BI | [Fabric IQ](https://learn.microsoft.com/en-us/fabric/iq/connectors/fabric-iq-mcp), `https://fabriciq.svc.cloud.microsoft/v1/mcp/fabriciq` | A work account. An agent without an app of its own in Microsoft Entra needs one registered, and an admin may have to approve it. Your tenant's region must support all Fabric workloads. No Fabric capacity needed |
+| Tableau Cloud | [Hosted Tableau MCP](https://tableau.github.io/tableau-mcp/docs/hosted-tableau-mcp), `https://mcp.tableau.com` | Your own sign-in. For Tableau Server, you host it yourself |
+| Looker | [Looker-managed MCP](https://docs.cloud.google.com/looker/docs/mcp), your Looker address plus `/mcp` | An admin turns on the tools and your agent. Claude Code needs the client ID from your admin and `--callback-port 8080`. Google must host your Looker, and it's still a preview. If you host Looker yourself, use Google's MCP Toolbox |
+
+All three pass on the signed-in person's rights. The connection is the easy half. These habits decide whether the answers are any good, in any tool:
+
+- **Ask for measures, and leave raw columns alone.** In Power BI the agent writes the DAX query itself. It can use your measure `[Net Sales]`, or add up a column and forget the refunds. Put "use existing measures, say which one" in the instructions your project gives the agent.
+- **Write the descriptions.** Fill in the description of every measure the agent may pick. An empty one leaves it guessing from the name.
+- **Hide what nobody should use.** Three measures called Sales, Sales_new and Sales_final are a coin toss for an agent, and for your colleagues too.
+- **Keep one source for each number.** When two datasets both hold sales, the agent can pick either, and won't know there was a choice.
+
+## Skip the shortcut of a bare database
+
+A popular setup gives the agent a read-only login to the warehouse and lets it write the SQL. For exploring tables it's quick and useful. For numbers that go into a meeting, it moves every definition into the agent's head, and that head is new in each session. [Two queries can both run, look right and disagree](/blog/two-right-numbers-one-wrong-query/).
+
+Pasting your definitions into the project's instructions helps while the list is short. Then somebody changes the report and forgets the file, and you have two truths again. [The guide to semantic layers for agents](/blog/semantic-layer-for-ai-agents/) compares the tools that keep them in one place.
+
+## Test it before your team relies on it
+
+Write down five questions with answers you've checked in a report. Name the month in each, and take one that's old enough for refunds to have settled. Include one that your data can't answer. Ask each in a new session, so the agent can't copy from its last answer, and do it again when you change a definition or switch models.
+
+Three things should hold: the figure matches, the agent names the metric it used, and the impossible question gets a plain no. If a figure is off, fix the metric's description before you touch the prompt. The next person will ask in other words, and the description is what they'll have in common.

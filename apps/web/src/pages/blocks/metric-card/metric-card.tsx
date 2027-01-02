@@ -27,12 +27,12 @@ import {
   type Owners,
 } from "../../../catalog/metric/ownership";
 import { accountQueryReference } from "../../../api/account-reference";
-import { Loading } from "../../../shell/states";
 import { sentence } from "../../../shell/text";
 import { BlockEmpty, BlockFailure } from "../state";
 import { ShowAll } from "../show-all";
 import { metricRef, type BlockProps } from "../types";
 import { PreviewIdentity } from "../../preview-context";
+import { BlockSkeleton } from "../skeleton";
 
 export type CardMetric = Pick<
   Metric,
@@ -304,9 +304,18 @@ function Card({
     tree.data === undefined ||
     (readsAccount && me.data === undefined)
   )
-    return <Loading what="the metric documentation" />;
+    return (
+      <BlockSkeleton
+        what="the metric documentation"
+        shape="card"
+        waits={[detail, tree]}
+      />
+    );
   const ownership = readsOwners ? owners.data : null;
-  if (ownership === undefined) return <Loading what="metric ownership" />;
+  if (ownership === undefined)
+    return (
+      <BlockSkeleton what="metric ownership" shape="card" waits={[owners]} />
+    );
   return (
     <MetricCardContent
       key={detail.data.name}

@@ -1,42 +1,33 @@
 ---
 title: "Why two correct measures go wrong in one query"
-description: "Give each measure its own list of days, so rent and sales both come out right. See why generated SQL mixes them up, and when two measures may share."
+description: "Rent is right alone, sales are right alone, and together one is wrong. Tell the four causes apart by the size of the error, and fix each one in SQL."
 headline: "Why two correct measures go wrong in one query"
 lede: "Get the same figures when you ask for two measures at once."
 topic: Metrics
 published: 2026-12-29
-related: [blog/full-join-loses-total, glossary/fan-out, blog/dashboard-filter-does-nothing]
+updated: 2027-01-01
+related: [blog/full-join-loses-total, glossary/fan-out, blog/same-total-on-every-row]
 ---
 
-import Flow from "../../components/article/drawings/Flow.astro";
+import Days from "../../components/article/drawings/Days.astro";
 
-You ask a tool for two measures at once, and one comes out wrong, with no error. The tool may have worked out the filtered days once and used that list for both. Give each measure its own list.
+You check rent, and it's right. You check sales, and they're right. You put both in one query, and one of them changes, with no error. The two measures count different things, and the query pushed them through one shared list of rows.
 
-<Flow
-  caption="How your second measure can change."
-  steps={[
-    { icon: "message-square", name: "You ask", note: "for two measures" },
-    { icon: "list", name: "One list of days", note: "built once" },
-    { icon: "circle-x", name: "One figure", note: "comes out wrong", look: "bad" },
-  ]}
-/>
+The fix is the same whether you write the SQL or a tool does: let each measure work out its own rows, down to one line per shop or per month, and only then put the results side by side. Which way your number is off tells you what was shared.
 
-Try it on a made-up shop that pays rent per day and has sales. **Rent** is added up over the days a contract is in force. **Sales to date** is all sales up to the last day you're looking at. Filtered to shop A, each is correct alone:
+## Read the size of the error
 
-| You ask for | rent | sales to date |
+| What happens to the number | What was shared | Go to |
 |---|---|---|
-| rent only | 150 | |
-| sales to date only | | 2,100 |
-| sales to date, then rent | 60 | 2,100 |
-| rent, then sales to date | 150 | 600 |
+| It's two, three or more times too high | The rows. A join repeated them | [Repeated rows](#rows-that-get-repeated) |
+| It's too low, and both numbers may be | The rows. A join dropped the ones without a partner | [Dropped rows](#rows-that-get-dropped) |
+| It's too low, as if the other measure's condition applied to it | A filter meant for one of them | [One filter for both](#one-filter-for-both) |
+| A different number is wrong when you swap the two | A list of days or customers, built for the first one | [A shared list](#see-how-a-tool-shares-a-list) |
+| It's empty on a few rows | Nothing. It was joined too early | [When a total turns into NULL](/blog/full-join-loses-total/) |
 
-When you ask for both, the order of your columns decides which figure changes.
+## Take a shop that pays rent and sells
 
-## See how one list gets built
-
-Both measures need to know which days are left after your filter, and they get there by different routes. For rent, a day counts when shop A's rent is in force. For sales, a day counts when shop A sold something.
-
-The data, made up, for DuckDB (1.5.6 and 2.0.1 give the same answers):
+Here is a made-up example with three shops and ten days. Rent is agreed per day, for a stretch of days. Sales happen on single days.
 
 ```sql
 create table rent as from (values ('A', 1, 5, 30), ('B', 1, 10, 20), ('C', 3, 4, 10))
@@ -46,7 +37,97 @@ create table sales as from (values ('A', 2, 200), ('A', 4, 400), ('A', 9, 1500),
 create table days as select range as day from range(1, 11);
 ```
 
-A generator of SQL that sees one filter and two measures can save work by building "the days left" once and reading it twice. If it builds that list the way the first measure needs it, you get this:
+Shop A pays 30 a day from day 1 to day 5, so its **rent** is 150. It sold for 200, 400 and 1,500, so its **sales to date**, everything up to the last day you look at, are 2,100. Those are the two right answers for shop A, and the ones to keep in mind below.
+
+## See how a join spoils it
+
+### Rows that get repeated
+
+Both tables have a shop, so you join them on it:
+
+```sql
+select sum(per_day * (last_day - first_day + 1)) as rent, sum(amount) as sales
+from rent join sales using (shop)
+where shop = 'A';
+```
+
+Sales are right, 2,100. Rent is 450, three times too high. Shop A has one lease and three sales, so the lease stands on three rows and is added three times. This is a [fan-out](/glossary/fan-out/), and the error is a whole multiple as long as you look at one shop.
+
+`sum(distinct ...)` is the popular way out, and here it gives 150. It's luck. Give shop A a second lease, days 6 to 10 at the same 30, and its rent is 300. `sum(distinct ...)` still says 150, because it takes two equal amounts for one.
+
+### Rows that get dropped
+
+You see that a sale has a day, so you match the day too:
+
+```sql
+select sum(per_day) as rent, sum(amount) as sales
+from rent join sales on sales.shop = rent.shop
+  and sales.day between first_day and last_day
+where rent.shop = 'A';
+```
+
+Now both are wrong: rent is 60 and sales are 600. The join keeps only days that have a lease and a sale. That's days 2 and 4. Three days of rent are lost because nothing was sold, and the sale of 1,500 on day 9 is lost because the lease had ended.
+
+<Days
+  caption="The days each number needs for shop A. A join keeps only the days in both."
+  labels={["1", "2", "3", "4", "5", "6", "7", "8", "9"]}
+  rows={[
+    { name: "Rent", days: ["full", "full", "full", "full", "full", "none", "none", "none", "none"] },
+    { name: "Sales", days: ["none", "full", "none", "full", "none", "none", "none", "none", "full"] },
+    { name: "In both", days: ["none", "full", "none", "full", "none", "none", "none", "none", "none"] },
+  ]}
+/>
+
+### One filter for both
+
+The same happens without a join. You want large sales, from 400 up, beside all sales, and write `where amount >= 400`. The condition was meant for the first number and hits both, so all sales come out as 1,900. Attach it to the measure it belongs to:
+
+```sql
+select sum(amount) filter (where amount >= 400) as large_sales,
+       sum(amount) as all_sales
+from sales
+where shop = 'A';
+```
+
+That gives 1,900 and 2,100. Where your database has no `filter`, write `sum(case when amount >= 400 then amount end)`.
+
+## Add up first, then join
+
+For numbers from two tables, bring each one to the level of your report before they meet:
+
+```sql
+with
+  r as (select shop, sum(per_day * (last_day - first_day + 1)) as rent from rent group by shop),
+  s as (select shop, sum(amount) as sales from sales group by shop)
+select shop, rent, sales
+from r full join s using (shop)
+order by shop;
+```
+
+| shop | rent | sales |
+|---|---|---|
+| A | 150 | 2,100 |
+| B | 200 | 100 |
+| C | 20 | NULL |
+
+Each shop has one line in each list, so nothing can repeat. The `full join` keeps shop C, which has rent and no sales. If you add a third list or a total, [the order of the joins matters](/blog/full-join-loses-total/).
+
+If you write your own SQL, this is most of what you need. The next cause is harder to see, because every measure in the query looks fine by itself.
+
+## See how a tool shares a list
+
+Many teams don't write this SQL any more. They pick measures in a BI tool, or an AI agent asks a semantic layer, and a generator writes the query. Then you can meet a stranger version, where the order of your columns decides which number is wrong. Filtered to shop A:
+
+| You ask for | rent | sales to date |
+|---|---|---|
+| rent only | 150 | |
+| sales to date only | | 2,100 |
+| sales to date, then rent | 60 | 2,100 |
+| rent, then sales to date | 150 | 600 |
+
+Both measures look at the days, and both have to know which days are left once you filter to shop A. They find out by different routes. For rent, a day counts when shop A's lease is running. For sales, a day counts when shop A sold something.
+
+A generator that sees one filter and two measures can save work: it builds "the days that are left" once, and reads the list twice. That's a sensible thing to do, and it's correct as long as both measures would have built the same list. Here they wouldn't. Whoever comes first builds it:
 
 ```sql
 -- sales first: the days are the days with a sale
@@ -59,12 +140,12 @@ select
    where shop = 'A') as rent;
 ```
 
-You get 2100 and 60. Rent was charged on five days, and only two of them had a sale.
+You get 2,100 and 60. The list holds days 2, 4 and 9. The lease was running on two of them, so two days of rent are charged instead of five.
 
-Put rent first and the list becomes the days of the lease:
+Put rent first, and the list becomes the days of the lease:
 
 ```sql
--- rent first: the days are the days with a rent
+-- rent first: the days are the days with a lease
 with left_days as (
   select distinct d.day from days d join rent r
     on d.day between r.first_day and r.last_day where r.shop = 'A'
@@ -77,13 +158,13 @@ select
      and day <= (select max(day) from left_days)) as sales_to_date;
 ```
 
-You get 150 and 600: sales to date now stop at day 5. Each query is valid, and each reads well in your review, since one measure in it is correct.
+You get 150 and 600. The last day on the list is day 5, so the sale on day 9 is cut off.
 
-You can get worse variants. A shop with a rent and no sales, like shop C, gets no rent at all in the first query. A metric defined as rent plus sales to date inherits the mistake in one number: 2,160 where it should be 2,250.
+We wrote these two by hand to show what happens. Each is valid SQL, and each reads well in a review, because one of its two numbers is correct. A shop with a lease and no sales, like shop C, gets no rent at all in the first one. And a metric defined as rent plus sales to date hides the fault inside one number: 2,160 instead of 2,250.
 
-## Give each measure its own list
+### Give each measure its own list
 
-Let each measure work out its own days, then put the answers side by side:
+The repair is one more list:
 
 ```sql
 with sale_days as (select distinct day from sales where shop = 'A'),
@@ -98,37 +179,48 @@ select
      and day <= (select max(day) from sale_days)) as sales_to_date;
 ```
 
-You get 150 and 2100, in either order.
-
-## See where we met it
-
-We use [anfra](https://github.com/holistics/anfra), an open-source semantic layer: you ask for measures and it writes the SQL. It lets a measure choose which joins it uses, with `with_relationships`.
-
-With its newer compiler, v2, we found that two measures that count the same thing by different joins shared one list, built by the first one's joins. We saw it on versions 0.28.0 and 0.29.0, and it holds in 0.30.0, the version we ship today.
-
-We [reported it](https://github.com/holistics/anfra/issues/267). It was open with no linked fix when we last looked, on 28 December 2026, and 0.30.0 was the newest stable release.
-
-Any SQL generator your team uses can make this mistake. Reusing a filtered list is a sensible optimisation, and it's correct as long as every measure reaches the list the same way. The mistake is keying the list on the filter and the table, and leaving out the joins.
+You get 150 and 2,100, in either order. You can't edit the SQL of a tool like this, but you can ask for one measure at a time and join the answers yourself.
 
 ## Know when two measures can share
 
-Here's the rule we apply, in words you can use with any tool:
+Splitting every query would be slow and rarely needed. These rules are about the list of days or shops, and not about the join. In SQL you write yourself, still add up each table first, as above:
 
-- **Same route, share.** For every field that filters or splits the query, both measures get from that field to what they count by the same joins.
-- **No list, share.** A filter that only travels from the one side of a join to the many side narrows the rows directly. Every measure sees that correctly.
-- **Different routes, separate queries.** Ask for one measure at a time, or in groups that agree, and join the results on your split columns. A [full join can lose your totals](/blog/full-join-loses-total/) if you do it in the wrong order.
-- **Both routes inside one measure, leave it unbuilt.** Splitting queries can't help. Define the parts as two measures and add them in your report.
+- **Same route, share.** For every field you filter or split by, both measures get from that field to what they count by the same joins.
+- **No list, share.** A filter that goes from the one side of a join to the many side, such as from a shop to its sales, just removes rows from each table. No list is needed, so there's none to mix up.
+- **Different routes, separate queries.** Ask for one measure at a time, or in groups that agree, and join the results.
+- **Both routes inside one measure, define two.** Splitting queries can't help a metric that holds both. Make the parts two measures, ask for them apart, and add them in the report.
 
-This is separate from [fan-out](/glossary/fan-out/), where a join multiplies rows. Here you have no duplicated rows. Rows are missing, and they're missing for one measure because of another.
+## Find out what your tool does
 
-### Check your own tool in minutes
+Each tool has its own answer to two measures from two tables. This is what their documentation says:
 
-Take two measures that reach the same table by different joins, filter on something both pass through, and run each alone, then both in each order. All your figures should agree.
+| Tool | What it does | What that covers |
+|---|---|---|
+| Looker | [Symmetric aggregates](https://docs.cloud.google.com/looker/docs/best-practices/understanding-symmetric-aggregates) count each row once, even when a join repeats it, as long as the primary key and the join are set up right | Repeated rows |
+| Cube | [Adds up each table in a subquery of its own](https://docs.cube.dev/docs/data-modeling/multi-fact-views), then joins the results | Repeated and dropped rows |
+| dbt's semantic layer | [Refuses joins that would repeat rows](https://docs.getdbt.com/docs/build/join-logic), and joins fact tables with full outer joins | Repeated and dropped rows |
 
-Use a filter that actually narrows the result, since with all rows kept the two lists may be identical and hide the bug.
+We haven't run them. Cube's page says each table's subquery applies the filters itself, which should rule out a shared list. The other two pages don't mention one, so that's the part to try. You can find out for your own tool in a few minutes.
 
-## Catch it before the query runs
+### Ask four times
 
-In Metrics Book, [a few hundred lines](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/shared-lists.ts) work out each measure's routes before a query is run. A page reads clashing measures in separate queries. If you or an AI agent writes a query that mixes them, it's refused with `measures_not_together`, and the answer lists which measures to ask for together.
+1. **Pick two measures that reach the same table by different joins,** such as customers with an order and customers with a support ticket.
+2. **Filter on something both pass through,** such as one month or one shop.
+3. **Ask four times:** the first alone, the second alone, both, and both in the other order.
+4. **Compare.** Each measure should have one value in all of its three answers.
 
-It splits more than it needs to, for instance two measures with different conditions on the same table, which anfra answers correctly today. You pay one more query for each split. A measure whose definition we can't read gets you a warning rather than a refusal, so we don't block questions that may well be fine. Once a release with a fix is pinned, the check can go.
+Do all four. For our shop B, the query with rent first gives 200 and 100, and both are right: its lease covers every day, so the shared list does no harm. Only the other order gives it away, with a rent of 20. For the same reason, pick a filter that really narrows things down. If every customer is left, the two lists are the same, and the fault stays hidden.
+
+Changing the order of the columns is no repair either. It moves the mistake to the other number.
+
+## See where we met it
+
+Metrics Book, the open-source BI platform we make, uses [anfra](https://github.com/holistics/anfra) for its metrics. It's an open-source semantic layer: you ask for measures and it writes the SQL. A measure can name the joins it uses, and so two measures can reach the same table by two routes.
+
+We found that two such measures shared one list on versions 0.28.0 to 0.30.0, and [reported it](https://github.com/holistics/anfra/issues/267) on 23 December 2026. The maintainers fixed it within a week, and the fix is part of [version 0.32.0](https://github.com/holistics/anfra/releases/tag/v0.32.0), released on 31 December. We haven't tested that version yet. If you run an older one, upgrade, and then ask your four questions again.
+
+Metrics Book 0.10.0 still uses 0.30.0, with [a check of our own](https://github.com/enum-studio/metrics-book/blob/v0.10.0/apps/api/src/services/shared-lists.ts) in front of it. A page asks for clashing measures in separate queries. A direct question from you or an AI agent is refused, and the refusal lists which measures to ask for together. The check is careful: it splits some pairs that would have been right, and each split costs one more query. When it can't read how a measure is defined, it answers with a warning instead.
+
+## Make it a habit in your team
+
+When somebody adds a measure to a report, have them compare it with the same measure asked alone. It takes a minute, nobody has to read SQL, and most of the causes above can show up in it. A measure that holds both routes is wrong even alone, so check its parts instead. For the numbers your team lives by, write that comparison down as a test, with both orders in it.

@@ -6,12 +6,15 @@ lede: "Serve your own city's street map from Postgres, with your visitors talkin
 topic: Postgres and Node.js
 featured: true
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/postgres-has-anything-changed, blog/postgres-connection-crashes-node, blog/docker-build-cache-fills-disk]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-If your map covers a few cities, you can serve it yourself. A street map tile is a small file with an address made of three numbers, zoom, column and row. The streets of a city like Lisbon take a few hundred of them, and a Postgres table with that address as its key can serve them. It works without an API key, and no other company sees which streets your visitors looked at.
+Your app shows points on a map, and the streets under them come from a map service. You pay for each view, or you depend on a key and on terms that can change. The service also sees which streets your visitors look at. If your map covers a few cities, you can serve it yourself from the Postgres you already run.
+
+It's less work than it sounds. The streets of central Lisbon are 280 small files, 10.5 MB in all. Two short scripts cut them out of a free map of the world and serve them, and a free library draws them in the browser. You need no key, and no other server hears from your visitors.
 
 <Flow
   caption="Your whole chain, from the planet file to the browser."
@@ -23,18 +26,60 @@ If your map covers a few cities, you can serve it yourself. A street map tile is
   ]}
 />
 
-The data comes from [Protomaps](https://docs.protomaps.com/basemaps/downloads), which builds OpenStreetMap into one file of the whole planet every day, in a format called PMTiles. You read only the parts you need, with HTTP range requests.
+## Check that this fits your map
 
-## See how big your city is
+| What you need | What fits |
+|---|---|
+| A few cities, in an app that has Postgres | This page |
+| A few cities, on a site without a database | The same cut as one file, [read by the browser](https://docs.protomaps.com/pmtiles/maplibre) |
+| A country or more | That file in object storage. Keep gigabytes out of your app's database |
+| Your own areas or routes, which change daily | A tile server such as [Martin](https://maplibre.org/martin/), on top of PostGIS |
+| Address search, directions, satellite pictures | Another service or program. Tiles are only the drawing |
+| One small page with few visitors | A hosted map, if its terms suit you |
 
-This script reads the archive's header, then the directories that lead to your tiles. It counts them and their bytes, and fetches one tile to check. Change the four bounds to your city.
+If you have a plain file server and nothing to protect, the file is simpler than a table. Postgres pays off when your app already has one. The map then sits behind the same sign-in and the same connection, and no new volume or container comes with it.
+
+## Know what a tile is
+
+A web map is cut into squares, called tiles. At zoom 0, one tile holds the whole world. Each step closer cuts every tile into four, so zoom 1 has 4 tiles and zoom 14 has 268 million. A tile's address is three numbers: zoom, column and row. The browser works out which ones it needs for the part of the map on the screen, and asks for those.
+
+Older maps sent a picture for each tile. These are vector tiles: they hold the lines and names themselves, and the browser draws them. So you can change the colours or the language without new tiles, and the map stays sharp at every size. The detail ends at zoom 15 here. If you go closer, MapLibre enlarges what it has.
+
+That makes a city small. You skip the rest of the world, and a city's box needs only a handful of tiles at most zooms.
+
+The data is [OpenStreetMap](https://www.openstreetmap.org/copyright). [Protomaps](https://docs.protomaps.com/basemaps/downloads) turns it into one file of the whole planet every day, 140 GB in our last look. You leave most of that where it is. The file has a table of contents, and a web server can send just the bytes you ask for. So you read the contents, find your tiles, and fetch those.
+
+## Make one table
+
+```sql
+create table map_tile (
+  version text,
+  z smallint,
+  x int,
+  y int,
+  data bytea not null,
+  primary key (version, z, x, y)
+);
+-- The tiles are gzip already, so Postgres shouldn't try to compress them.
+alter table map_tile alter column data set storage external;
+```
+
+The `version` belongs to the address. A tile at `/tiles/v1/14/7775/6278` never changes, so a browser may keep it for a year. When you load a new map you call it `v2`, and the browsers fetch new addresses. Using a name twice would leave people with old streets, and the primary key refuses the name that's in use.
+
+## Cut your city out
+
+This script counts your city's tiles. Give it a version name, and it stores them too. Change the four bounds at the top, which you can read off [openstreetmap.org/export](https://www.openstreetmap.org/export), and put your app's name in the `User-Agent`.
+
+<CodeFold file="cut.py">
 
 ```python
-import datetime, math, urllib.request
+import datetime, math, sys, urllib.request
 from functools import cache
+import psycopg
 from pmtiles.tile import deserialize_directory, deserialize_header, find_tile, zxy_to_tileid
 
 WEST, SOUTH, EAST, NORTH = -9.23, 38.69, -9.09, 38.80  # Lisbon
+ZOOMS = range(11, 16)
 day = datetime.date.today() - datetime.timedelta(days=2)
 URL = f"https://build.protomaps.com/{day:%Y%m%d}.pmtiles"
 requests = []
@@ -70,24 +115,58 @@ def column(lon, z):
 def row(lat, z):
     return int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2**z)
 
-total = blobs = size = 0
-for z in range(11, 16):
-    found = [entry(z, x, y)
+tiles = {}  # (z, x, y) and where its bytes lie in the big file
+for z in ZOOMS:
+    found = {(z, x, y): e
              for x in range(column(WEST, z), column(EAST, z) + 1)
-             for y in range(row(NORTH, z), row(SOUTH, z) + 1)]
-    unique = {e.offset: e.length for e in found if e}
-    total, blobs, size = total + len(found), blobs + len(unique), size + sum(unique.values())
-    print(f"zoom {z}: {len(found):3} tiles, {sum(unique.values()) / 1e6:.1f} MB")
-print(f"{total} tiles, {blobs} different, {size / 1e6:.1f} MB")
+             for y in range(row(NORTH, z), row(SOUTH, z) + 1)
+             if (e := entry(z, x, y))}
+    tiles |= found
+    size = sum({e.offset: e.length for e in found.values()}.values())
+    print(f"zoom {z}: {len(found):3} tiles, {size / 1e6:.1f} MB")
 
-one = entry(15, column(-9.1393, 15), row(38.7139, 15))
+places = sorted({(e.offset, e.length) for e in tiles.values()})
+print(f"{len(tiles)} tiles, {len(places)} different, {sum(n for _, n in places) / 1e6:.1f} MB")
+one = next(iter(tiles.values()))
 data = read(header["tile_data_offset"] + one.offset, one.length)
 print(f"one tile: {len(data)} bytes, gzip: {data[:2] == bytes([0x1f, 0x8b])}")
 print(f"{len(requests)} requests, {sum(requests) / 1e3:.0f} kB, build {day}, "
       f"archive {(header['tile_data_offset'] + header['tile_data_length']) / 1e9:.0f} GB")
+
+if len(sys.argv) == 1:
+    sys.exit()  # only looking
+version = sys.argv[1]
+
+runs = []  # tiles that lie close together come in one request
+for offset, length in places:
+    if runs and offset - runs[-1][1] < 250_000:
+        runs[-1][1] = offset + length
+    else:
+        runs.append([offset, offset + length])
+blobs = {}
+for start, end in runs:
+    data = read(header["tile_data_offset"] + start, end - start)
+    blobs |= {o: data[o - start:o - start + n] for o, n in places if start <= o < end}
+assert all(blob[:2] == b"\x1f\x8b" for blob in blobs.values()), "a tile isn't gzip"
+
+with psycopg.connect() as db:  # one transaction: readers see the old map or the new one
+    with db.cursor().copy("copy map_tile (version, z, x, y, data) from stdin") as copy:
+        for (z, x, y), e in tiles.items():
+            copy.write_row((version, z, x, y, blobs[e.offset]))
+    db.execute("delete from map_tile where version <> %s", (version,))
+print(f"{len(tiles)} tiles stored as {version}, {len(requests)} requests in all")
 ```
 
-Save it as `cut.py` and run `uv run --with pmtiles==3.8.2 python cut.py`. On 28 December 2026 it printed:
+</CodeFold>
+
+Save it as `cut.py`, install what it needs, and look first:
+
+```bash
+pip install pmtiles==3.8.2 "psycopg[binary,pool]==3.3.11"
+python cut.py
+```
+
+On 1 January 2027 it printed:
 
 ```text
 zoom 11:   2 tiles, 0.2 MB
@@ -96,136 +175,89 @@ zoom 13:  20 tiles, 1.3 MB
 zoom 14:  56 tiles, 2.4 MB
 zoom 15: 196 tiles, 6.0 MB
 280 tiles, 277 different, 10.5 MB
-one tile: 136033 bytes, gzip: True
-8 requests, 650 kB, build 2026-12-26, archive 140 GB
+one tile: 135881 bytes, gzip: True
+8 requests, 667 kB, build 2026-12-30, archive 140 GB
 ```
 
-Eight requests told us the size of a city inside a 140 GB file. The archive keeps tiles that sit near each other on the map near each other in the file, and identical ones only once, so a city is a handful of runs of bytes.
+Eight requests told us the size of a city inside a 140 GB file. If yours is as large as you hoped, set the usual `PGHOST`, `PGUSER` and so on, and run `python cut.py v1`. For Lisbon that took 17 requests in all, and the table is 11 MB.
 
-A build stays online for about a week, so your script asks for the one from two days ago. It's also a free service that somebody pays for. Protomaps [discourages linking to these files](https://docs.protomaps.com/basemaps/downloads) from an application: cut your copy, and serve that.
+Tiles that are close on the map are close in the file, so the script fetches neighbours together. That's kind to a free service that somebody pays for. The builds stay online for about a week, and Protomaps [asks you not to link an app to them](https://docs.protomaps.com/basemaps/downloads). Take your copy, and leave.
 
-## Cut your city's file
-
-The [`pmtiles` command](https://docs.protomaps.com/pmtiles/cli), a single binary, does the cutting. Put in the date of a recent build. The address follows their naming today, and they say it may change.
-
-```bash
-pmtiles extract https://build.protomaps.com/20261226.pmtiles lisbon.pmtiles \
-  --bbox=-9.23,38.69,-9.09,38.80 --maxzoom=15
-```
-
-The cut also holds zoom 0 to 10, 13 more tiles for Lisbon. We haven't run this command ourselves for this post. Our own job reads the ranges itself, and to test the steps below we wrote a file of 15 tiles with the Python package.
-
-## Store your tiles in two tables
-
-One table says which set of tiles you have, and the other holds them.
-
-```sql
-create table map_tile_set (version text primary key, build text not null);
-create unique index on map_tile_set ((true));  -- one set at a time
-
-create table map_tile (
-  version text not null references map_tile_set on delete cascade,
-  z smallint not null,
-  x int not null,
-  y int not null,
-  data bytea not null,
-  primary key (version, z, x, y)
-);
--- The tiles are gzip already, so Postgres shouldn't try to compress them.
-alter table map_tile alter column data set storage external;
-```
-
-The `version` is in the key so that it can be in the tile's address too. A tile at `/tiles/v1/14/7775/6278` never changes, so a browser may keep it for a year. New tiles get a new version and therefore new addresses. So never use a version name twice, and change `v1` in the page below when you load the next one.
-
-Load the file in one transaction, so a reader sees the old set or the new one and never half of each:
-
-```python
-import sys
-import psycopg
-from pmtiles.reader import MmapSource, all_tiles
-
-path, version, build = sys.argv[1:]
-with open(path, "rb") as file, psycopg.connect() as db:  # one transaction
-    db.execute("delete from map_tile_set")  # the old tiles go with it
-    db.execute("insert into map_tile_set values (%s, %s)", (version, build))
-    with db.cursor().copy(
-            "copy map_tile (version, z, x, y, data) from stdin") as copy:
-        for (z, x, y), data in all_tiles(MmapSource(file)):
-            copy.write_row((version, z, x, y, data))
-print(f"loaded {path} as {version}")
-```
-
-Run it as `python load.py lisbon.pmtiles v1 20261226`, with `psycopg[binary]` and `pmtiles` installed and the usual `PG*` variables set. Replacing a set needs about three times its size for a while: the old rows, the new ones and the write-ahead log. Leave these tables out of your backups, since you can cut them again.
+For larger areas there's [a command that cuts a file](https://docs.protomaps.com/pmtiles/cli), `pmtiles extract`, with a box or the outline of a region. We haven't run it for this post.
 
 ## Serve a tile by its key
 
-Your tiles are gzip already, so send them as they are and say so in the header.
+Your server has one job: look up one row and send it as it is. This one also serves the page, so you can try it at once. Save it as `serve.py`:
 
 ```python
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-import psycopg
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from psycopg_pool import ConnectionPool
 
-LIBRARY = Path("node_modules/maplibre-gl/dist")
+pool = ConnectionPool(max_size=4, open=True)
 
-class Map(BaseHTTPRequestHandler):
+class Map(SimpleHTTPRequestHandler):
     def do_GET(self):
         parts = self.path.strip("/").split("/")
-        if parts[0] == "tiles" and len(parts) == 5:
-            version, z, x, y = parts[1], *map(int, parts[2:])
-            with psycopg.connect() as db:
-                row = db.execute(
-                    "select data from map_tile "
-                    "where version = %s and z = %s and x = %s and y = %s",
-                    (version, z, x, y)).fetchone()
-            if row is None:
-                return self.send(204, b"")
-            return self.send(200, bytes(row[0]), {
-                "Content-Type": "application/vnd.mapbox-vector-tile",
-                "Content-Encoding": "gzip",  # sent as stored
-                "Cache-Control": "max-age=31536000, immutable"})
-        if self.path == "/":
-            page = Path("index.html").read_bytes()
-            return self.send(200, page, {"Content-Type": "text/html"})
-        file = LIBRARY / parts[-1]
-        if file.suffix in (".mjs", ".css") and file.is_file():
-            kind = "text/css" if file.suffix == ".css" else "text/javascript"
-            return self.send(200, file.read_bytes(), {"Content-Type": kind})
-        self.send(404, b"")
-
-    def send(self, status, body, headers={}):
-        self.send_response(status)
-        for name, value in headers.items():
-            self.send_header(name, value)
-        self.send_header("Content-Length", str(len(body)))
+        if parts[0] != "tiles":
+            return super().do_GET()  # index.html and the library
+        version, z, x, y = parts[1], *map(int, parts[2:5])
+        with pool.connection() as db:
+            row = db.execute(
+                "select data from map_tile "
+                "where version = %s and z = %s and x = %s and y = %s",
+                (version, z, x, y)).fetchone()
+        if row is None:
+            self.send_response(204)  # no tile here
+            return self.end_headers()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/vnd.mapbox-vector-tile")
+        self.send_header("Content-Encoding", "gzip")  # sent as stored
+        self.send_header("Cache-Control", "max-age=31536000, immutable")
+        self.send_header("Content-Length", str(len(row[0])))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(row[0])
 
 ThreadingHTTPServer(("127.0.0.1", 8931), Map).serve_forever()
 ```
 
-And the page, with [MapLibre GL JS](https://maplibre.org) from `npm i maplibre-gl@6.23.1`. Save it as `index.html` beside `serve.py`:
+It hands out every file in its folder and lets in whoever asks. So keep it on your own machine, and move the tile part into your app, behind your sign-in. In Express it looks like this:
+
+```js
+app.get("/tiles/:version/:z/:x/:y", async (req, res) => {
+  const { version, z, x, y } = req.params;
+  const { rows } = await pool.query(
+    "select data from map_tile where version = $1 and z = $2 and x = $3 and y = $4",
+    [version, z, x, y]);
+  if (rows.length === 0) return res.sendStatus(204);
+  res.set({
+    "Content-Type": "application/vnd.mapbox-vector-tile",
+    "Content-Encoding": "gzip",
+    "Cache-Control": "max-age=31536000, immutable",
+  }).end(rows[0].data);
+});
+```
+
+In any other language it's the same query and the same three headers.
+
+## Draw the streets and their names
+
+The browser needs two packages: `npm i maplibre-gl@6.23.1 @protomaps/basemaps@5.7.2`. The first draws. The second holds the style, which says that water is blue and how thick a road is at each zoom. Save this as `index.html`, run `python serve.py`, and open `http://127.0.0.1:8931/`:
 
 ```html
 <!doctype html>
 <meta charset="utf-8">
-<link rel="stylesheet" href="/maplibre-gl.css">
+<link rel="stylesheet" href="/node_modules/maplibre-gl/dist/maplibre-gl.css">
 <div id="map" style="height: 90vh"></div>
 <script type="module">
-  import * as maplibregl from "/maplibre-gl.mjs";
-  maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+  import * as maplibregl from "/node_modules/maplibre-gl/dist/maplibre-gl.mjs";
+  import { layers, namedFlavor } from "/node_modules/@protomaps/basemaps/dist/esm/index.js";
+  maplibregl.setWorkerUrl("/node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs");
 
-  const line = (id, layer, color, width) => ({ id, type: "line",
-    source: "streets", "source-layer": layer,
-    paint: { "line-color": color, "line-width": width } });
-  const fill = (id, layer, color) => ({ id, type: "fill",
-    source: "streets", "source-layer": layer,
-    paint: { "fill-color": color } });
-
-  new maplibregl.Map({
+  window.map = new maplibregl.Map({
     container: "map",
     center: [-9.1393, 38.7139],
     zoom: 14,
+    minZoom: 11,
     style: {
       version: 8,
       sources: { streets: {
@@ -237,50 +269,83 @@ And the page, with [MapLibre GL JS](https://maplibre.org) from `npm i maplibre-g
           '<a href="https://protomaps.com">Protomaps</a> ' +
           '<a href="https://openstreetmap.org/copyright">© OpenStreetMap</a>',
       } },
-      layers: [
-        { id: "ground", type: "background",
-          paint: { "background-color": "#f4f2ee" } },
-        fill("water", "water", "#a8cfe8"),
-        fill("buildings", "buildings", "#d9d4cc"),
-        line("roads", "roads", "#8a8680", 1.5),
-      ],
+      layers: layers("streets", namedFlavor("light"), { lang: "en" }),
     },
   });
 </script>
 ```
 
-Run `python serve.py` and open `http://127.0.0.1:8931/`. We got Lisbon's streets, buildings and riverfront, and every request the browser made went to our own server. We tried it on Postgres 18.6 with MapLibre 6.22.0 and 6.23.1.
+You get Lisbon's streets, buildings, parks and riverfront, with the names of districts and sights. We ran it all on Postgres 18.6 with Python 3.12, and looked at the map in Chromium 161. Every request went to our own server.
 
-The page has no street names and no icons, which would need font and sprite files. Add them from your own server if you need them. The `roads` layer holds ferry lines too, so you'll see some streets on the water until you filter them out. This server also opens a database connection for each tile and answers whoever asks, so put a pool and your own sign-in in front before real use.
+- **For names in another language,** change `lang`. For a dark map, use `namedFlavor("dark")`.
+- **The letters come from the reader's own fonts.** Older guides tell you to add `glyphs`, an address with font files. MapLibre [needs none when you leave it out](https://maplibre.org/maplibre-style-spec/glyphs/). The map then looks a little different on each system.
+- **Small icons for stations and museums are missing,** and the console says so in warnings. They're in the [basemaps-assets](https://github.com/protomaps/basemaps-assets) repository. Copy them to your server and set `sprite` to your own address. The examples point to Protomaps' server, and then your visitors talk to it.
+- **With a bundler** such as Vite, import both packages by name.
+
+People can zoom out to 11 here, where your tiles begin. Set `ZOOMS = range(0, 16)` and `minZoom` and `minzoom` in the page to 0, and the table gets 13 more tiles and 0.8 MB. The world outside your city stays empty, though.
+
+## Find out why the map is empty
+
+An empty map is the usual first result, and MapLibre rarely says why. We broke ours in each of these ways:
+
+| What you see | What's wrong |
+|---|---|
+| `Unable to parse the tile ... make sure the data is not gzipped` | `Content-Encoding: gzip` is missing, or a proxy took it away |
+| Empty, no error, tiles answer 204 or 404 | The version is wrong, you're outside your box, or rows are counted from the bottom |
+| Empty, no error, tiles answer 200 | The style asks for layers that your tiles don't have |
+| `source "street" not found` | The name in `layers(...)` isn't the one under `sources` |
+
+Rows counted from the bottom happen with tiles from an MBTiles file, which counts that way. The fix is `2**z - 1 - y`. And if the whole map went empty for people who had it open, you loaded a new version. Their page still asks for the old one, until they reload.
+
+## Test that it draws, and talks only to you
+
+"No other server" is easy to lose. One pasted line with a font address is enough. This Playwright test fails when another server is asked, and when no street is drawn:
+
+```js
+import { test, expect } from "@playwright/test";
+
+test("the map draws streets, and asks only our own server", async ({ page }) => {
+  const origins = new Set();
+  page.on("request", (request) => origins.add(new URL(request.url()).origin));
+  await page.goto("http://127.0.0.1:8931/");
+  await page.waitForFunction(() => window.map?.loaded());
+  const roads = await page.evaluate(
+    () => window.map.queryRenderedFeatures().filter((f) => f.sourceLayer === "roads").length,
+  );
+  expect(roads).toBeGreaterThan(0);
+  expect([...origins].filter((o) => o.startsWith("http"))).toEqual(["http://127.0.0.1:8931"]);
+});
+```
+
+We ran it against the page above and against each broken one. It passed once, and failed on a missing header, on rows from the bottom, on a wrong layer, on a wrong version and on fonts from another address. In your own app, give the map to `window` in test builds only.
+
+## Know how far the usual advice goes
+
+**"Use OpenStreetMap's own tiles, they're free."** They're for light use. [The policy](https://operations.osmfoundation.org/policies/tiles/) forbids downloading in bulk, promises no availability, and allows them to block you without notice. Your visitors would also talk to another server again.
+
+**"Point MapLibre at the Protomaps file."** It works for an afternoon. The file is gone after a week, and they ask you not to.
+
+**"Don't put files in a database."** Good advice for gigabytes. Eleven megabytes, read by primary key, are no burden. The costs are elsewhere: a map view asks for 5 to 40 tiles at once, so give tiles a small share of your connections. Then a few people panning a map won't keep everybody else waiting.
+
+**"Let your server compress the tiles."** They're compressed already. Make sure that nothing in between does it twice.
 
 ## Give credit to both projects
 
-OpenStreetMap's data is under the Open Database License, and [you have to credit it and make the licence clear](https://www.openstreetmap.org/copyright); a link to that page does the second. Protomaps' [own example](https://docs.protomaps.com/basemaps/maplibre) credits both projects, as the page above does. On a screenshot or an export a link can't be clicked, so print the address, openstreetmap.org/copyright.
+OpenStreetMap's data is under the Open Database License. You have to [credit it and make the licence clear](https://www.openstreetmap.org/copyright), which a visible link to that page does. Protomaps' [own example](https://docs.protomaps.com/basemaps/maplibre) credits both projects, as the page above does. On a printout a link can't be clicked, so print the address, openstreetmap.org/copyright.
 
-## Plan your storage from ours
+## Plan for more places, and for updates
 
-In Metrics Book, a report can show points on a street map, and a job fetches the tiles for the places its pages name. It takes more than the city's box: the whole world to zoom 5, and the country around at zoom 6 to 10, so that zooming out still shows a map. Measured on 15 December 2026:
+We make Metrics Book, an open-source BI platform, and its reports can show points on a street map. A job fetches the tiles for the places that the reports name. It takes more than a city's box: the whole world to zoom 5, and the country around it at zoom 6 to 10, so that zooming out still shows a map. Measured on 15 December 2026:
 
 | Places | Tiles | Stored | Requests to fetch |
 |---|---|---|---|
 | Lisbon | 2,449 | 40.5 MB | 32 |
 | Lisbon and Porto | 3,179 | 62.2 MB | 44 |
 
-The world is about 15 MB of that. Expect 8 to 45 MB for each further city, by its size. We stop at 1 GiB, and we check the total from the directories before downloading a tile.
+The world is about 15 MB of that. Expect 8 to 45 MB for each further city, by its size. Three things we'd do again:
 
-The job also [trusts nothing it reads](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/runner/src/metrics_book_runner/map_tiles/archive.py): a tile file comes from somewhere else, so every length is checked before it's asked for or unpacked, in a separate process that can be killed.
+- **Look at the size before the download.** Ours stops at 1 GiB, counted from the table of contents.
+- **Leave the table out of backups.** You can cut it again at any time.
+- **Have room for three times the size.** During a swap, Postgres holds the old tiles, the new ones and its log of the change.
 
-## Know when another way fits better
-
-- **A country or a continent.** Keep several gigabytes out of your application's database. Put the PMTiles file in object storage and let the browser read ranges from it, which the format was made for.
-- **Your own shapes as tiles,** drawn from data that changes. A tile server such as [Martin](https://maplibre.org/martin/) builds them from PostGIS.
-- **Address search, routes or satellite pictures.** Tiles give you a drawing of streets, and only that.
-- **A small public page with light traffic** when you'd rather skip running a server. A hosted map service is less work. Read its terms: OpenStreetMap's own tile server, for one, [forbids downloading ahead of use](https://operations.osmfoundation.org/policies/tiles/) and promises no availability.
-
-For the case in between, a few places inside an application that already has Postgres, the whole chain is short:
-
-| Step | From | To |
-|---|---|---|
-| Daily, by Protomaps | OpenStreetMap | one planet file |
-| Now and then, by you | byte ranges of that file | two tables |
-| For each tile a reader sees | one row by primary key | MapLibre in the browser |
+Streets change slowly. Run `cut.py` with a new version every few months, and change `v1` in the page at the same time. The [decision we wrote down](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/map_tiles.md) says what would make us move the tiles out of Postgres: a project that needs a whole country.

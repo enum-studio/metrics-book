@@ -40,7 +40,9 @@ const UNFOLDED = CASE === "unfolded";
 // The longest heading a block takes: 32 characters. In a third of a narrow
 // screen it wraps to a second line.
 const HEADING = "Sales, orders and returns by day";
-const TODAY = new Date().toISOString().slice(0, 10);
+// A day inside a month: on its first day the page shows the month before, whose
+// chart draws whole weeks only and asks for other days than those seeded here.
+const TODAY = "2026-11-20";
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const SHELL: Shell = {
   days: DAYS,

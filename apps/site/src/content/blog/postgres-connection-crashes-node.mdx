@@ -1,30 +1,54 @@
 ---
 title: "Why one lost Postgres connection crashes your Node.js app"
-description: "Listen for errors on every node-postgres client you check out, and your app stays up when Postgres closes a connection. A few lines, tested on Postgres 18 and 19."
+description: "Listen for errors on every node-postgres client you check out, and your app stays up when Postgres closes a connection. With pg, Drizzle, Kysely and Prisma."
 headline: "Why one lost Postgres connection crashes your Node.js app"
 lede: "Keep your app up through a lost connection by listening on every checked-out client."
 topic: Postgres and Node.js
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/mcp-server-asks-to-sign-in-again, blog/retry-timeout-duplicate-orders, blog/postgres-has-anything-changed]
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
 
-Your app exits with `Unhandled 'error' event` after Postgres closed a connection your code had checked out from a `pg` pool. Your `pool.on("error", ...)` handler covers idle clients, so add a few lines that listen on the client while it's out.
+Your Node.js app exits with `Unhandled 'error' event`, and below it stands `terminating connection due to administrator command` or `Connection terminated unexpectedly`. Postgres, or something between you and it, closed one connection. Node ended the whole process because nobody was listening for that connection's error.
 
-<Flow
-  caption="Who listens for a client's errors at each moment."
-  steps={[
-    { icon: "database", name: "Idle in the pool", note: "the pool listens" },
-    { icon: "unplug", name: "Checked out", note: "your code has to listen", look: "bad" },
-    { icon: "shield-check", name: "Your listener", note: "added on acquire", look: "good" },
-    { icon: "rotate-cw", name: "Released", note: "the pool listens again" },
-  ]}
-/>
+The `pg` pool has two moments where that can happen, and each needs its own listener. `pool.on("error", ...)` covers connections that sit idle in the pool. While your code holds one, during a transaction for example, you have to listen on the client itself. That takes a few lines, and they also work under Drizzle and Kysely.
 
-## Reproduce the crash on your machine
+## Find your library and your log line
 
-A restart causes it, and so does `pg_terminate_backend` or `idle_in_transaction_session_timeout`. This script takes a client from the pool and then ends that client's own connection. Run it against a database of your own, with the usual `PGHOST`, `PGUSER` and `PGDATABASE` set, after `npm install pg@8.23.1`:
+We ended a connection from the database side at three moments: idle in the pool, between two statements of a transaction, and during a statement. This is what each library did with its default setup, on Node 24 with Postgres 18.6 and 19.0. Drizzle's release candidate ran on 18.6 only.
+
+| You use | Lost while idle | Lost in a transaction |
+|---|---|---|
+| `pg` 8.23.1, no listeners | App exits | App exits |
+| `pg` 8.23.1 with `pool.on("error")` | Stays up | App exits |
+| Drizzle ORM 0.45.4, `drizzle(url)` | App exits | App exits |
+| Drizzle ORM 1.0.0-rc.6, `drizzle(url)` | App exits | Stays up |
+| Kysely 0.29.10 | App exits, unless your pool has a listener | App exits |
+| Prisma 7.10.1 with `@prisma/adapter-pg` | Stays up | Stays up |
+| Knex 3.3.0, TypeORM 1.1.4 | Stays up | Stays up |
+| postgres.js 4.4.0 | Stays up | Stays up |
+
+"Stays up" means the process lived and the next query worked. The transaction itself was lost everywhere, and your code got an error for it.
+
+The log tells you who closed the connection, which is the other half of your answer:
+
+| The log says | Who closed it | What to do besides listening |
+|---|---|---|
+| `57P01`, due to administrator command | A restart, an upgrade or `pg_terminate_backend`. On Neon, [a compute that went to sleep](https://neon.com/docs/connect/connection-errors#terminating-connection-due-to-administrator-command) | Nothing, it's part of running a database |
+| `25P03`, idle-in-transaction timeout | Postgres. Your transaction sat open without a statement | Move the slow work out of the transaction |
+| `25P04`, transaction timeout | Postgres. The whole transaction took too long | Make it shorter, or raise the limit for that job |
+| `57P05`, idle-session timeout | Postgres. Nobody used the connection | Set the pool's `idleTimeoutMillis` below that limit |
+| `read ECONNRESET` | The network, often a load balancer or firewall | Turn on `keepAlive`, see below |
+| `08P01` with `client_idle_timeout` or `query_wait_timeout` | [PgBouncer](https://www.pgbouncer.org/config.html) | Look at the setting with that name |
+| Only `Connection terminated unexpectedly` | The socket closed without a goodbye, or the goodbye went to a query | Look for the failed query just before it |
+
+We produced all of these ourselves, the network ones through a small proxy. The PgBouncer row comes from its docs and source, and the Neon and AWS details from theirs.
+
+## See it happen on your machine
+
+This script takes a client from the pool, then ends that client's own connection, the way a restart would. Run it against a database of your own after `npm install pg@8.23.1`, with the usual `PGHOST`, `PGUSER` and `PGDATABASE` set.
 
 ```js
 // crash.mjs
@@ -47,61 +71,39 @@ await pool.end();
 await admin.end();
 ```
 
-You never see `still alive`:
+You never see `still alive`, and the pool's handler prints nothing either:
 
 ```text
-node:events:505
-    throw er; // Unhandled 'error' event
-    ^
-
-error: terminating connection due to administrator command
+throw er; // Unhandled 'error' event
 ...
-  severity: 'FATAL',
-  code: '57P01',
+error: terminating connection due to administrator command
 ```
 
-We ran it with `pg` 8.23.1, the newest release on 28 December 2026, on Node 24 against Postgres 18.6 and 19.0.
+## Understand who listens, and when
 
-## See who listens while you hold it
+A `pg` client is an `EventEmitter`, the object Node uses to announce things that happen at any time. Node has one special rule for it: [an `error` event without a listener is thrown](https://nodejs.org/docs/latest-v24.x/api/events.html#error-events). A thrown error that nobody catches ends the process.
 
-A `pg` client is an `EventEmitter`. When its connection dies, it emits `error`, and Node throws if nobody listens. The pool does listen while a client sits idle. On checkout it [removes that listener](https://github.com/brianc/node-postgres/blob/pg-pool%403.14.0/packages/pg-pool/index.js#L344), and it puts it back on `release()`. In between, the client is yours, and so is the error.
+A `try/catch` around your code doesn't catch it. Your `try` covers the statements you wait for. The news that a connection closed arrives from the network, while your code is busy with something else, so it's thrown outside your `try`.
 
-That's why the problem seems to come and go. We ended the connection at different moments:
+The pool helps for part of the time. While a client is idle, the pool listens on it, drops it if it dies, and passes the error to your `pool.on("error")`. When you check the client out, the pool [removes its listener](https://github.com/brianc/node-postgres/blob/pg-pool%403.14.0/packages/pg-pool/index.js#L344), and puts it back on `release()`. In between, the client is yours, and so are its errors.
 
-| Where the client was | What happened |
-|---|---|
-| Idle in the pool | `pool.on("error")` got it |
-| Running `pool.query` | The query failed, the process lived |
-| Checked out, between two queries | Crash |
-| Checked out, waiting in a transaction past its idle timeout | Crash |
-| Checked out, running a query, released at once in `finally` | The query failed, the process lived |
-| Checked out, running a query, with anything awaited before `release()` | Crash |
+<Flow
+  caption="Who listens for a client's errors at each moment."
+  steps={[
+    { icon: "database", name: "Idle in the pool", note: "the pool listens" },
+    { icon: "unplug", name: "Checked out", note: "your code has to listen", look: "bad" },
+    { icon: "shield-check", name: "Your listener", note: "added on acquire", look: "good" },
+    { icon: "rotate-cw", name: "Released", note: "the pool listens again" },
+  ]}
+/>
 
-The last two differ by timing. A running query gets the server's error first, and the socket closes a moment later. When it does, `pg` [emits `error` on the client](https://github.com/brianc/node-postgres/blob/pg%408.23.1/packages/pg/lib/client.js#L203). If you've released by then, the pool is listening again.
+That's why the crash seems to come and go. `pool.query()` is safe, because it listens for you and hands the error to your `await`. You're exposed when you call `pool.connect()`, and your ORM calls it for every transaction.
 
-## Check your transaction code too
-
-You may have this shape from node-postgres' [page on transactions](https://node-postgres.com/features/transactions):
-
-```js
-const client = await pool.connect();
-try {
-  await client.query("BEGIN");
-  await client.query("select pg_sleep(1)"); // your statements
-  await client.query("COMMIT");
-} catch (e) {
-  await client.query("ROLLBACK");
-  throw e;
-} finally {
-  client.release();
-}
-```
-
-We ended the connection while the statement ran. The `catch` runs, then awaits `ROLLBACK` on a dead connection, and the socket closes before `release()`. The process exited in 5 of 5 runs on each Postgres version.
+A connection that dies during a statement is the confusing one. The statement gets the server's message, so your `catch` runs as it should. Then the socket closes a moment later, and `pg` [announces that too](https://github.com/brianc/node-postgres/blob/pg%408.23.1/packages/pg/lib/client.js#L203). If you've released the client by then, the pool hears it. If you're still waiting for a `ROLLBACK`, nobody does, and the app exits after your `catch` did everything right.
 
 ## Listen for as long as you hold it
 
-Add this right after you create your pool:
+Add these lines right after you create your pool, in the one file where your app does that:
 
 ```js
 function onError(err) {
@@ -111,7 +113,7 @@ pool.on("acquire", (client) => client.on("error", onError));
 pool.on("release", (_err, client) => client.removeListener("error", onError));
 ```
 
-Run the same `crash.mjs` and it says:
+The pool announces each checkout and each release, so you cover every transaction in the app without touching one of them. Put them into `crash.mjs` and it says:
 
 ```text
 checked-out client: terminating connection due to administrator command
@@ -119,18 +121,97 @@ checked-out client: Connection terminated unexpectedly
 still alive
 ```
 
-You'll often see two messages for one death: the server's goodbye, then the closed socket. A plain `release()` is enough afterwards. The pool throws the client away, at once or when the socket closes, and opens a new connection. A query that grabs the dead one in that instant still fails, so be ready for one more error.
+Two messages for one death are normal: the server's goodbye, then the closed socket. Keep the `pool.on("error")` handler as well, since it covers the idle half. The dead client needs no cleaning up. The pool throws it away when you release it, and opens a new connection for the next query.
 
-If you made a `pg.Client` yourself, for `LISTEN` say, you're without a pool to help. Give it its own `client.on("error", ...)` and reconnect there.
+**With Drizzle,** `drizzle(url)` makes a pool for you and adds no listener. You reach that pool as `db.$client`, so write `const pool = db.$client` and add both parts to it. Or create the pool yourself and pass it in with `drizzle({ client: pool })`. On 1.0.0-rc.6 you still need the idle handler.
 
-We hit this in the API of Metrics Book. A test ended a connection during a read, the process died, and requests got no answer for the next 30 seconds. With the listener, the same test got one 503 and a 200 after 0.94 seconds.
+**With Kysely,** you already create the pool for `PostgresDialect`. Add both parts to that one.
 
-Our [version of the fix](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/deadlined-pool.ts#L52-L72) passes the error to the pool's handler, so your team has one place to read the log. If you do that, give the pool an `error` handler, or you're back to the crash.
+**With Prisma 7, Knex, TypeORM or postgres.js,** the process is taken care of, and the sections on queries and on `LISTEN` still concern you. We read the source of Prisma 8.0.1 but didn't run it: it attaches listeners to its pool and its clients too.
 
-## Handle the query that still fails
+**With a `pg.Client` of your own,** there is no pool to help. Give it `client.on("error", ...)` to log, and start again in `client.once("end", ...)`, with a new `pg.Client` and, where you use it, a new `LISTEN`. If it's a `LISTEN` connection, this matters more than it looks. With a listener that only logs, our app stayed up and never heard another notification.
 
-Your listener keeps the process up. The query still rejects, and the server rolls the transaction back. Handle two more cases.
+## Handle the query that was lost
 
-`ROLLBACK` on a dead client rejects too, and that error replaces the one that told you what happened. Write `await client.query("ROLLBACK").catch(() => {})`.
+Your listener keeps the process alive. The transaction is still gone, so the code that ran it needs three decisions: which error to report, what to do with the client, and whether to try again. One helper can hold the first two:
 
-If the connection dies during `COMMIT`, the error leaves you unsure whether it committed. Look before you run it again, the same as with [a timeout on a POST](/blog/retry-timeout-duplicate-orders/).
+```js
+export async function transaction(work) {
+  const client = await pool.connect();
+  let broken;
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch((err) => { broken = err; });
+    throw error;
+  } finally {
+    client.release(broken);
+  }
+}
+```
+
+- **The first error wins.** `ROLLBACK` on a dead connection fails as well. In the common example that second error replaces the one that told you what happened. Drizzle 0.45.4 does this: you get `Failed query: rollback`.
+- **A client that couldn't roll back is thrown away.** `release(err)` closes the connection, where a plain `release()` may put it back in the pool with a transaction half open.
+- **Trying again is safe if the connection died before `COMMIT`.** Postgres rolls back whatever wasn't committed, so you can run the whole transaction once more.
+
+If it dies during `COMMIT`, you can't tell from the error. Postgres may have committed and lost you before it could say so. Run `select pg_current_xact_id()::text` inside transactions where that matters, and keep the number. On a new connection, `select pg_xact_status($1::xid8)`, with the number as text, [tells you](https://www.postgresql.org/docs/18/functions-info.html#FUNCTIONS-INFO-SNAPSHOT) `committed`, `aborted` or `in progress`. It's the same question as with [a timeout on a POST](/blog/retry-timeout-duplicate-orders/).
+
+## Know the advice that only half works
+
+**"Add `pool.on('error')`."** Right, and it's the first half. It never hears about a client you hold.
+
+**"Exit in the pool's error handler."** The example in [node-postgres' own guide](https://node-postgres.com/features/pooling) calls `process.exit(-1)` there. Copy it, and one idle connection that Postgres closed takes your app down, although the pool had already replaced it. Log the error instead, and count it.
+
+**"Catch `uncaughtException`."** In our script the app survived with it. It also survives every other bug in your program, in a state nobody planned for. Node's docs say it's [not safe to resume](https://nodejs.org/docs/latest-v24.x/api/process.html#warning-using-uncaughtexception-correctly) after that event.
+
+**"Call `client.on('error')` after each `connect()`."** It works until the same client is released for the tenth time. Your listeners pile up, and Node prints `MaxListenersExceededWarning`. Remove the listener on release, as above. Or add it once per connection, in `pool.on("connect")`, and accept that an idle client's error is then logged twice.
+
+**"Turn on `keepAlive`."** It helps against a middleman that forgets quiet connections. An AWS Network Load Balancer does so [after 350 seconds](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/network-load-balancers.html#connection-idle-timeout) unless you change it. Set `keepAlive: true` and `keepAliveInitialDelayMillis: 60000` on the pool. A restart still ends your connections.
+
+## Know what listening can't do
+
+A listener turns a loud failure into a quiet one. If all you do is log, a database that drops connections all day looks fine from outside. Count the errors, and alert when there are many.
+
+It also hears only connections that say they're gone. When the network goes silent, no event arrives and your query waits. In our test it was still waiting after three seconds, when we stopped. Set `query_timeout` on the pool, and the query fails with `Query read timeout` instead.
+
+If you run several copies of your app behind a load balancer, letting one exit and restart is a fair choice for errors you don't understand. This one you do understand, and an exit would take every other request in that process with it.
+
+## Keep a test that closes connections
+
+This test ends one idle connection and one that's checked out. Point the import at the file where your app creates its pool, and run it with `node --test` against a test database.
+
+```js
+// lost-connection.test.mjs
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { pool } from "./db.mjs"; // for Drizzle: db.$client
+
+test("survives losing a connection, idle or checked out", async () => {
+  for (const held of [false, true]) {
+    const victim = await pool.connect();
+    const other = await pool.connect();
+    const { rows } = await victim.query("select pg_backend_pid() as pid");
+    if (!held) victim.release();
+    await other.query("select pg_terminate_backend($1)", [rows[0].pid]);
+    await wait(500);
+    if (held) victim.release();
+    other.release();
+    assert.equal((await pool.query("select 42 as answer")).rows[0].answer, 42);
+  }
+});
+test.after(() => pool.end());
+```
+
+It fails on a pool without listeners, with only `pool.on("error")`, with only the checkout listener, with `process.exit(-1)` in the handler, and on a plain `drizzle(url)`. It passes once both listeners are there.
+
+The pool needs room for two connections. Connect straight to Postgres for it, because behind PgBouncer in transaction mode the process id belongs to a connection you share. Your own database user may end its own connections, so you need no admin rights.
+
+## What we learned from our own API
+
+We hit this in the API of Metrics Book. A test ended a connection during a read, the process died, and requests got no answer for the next 30 seconds. With the listener, the same test got one 503 and a 200 after 0.94 seconds. That was on 6 November 2026, with `pg` 8.23.1 and Postgres 18 in Docker Desktop.
+
+Our [version of the fix](https://github.com/enum-studio/metrics-book/blob/v0.8.0/apps/api/src/services/deadlined-pool.ts#L52-L72) passes the error on to the pool's own handler, so there is one place to read the log. If you do that, make sure the pool has a handler, or you're back to the crash.

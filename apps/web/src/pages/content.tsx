@@ -54,6 +54,7 @@ import { liveRefs } from "./blocks/table/live-data";
 import type { Page } from "./data";
 import type { PageFilters } from "./filters";
 import { filtersOfBlock } from "@metrics-book/charts/drawn-refs";
+import { ShellFiltersContext } from "./blocks/shell-filters";
 import { guidePeriodWords, wholeWords } from "./blocks/guide/value";
 import {
   ChangesUntil,
@@ -98,6 +99,7 @@ import "./row-height.css";
 import "./guide.css";
 import "./print.css";
 import "./fill-page.css";
+import { shapeOf } from "./blocks/skeleton";
 
 const NO_INPUTS = {};
 const SPAN = {
@@ -438,7 +440,10 @@ function PageBlock({
       <BlockBoundary asked={asked}>
         <BlockIdContext.Provider value={id}>
           <BlockSays.Provider value={says}>
-            <ReportRenderer what={readable(name)}>
+            <ReportRenderer
+              what={readable(name)}
+              as={{ shape: shapeOf(name), inputs: blockInputs }}
+            >
               <BlockCsv
                 name={typeof title === "string" ? title : readable(name)}
                 inputs={blockInputs}
@@ -939,6 +944,10 @@ function PageBody({
   const filterWords = [
     ...(dates ?? [
       `${sentence(filters.period)}: ${dateWords(filters.range.start, filters.range.end)}`,
+      // A file has no chip to ask why Month to date is last month.
+      ...(filters.steppedBack === undefined
+        ? []
+        : [filters.steppedBack.replace(/\.$/u, "")]),
       filters.comparison === null
         ? filters.soFar === true
           ? NOTHING_COMPLETE
@@ -948,6 +957,18 @@ function PageBody({
     ...(whole ? wholeWords(filters, parameter) : narrowed),
     ...(filters.currency === null ? [] : [`Currency: ${filters.currency}`]),
   ];
+  // What a narrow screen says of the period, where the chips drop their dates.
+  const nothingYet = filters.soFar === true && filters.compare !== "none";
+  const underTitle =
+    filters.steppedBack === undefined || dates !== undefined
+      ? nothingYet
+        ? NOTHING_COMPLETE
+        : undefined
+      : `${filters.steppedBack}${nothingYet ? ` ${NOTHING_COMPLETE}.` : ""}`;
+  const shellFilters = useContext(ShellFiltersContext);
+  const periodChip = (page.filter_definitions ?? shellFilters ?? []).some(
+    ({ name, kind }) => kind === "period" && page.filters.includes(name),
+  );
   const picture =
     pictureWidth === undefined
       ? undefined
@@ -1136,16 +1157,18 @@ function PageBody({
                       }
                       live={live}
                       note={
-                        // The filter bar says it beside its dates, which it
-                        // leaves out below 1280 px (.filter-dates).
+                        // The period chip says it with its dates, which it
+                        // leaves out below 1280 px (.filter-dates). A page
+                        // without one says it here at every width.
                         live &&
-                        filters.soFar === true &&
-                        filters.compare !== "none" && (
+                        underTitle !== undefined && (
                           <p
                             data-nothing-yet
-                            className="order-last col-span-full m-0 basis-full text-meta text-ink-muted xl:hidden"
+                            // No project class may restyle why the dates are these.
+                            data-mb-sealed=""
+                            className={`order-last col-span-full m-0 basis-full text-meta text-ink-muted${periodChip ? " xl:hidden" : ""}`}
                           >
-                            {NOTHING_COMPLETE}
+                            {underTitle}
                           </p>
                         )
                       }

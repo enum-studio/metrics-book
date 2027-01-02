@@ -9,7 +9,7 @@
     "Test the exported file. In a made-up example, Anna's file is ok with 2 rows.",
     "Ben's file fails because it holds rows for DK, and an empty file fails too, since nothing was tested."
   ],
-  "note": "The tools' behaviour is from their own pages and source, read on 29 December 2026. We didn't run them. The check and its data are made up, and the post's script prints these lines.",
+  "note": "The tools' behaviour is from their own pages and source, read on 31 December 2026. We didn't run them. The check and its data are made up, and a small script printed these lines.",
   "still": {
     "hook": "Check whose rows you send",
     "art": [

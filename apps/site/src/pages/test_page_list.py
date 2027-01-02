@@ -10,6 +10,8 @@ A comparison or a blog post is a file in src/content/, drawn by the [slug]
 page of its folder. The header links every comparison, and /blog/ every post.
 The footer links /privacy/, as readers expect.
 Without a post there is no /blog/, and nothing links it.
+A month of news is a file in src/content/news. The header links /news/, and that
+page every month.
 A post or a term scheduled for later is on no page yet, but the browser checks
 list it already: they open the site of the last scheduled day.
 A glossary term is one too. All terms share one page, so the browser checks name
@@ -20,6 +22,7 @@ import ast
 import re
 from pathlib import Path
 
+import yaml
 from editions_support import DIST, SITE, is_live
 
 PAGES_DIR = SITE / "src/pages"
@@ -48,8 +51,10 @@ def page_path(page: Path) -> str:
 
 
 def written_pages(folder: str, *, coming: bool = False) -> set[str]:
-    """The path of each comparison, post or term that is live, from its file in
-    src/content, and with `coming` of each scheduled one too."""
+    """The path of each comparison, post, term or month that is live, from its
+    file in src/content, and with `coming` of each scheduled one too."""
+    if folder == "news":
+        return {f"/news/{page.stem}/" for page in (CONTENT / "news").glob("*.yml")}
     return {
         f"/{folder}/{page.stem}/"
         for page in (CONTENT / folder).glob("*.mdx")
@@ -108,7 +113,7 @@ def test_the_theme_checks_list_every_page() -> None:
 def test_the_header_links_every_page_but_posts_terms_and_privacy() -> None:
     [footer] = re.findall(r"<footer\b.*?</footer>", HOME, flags=re.S)
     assert 'href="/privacy/"' in footer
-    listed_elsewhere = written_pages("blog") | written_pages("glossary")
+    listed_elsewhere = set().union(*map(written_pages, ("blog", "glossary", "news")))
     listed_elsewhere.add("/privacy/")
     assert site_pages() - {"/"} - listed_elsewhere - header_links() == set()
 
@@ -125,6 +130,18 @@ def test_the_glossary_links_every_term() -> None:
     glossary = (DIST / "glossary/index.html").read_text()
     links = set(re.findall(r'href="([^"]+)"', glossary))
     assert written_pages("glossary") - links == set()
+
+
+def test_the_news_links_every_month_and_names_only_releases_that_are_out() -> None:
+    news = (DIST / "news/index.html").read_text()
+    assert written_pages("news") - set(re.findall(r'href="([^"]+)"', news)) == set()
+    changelog = SITE.parent / "docs/src/content/docs/changelog.md"
+    out = set(re.findall(r"^## (\S+) \(", changelog.read_text(), re.M))
+    for file in (CONTENT / "news").glob("*.yml"):
+        month = yaml.safe_load(file.read_text())
+        items = [*month["features"], *month["more"]]
+        items += month.get("upgrade", {}).get("items", [])
+        assert {item["release"] for item in items} <= out, file.name
 
 
 def built(path: str) -> Path:

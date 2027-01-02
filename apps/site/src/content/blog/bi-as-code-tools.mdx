@@ -1,203 +1,303 @@
 ---
 title: "The best BI as code tools in 2027"
-description: "What Superset, Metabase, Lightdash, Rill, Evidence, Looker, Power BI and Metrics Book keep in git, with one pick for each kind of team."
+description: "Eleven BI tools compared on what they keep in git: Metrics Book, Holistics, Lightdash, Metabase, Omni, Rill, Evidence, Looker, Power BI, Superset and Tableau."
 headline: "The best BI as code tools in 2027"
-lede: "Pick a BI tool your team can keep in git, and test that git brings it back."
+lede: "Compare eleven tools on what they keep in git, see our pick, and check the facts behind it."
 topic: Choosing tools
 published: 2026-12-31
-related: [glossary/bi-as-code, glossary/headless-bi, compare/power-bi]
+related: [glossary/bi-as-code, glossary/semantic-layer, compare/power-bi]
 ---
 
+import Bars from "../../components/article/drawings/Bars.astro";
 import Flow from "../../components/article/drawings/Flow.astro";
+import Shot from "../../components/product/Shot.astro";
 
-You want your team's BI in git, so you can review each change and run what you reviewed. Pick by how your team works, and test the way back before you commit: what's in git should be what runs. We make one of the tools below, Metrics Book.
+BI as code means your metrics and reports are text files in git. Your team changes them the way developers change software: somebody proposes, a check runs, a person says yes, and you can always go back.
 
-## Pick a tool for your team
+Our pick is Metrics Book, and we make it. So you get a fact for each point where we say it's better, and we tell you when another tool is the better choice.
 
-- **Free BI with export and import:** Apache Superset, if you test the way back.
-- **Your team builds on screen and releases through git:** Metabase Pro.
-- **Your metrics belong in dbt:** Lightdash.
-- **Fast metric dashboards from YAML:** Rill.
-- **Reports written as text:** Evidence.
-- **You have the budget and people to own LookML:** Looker.
-- **You're staying on Power BI:** Power BI projects.
-- **Metrics and reports change only by pull request:** Metrics Book, which is ours.
+## Pick the tool that fits your team
 
-We ran the test further down on Superset. For Metrics Book we ran only the diff. For the rest we read their pages.
+- **An agent builds, a person approves:** Metrics Book.
+- **A company hosts it, and people also build on screen:** Holistics.
+- **Your metrics live in dbt, next to your tables:** Lightdash.
+- **Your colleagues ask by clicking:** Metabase.
+- **Your analysts write their reports:** Evidence.
+- **You explore clicks and events all day:** Rill.
+- **You have a modelling team and a budget:** Looker.
+- **You're staying with Microsoft:** Power BI, saved as project files in git.
+- **You want free BI built on screen:** Apache Superset.
 
-## Compare price, licence and limits
+## See what BI as code gives your team
 
-| Tool | Best for | Watch out for | Price | Licence |
-|---|---|---|---|---|
-| Apache Superset | Free BI with export and import | One import path skips charts and metrics | Free | Apache 2.0 |
-| Metabase | Teams who build on screen | Git needs a paid plan | Free; [Pro $575 a month](https://www.metabase.com/pricing) for git, with 10 users, then $12 each | AGPL, Pro is commercial |
-| Lightdash | Metrics in a dbt project | Upload can overwrite screen edits | Free self-hosted; [cloud from $3,000 a month](https://www.lightdash.com/pricing) | MIT, parts commercial |
-| Rill | Fast metric dashboards from YAML | Hosted use is per seat plus compute | The developer tool is free; [cloud from $20 a seat](https://rilldata.com/pricing) plus compute | Apache 2.0 |
-| Evidence | Reports written as text | No drag and drop | Core is free; [Studio $2,500 a month](https://evidence.dev/pricing) | MIT (Core) |
-| Looker | Large teams on a shared model | Dashboards made on screen aren't files | No list price, you [call sales](https://cloud.google.com/looker/pricing) | Proprietary |
-| Power BI | Existing Power BI estates | Service git needs Fabric capacity | [Pro $14 a user](https://www.microsoft.com/en-us/power-platform/products/power-bi/pricing), plus capacity | Proprietary |
-| Metrics Book | Definitions that only change by pull request | No editor on screen for metrics or pages | Free; you pay the server | Apache 2.0 |
+Think of the last time two people had two numbers for the same thing. Somebody had changed a filter in a report, and nobody could say who, when or why.
 
-You can check the prices on the linked pages. We read them on 29 December 2026.
+With files in git, every change leaves an answer to those three questions. You also get four things a BI tool on its own seldom gives you:
 
-## Test the way back before you choose
+- **One place to look.** You can search every report for a metric before you change it.
+- **A review before it's live.** Your finance lead can read the change to net sales before anyone sees the new number.
+- **A way back.** If Monday's change was wrong, you return to Friday's version.
+- **Work you can hand to an agent.** Claude Code, Codex and Cursor read and write text files well. They can fix 20 reports in the time you fix one, and you read the change before it counts.
 
-Change one metric and one title, read the diff, and ask whether a change made on screen reaches git. Then apply your files over the screen change and look again.
+The last one changes which tool is best. When an agent does the building, you want the tool that catches the agent's mistakes.
+
+## Ask six questions before you choose
+
+Every tool here says it works with git. These questions show how much it means.
+
+1. **What stays outside git?** Many tools keep reports in files, and leave permissions and alerts on the server.
+2. **Can somebody change a number on screen?** If they can, your files and your live reports drift apart.
+3. **What does the check catch?** Some checks only see that a file is written correctly. The useful ones find each report your change breaks.
+4. **Do you pay extra to use your own repository?** For several tools git comes with the dearer plan.
+5. **What do you have to buy in front of it?** Loading, tables and a warehouse can cost more than the BI tool.
+6. **Who runs it?** A hosted tool costs more each month, and saves you a server.
+
+## Compare all eleven tools
+
+| Tool | Best for | What git holds | Watch out for |
+|---|---|---|---|
+| Metrics Book | Teams who let an agent build | Loading, tables, metrics, pages, access rules, shared alerts and goals | No drag and drop, and you run the server |
+| Holistics | Hosted BI with files and a screen | Models, metrics and dashboards | Sharing and schedules are [set by hand](https://docs.holistics.io/embedded/multi-environment) |
+| Lightdash | Teams with metrics in dbt | Metrics, charts, dashboards, access to spaces, alerts and schedules | An upload [replaces what's on screen](https://docs.lightdash.com/workflow/content-as-code) |
+| Metabase | People who don't write SQL | Metrics, questions and dashboards you choose to sync | Git needs [the Pro plan](https://www.metabase.com/pricing) |
+| Omni | A shared model with free exploring on top | The model; [documents are in beta](https://docs.omni.co/integrations/git) | It starts on a git version that writes over changes you make in git |
+| Rill | Fast dashboards on a few metrics | The whole project | Sharing with a team is [paid per seat](https://www.rilldata.com/pricing) |
+| Evidence | Reports written as text | The whole project, and who may open a page | Row rules need [the Enterprise plan](https://evidence.dev/pricing) |
+| Looker | Large companies with a modelling team | The model, and dashboards written as files | Dashboards made on screen [aren't files](https://docs.cloud.google.com/looker/docs/types-of-dashboards) |
+| Power BI | Teams who already have it | Models and reports | Git in the service needs [a dearer licence or Fabric](https://learn.microsoft.com/en-us/fabric/cicd/faq) |
+| Apache Superset | Free BI you host yourself | What you export | Importing a dashboard doesn't bring your old metric back |
+| Tableau | Teams who draw by hand | Workbook files you save there yourself | We found no git connection in its docs |
+
+We read the linked pages on 29 and 31 December 2026. We ran Superset and Metrics Book ourselves. The rest is what each company writes about its own tool.
+
+## 1. Metrics Book, our pick
+
+Metrics Book is a free, open-source BI platform that you run on one server. Loading, tables, metrics, reports and access rules sit in one repository. Your agent proposes a change, and a person approves it.
+
+### See what your colleagues get
+
+Your colleagues never meet git. They open a page like this one in the browser, or ask Claude or ChatGPT, and get the same numbers.
+
+<Shot
+  shot="overview"
+  alt="The management overview of the sample shop in Metrics Book: net sales, orders and profit against plan."
+/>
+
+Here are five reasons it's our pick when an agent does the building.
+
+### One change can go all the way through
+
+Say your shop starts to sell gift cards, and they should stay out of net sales. That touches the table, the metric, the reports and perhaps an alert.
 
 <Flow
-  caption="The test to run on any tool before your team commits to it."
+  caption="One proposal, one review, one way back."
   steps={[
-    { icon: "pencil", name: "Change on screen", note: "one metric, one title" },
-    { icon: "git-branch", name: "Apply your files", note: "from git" },
-    { icon: "eye", name: "Look again", note: "are the old values back?" },
+    { icon: "database", name: "The table", note: "marks gift cards" },
+    { icon: "tag", name: "The metric", note: "leaves them out" },
+    { icon: "eye", name: "The reports", note: "show the new number" },
+    { icon: "git-branch", name: "One review", note: "for all of it" },
   ]}
 />
 
-## Restore a Superset dashboard from git
+In Metrics Book that's one proposal, because it's all one repository. Others cover a good part of it. Lightdash and [Rill](https://docs.rilldata.com/developers/build/alerts) can keep access and alerts in files too, and Microsoft Fabric can keep its pipelines in git. We found none that also takes along the loading of your data and your yearly goals.
 
-In Superset 6.1.0, importing your committed dashboard with "overwrite" answers OK and leaves the changed metric and chart title as they were. You can see it yourself with [uv](https://docs.astral.sh/uv/) and a minute or two. Save this as `setup.sh` in an empty folder:
+### The check finds what your change breaks
 
-```bash
-uv venv -p 3.11 env && . env/bin/activate
-uv pip install "apache-superset==6.1.0" "flask-caching<2.4" rich cachetools
-export SUPERSET_CONFIG_PATH=$PWD/superset_config.py FLASK_APP="superset.app:create_app()" SUPERSET_HOME=$PWD/home
-cat > superset_config.py <<'END'
-SECRET_KEY = "only-for-this-test-only-for-this-test-0123456789"
-PREVENT_UNSAFE_DB_CONNECTIONS = False   # lets this test use SQLite
-WTF_CSRF_ENABLED = False                # lets the script call the API
-END
-mkdir -p home
-python -c "import sqlite3; c=sqlite3.connect('shop.db'); c.execute('create table orders(amount int)'); c.commit()"
-superset db upgrade > log.txt 2>&1
-superset fab create-admin --username admin --password admin --firstname a --lastname b --email a@example.com >> log.txt 2>&1
-superset init >> log.txt 2>&1
-superset run -h 127.0.0.1 -p 8899 >> log.txt 2>&1 &
-```
+This is the reason we'd give first. We took our sample shop and made four mistakes that an agent makes.
 
-And this as `roundtrip.py`:
+| What we did | What the check answered |
+|---|---|
+| Renamed the net sales metric | Named 52 places in 21 files that still used the old name |
+| Added a second metric for average order value | Refused it: two metrics can't both answer to "AOV" |
+| Added a money metric whose name doesn't mention VAT | Refused it until the name says with or without VAT |
+| Misspelled a metric on a report | Gave the file, the line and the right spelling |
 
-```python
-import io, json, os, time, requests
+The 52 places were on 11 pages, but also in the yearly goals, the form people type budgets into, a sales alert and the text that explains how metrics are named. The part of the check that found them took under two seconds.
 
-s, api = requests.Session(), "http://127.0.0.1:8899/api/v1"
-for _ in range(90):
-    try:
-        login = {"username": "admin", "password": "admin", "provider": "db"}
-        r = s.post(api + "/security/login", json=login)
-        break
-    except requests.ConnectionError:
-        time.sleep(1)
-s.headers["Authorization"] = "Bearer " + r.json()["access_token"]
+Other tools check too. Holistics [lists the reports and data alerts](https://docs.holistics.io/docs/development/reporting-validation) a change may affect, Omni and Lightdash validate their content, and Evidence [flags two metrics with the same name](https://docs.evidence.dev/core-concepts/metrics). We found none that describes checking goals and budget forms, or refusing two metrics that people would call by the same short name.
 
-def call(method, path, **kw):
-    r = s.request(method, api + path, **kw)
-    r.raise_for_status()
-    return r
+We ran our own check on 31 December 2026, with version 0.9.1. We haven't run the same mistakes in the other tools, so try them there yourself. The last part of this guide shows how.
 
-def make(path, body):
-    return call("POST", path, json=body).json()["id"]
+### Closed months stay closed
 
-db = make("/database/", {"database_name": "shop",
-          "sqlalchemy_uri": "sqlite:///" + os.path.abspath("shop.db")})
-ds = make("/dataset/", {"database": db, "table_name": "orders"})
-call("PUT", f"/dataset/{ds}", json={"metrics": [
-     {"metric_name": "revenue", "expression": "SUM(amount)"}]})
-dash = make("/dashboard/", {"dashboard_title": "Sales"})
-chart = make("/chart/", {"slice_name": "Revenue", "viz_type": "big_number_total",
-             "datasource_id": ds, "datasource_type": "table", "dashboards": [dash],
-             "params": json.dumps({"metric": "revenue"})})
+A change can be correct and still move last year's numbers. Your board has already seen those.
 
-old = call("GET", f"/dashboard/export/?q=!({dash})").content   # what you'd commit
+With Metrics Book, you take a snapshot of your numbers before a change goes live, and `mb verify` compares them after. If a closed period moved and the proposal didn't say it would, the check fails and names the metric. Looker comes closest: you can write [a test that holds one year's total](https://docs.cloud.google.com/looker/docs/reference/param-model-test) to a figure you type in. We found no other tool here that describes comparing your numbers before and after for you.
 
-# The same calls the edit dialogs make
-m = call("GET", f"/dataset/{ds}").json()["result"]["metrics"][0]["id"]
-call("PUT", f"/dataset/{ds}", json={"metrics": [
-     {"id": m, "metric_name": "revenue", "expression": "SUM(amount) + 1"}]})
-call("PUT", f"/chart/{chart}", json={"slice_name": "Changed on screen"})
+### You pay for one server, not four tools
 
-# Put the committed files back, with "overwrite"
-r = call("POST", "/dashboard/import/", data={"overwrite": "true"},
-         files={"formData": ("old.zip", io.BytesIO(old), "application/zip")})
-print(r.json())
-print(call("GET", f"/dataset/{ds}").json()["result"]["metrics"][0]["expression"])
-print(call("GET", f"/chart/{chart}").json()["result"]["slice_name"])
-```
+Most tools on this list are the last step. Before a report can show net sales, something has to load the data, build the tables, store them and answer each question. With most of these tools you buy that separately. In Metrics Book it's all there.
 
-Then run `. ./setup.sh && python roundtrip.py`, and `kill %1` when you're done. It prints:
+Here's what the steps before the report cost for 1 TB of data and 3,000 questions a day.
 
-```text
-{'message': 'OK'}
-SUM(amount) + 1
-Changed on screen
-```
+| Step | A tool for it | A month | In Metrics Book |
+|---|---|---|---|
+| Load the data | [Fivetran](https://www.fivetran.com/pricing), four common sources | $511 | Included |
+| Build the tables | [dbt](https://www.getdbt.com/pricing) Starter, one seat | $100 | Included |
+| Store it and answer | BigQuery, [as we count it](/docs/cost/) | $843 | Included |
+| **Before the first report** | Three tools | **$1,454** | **$70 for the server** |
 
-The cause is in [the dashboard importer](https://github.com/apache/superset/blob/6.1.0/superset/commands/dashboard/importers/v1/__init__.py#L147): overwrite applies to the dashboard only, while charts and datasets that exist are skipped. `superset import-dashboards` did the same.
+Now add the BI tool on top.
 
-What did put both back was an assets export sent to `/api/v1/assets/import/`. So commit that export (`/api/v1/assets/export/`) instead of the dashboard one, and fail your deploy job on any answer but 200.
+<Bars
+  caption="Dollars a month for the whole chain: loading, tables, warehouse and BI for 50 people. List prices on 31 December 2026."
+  unit="dollars"
+  bars={[
+    { name: "Metrics Book, the server", value: 70, loud: true },
+    { name: "The chain with Power BI Pro, no git", value: 2154 },
+    { name: "With Metabase Pro", value: 2509 },
+    { name: "With Power BI Premium Per User", value: 2654 },
+    { name: "With Holistics Standard", value: 3254 },
+    { name: "With Lightdash Cloud Pro", value: 4454 },
+  ]}
+/>
 
-Keep three limits in mind:
+The gap grows with every question. An agent can send 30 queries for one answer. At 30,000 queries a day, BigQuery alone costs about $5,787 a month, and our server costs $207.
 
-- The assets import writes over what's on screen. A metric that somebody added on screen to one of those datasets is deleted, and charts that use it stop working.
-- `superset import-directory -o` restored our two changes as well, but keep it out of CI. It's the loader for Superset's examples: it exited 0 on a file it had refused, and it published our unpublished dashboard.
-- Exports mask database passwords, so plan how an empty Superset gets them.
+**What makes the others cheaper.** You can load with a free tool, run dbt yourself, and let a cache answer some questions. dbt's free plan covers one developer and 3,000 model builds a month, which takes $100 off. Power BI can keep a copy of the data, and then opening a report doesn't reach BigQuery. Lightdash also has a free version you host, with fewer features. Rill and Evidence answer from a copy of their own, so they aren't in the chart. They cost $1,500 and $2,500 a month for 50 people, before computing time at Rill.
 
-The three packages after Superset in the install line are there because a fresh install didn't work without them that day. It got Flask-Caching 2.5.1, which Superset 6.1.0 wouldn't start with, and lacked `rich` and `cachetools`.
+**What our price leaves out.** The hosted tools include hosting and support. With us, the time to set up and run the server is yours. [Work out your own cost](/docs/cost/).
 
-## Compare how each tool uses git
+### Nobody can change a metric unseen
 
-### Apache Superset
+In Metrics Book no screen edits a metric, a report or an access rule. The assistant your colleagues ask can't either. So what's in git is what runs, and there's nothing to export, import or sync.
 
-A free BI web app. Your dashboards export as a zip of YAML files. Our two changes showed up in the diff: the metric's SQL in the dataset file, the title in the dashboard file, and the chart file under a new name. A timestamp changes on each export too.
+A few things do stay outside git: who has which role, the budgets people type in, notes on a number, saved views and personal alerts. People change those on screen, with their own sign-in.
 
-It's for teams who build on screen and want a reviewable copy. It isn't for you if git has to be the only source. Screen edits reach git only when somebody exports.
+### Know what you take on
 
-### Metabase
+- **You run the server.** Your agent helps, but backups and updates are your job. It tests by itself, once a month, that a backup can be restored.
+- **Your old reports don't move by themselves.** There's no import from Power BI or Tableau. Your agent builds the metrics and pages again, and you compare the numbers.
+- **It's new.** Our first release came out in December 2026, and we have no customer story to show you yet.
+- **Nobody drags a chart into place.** If your analysts love that, they'll miss it.
 
-A BI tool made for people who don't write SQL. [Remote sync](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync) goes both ways for the Library and the collections you choose: in read-write mode you push screen changes to git, and a production copy can be read-only. [Serialization](https://www.metabase.com/docs/latest/installation-and-operation/serialization) exports YAML, without users, permissions, alerts or subscriptions, and its import never deletes.
+**Choose it if** an agent builds your BI, you want each change reviewed, and somebody can look after a server.
 
-It's for teams on Pro who build on screen and release through git. The free and Starter plans have neither of the two.
+## 2. Holistics, the best hosted choice
 
-### Lightdash
+Holistics is the closest to us in how it thinks. Models, metrics and dashboards are written in its own language, and every one is a file in git.
 
-BI on top of dbt, with metrics in your dbt project. [Content as code](https://docs.lightdash.com/workflow/content-as-code) downloads and uploads charts and dashboards as YAML. With `sync: true`, a screen edit to such content is held as a draft, and a reviewer can turn it into a pull request. We didn't see which plans include that.
+**Why it's good.** People can build on screen or in files, and [edits go both ways](https://www.holistics.io/agentic-bi-coding/). Your agent works on your computer and sees the real dashboard change within seconds. If you want both a canvas and git, nobody here does it better.
 
-It's for dbt teams. Take care if two editors run download and upload by hand: the last upload overwrites the earlier one.
+**Where we're better.** Sharing, schedules and folders [stay outside git](https://docs.holistics.io/embedded/multi-environment). If you keep one account for testing and one for real, you set them up by hand in both. If you rename a published dashboard in the files, its schedules, permissions and embed links are deleted. Connecting your own repository takes the [Standard plan at $1,200 a month](https://www.holistics.io/pricing/), with 10 people included. Rules for who sees which rows [can be files too](https://docs.holistics.io/docs/access-control/row-level-permission-as-code), on the $2,400 plan or the one for embedding. With us both are part of the free tool.
 
-### Rill
+**Choose it if** you want a company to host it and your team builds both ways.
 
-Dashboards and metrics as YAML over DuckDB or ClickHouse. The files are your project. In Rill Cloud's editor, still in beta, you [commit and push](https://docs.rilldata.com/developers/deploy/cloud-editing) to your GitHub repository when the project is connected to one.
+## 3. Lightdash, for teams who live in dbt
 
-It's for teams who slice a few metrics many ways. It isn't for people who want free-form reports built by dragging.
+dbt is the tool many teams build their tables with. Lightdash reads your dbt project and turns it into BI. You write metrics next to the tables they come from.
 
-### Evidence
+**Why it's good.** If your metrics are already in dbt, you're nearly there. You can turn on a setting that holds each screen edit as a draft, and Lightdash [opens a proposal in git](https://docs.lightdash.com/workflow/content-as-code) for it.
 
-Reports in Markdown with SQL. Metrics sit in `metrics/*.yaml`. You edit text even in the hosted editor, so screen and file are the same thing. Once you connect your repository, [Studio publishes to it](https://docs.evidence.dev/features/version-control). GitHub only. Publishing overwrites changes on that branch, so if anyone on your team also commits from outside Studio, merge through a pull request instead.
+**Where we're better.** That setting is a choice you have to make. Without it, `upload` puts your copy over what's on screen, and if two people do that by hand, the last one wins. In Metrics Book there's only one copy.
 
-It's for analysts who write. It isn't for business users who expect to click.
+**Choose it if** your dbt project is the centre of your data team, and you want people to explore on screen.
 
-### Looker
+## 4. Metabase, for people who don't write SQL
 
-A BI platform with its own modelling language, LookML. The model lives in git. Dashboards come in [two kinds](https://docs.cloud.google.com/looker/docs/types-of-dashboards): LookML dashboards are version-controlled files, while ones made on screen are kept in folders until somebody copies their LookML into a file.
+Metabase is the easiest tool here to hand to a colleague. You ask by clicking, and no training is needed to start.
 
-It's for companies with people whose job is the model. It isn't for small teams, or if you need a price before a call.
+**Why it's good.** You build in a test copy, it sends your work to git, and the live copy [only reads what was approved](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync). That's a clean way to work for people who'd rather click than write.
 
-### Power BI
+**Where we're better.** Users, groups, permissions, alerts and subscriptions [stay out of git](https://www.metabase.com/articles/dashboards-as-code). In Metrics Book the access rules and the shared alerts are files, reviewed like the rest. Metabase's git also starts at $575 a month, before the warehouse it asks, and everyone on one copy shares one branch. For work side by side you need a copy for each.
 
-Microsoft's BI, with Desktop and a web service. [Power BI projects](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview) (PBIP) save your model and report as text, and Desktop picks up outside edits. In the service, [workspace changes can be committed](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-integration-process), if you have [Fabric or Premium capacity](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started).
+**Choose it if** most of your people want to ask their own questions by clicking.
 
-It's for teams already there. On Pro alone, you can't tie the web service to git.
+## 5. Omni, for a shared model with room to explore
 
-### Metrics Book
+Omni gives you one shared model, and lets analysts explore freely on top of it.
 
-Our open-source data stack: loading, dbt, DuckDB, metrics, pages and an MCP connector. No screen writes a metric, report, policy or pipeline, and pages are files too, so there's nothing to bring back for those. We made a project with `mb init` and the sample shop, then changed one formula and one section title. The diff was two lines:
+**Why it's good.** When you rename a field, its content validator finds and replaces the old name across your content. You can try a change on a branch, dashboards included, before it's live.
 
-```diff
--  - title: Sales by category and brand
-+  - title: Sales by brand and category
--    definition: @aql safe_divide(total_net_sales_before_refunds_excl_vat, number_of_orders) ;;
-+    definition: @aql safe_divide(total_net_sales_excl_vat, number_of_orders) ;;
-```
+**Where we're better.** Omni offers two versions of its git connection. In the first, which a model uses until you switch, [Omni's version replaces a change made directly in git](https://docs.omni.co/integrations/git). That's a trap if your agent works on the files. Keeping documents in git is in beta, and a proposal isn't required unless you turn it on.
 
-It's for teams who work with a coding agent and want each change reviewed. It isn't for you if you want to drag a chart into place.
+**Choose it if** your analysts lead the work and git is your safety net.
 
-Some things live in Postgres and are changed on screen or by command: notes on metrics, saved views, pins, personal alerts, each team's home page and who has which role. Our diff also shows a trap. The metric's description still said "before refunds", and you or your agent have to change that too.
+## 6. Rill, for fast dashboards on a few metrics
+
+Rill turns text files into dashboards that answer as you click. It's as devoted to files as we are.
+
+**Why it's good.** Your whole project is a folder. You run it on your computer for free and see the result at once. That suits you when you slice one metric many ways.
+
+**Where we're better.** Sharing with your team means their cloud at $20 to $30 a seat each month, plus computing time. With us, everybody can read on the same server. You also get goals and budgets, and a place to write why a number moved, right on the chart.
+
+**Choose it if** you have millions of clicks or events, and a handful of metrics to explore.
+
+## 7. Evidence, for reports you write
+
+An Evidence report is a page of text with SQL in it. If your analysts like to write, they'll like this.
+
+**Why it's good.** What you write is what you get, so there's nothing to keep in step. Even [who may open a page](https://docs.evidence.dev/features/version-control) is a file in the project.
+
+**Where we're better.** Showing each person only their own rows needs Evidence's Enterprise plan. In Metrics Book it's included. Evidence connects to GitHub only, and its Publish button [writes over changes](https://docs.evidence.dev/features/version-control) somebody else made on the live branch. A pull request avoids that.
+
+**Choose it if** your reports are read from top to bottom, like a memo.
+
+## 8. Looker, for a company with a modelling team
+
+Looker made this way of working known. Its language, LookML, has kept metrics in files for years.
+
+**Why it's good.** Your model can carry [its own tests](https://docs.cloud.google.com/looker/docs/reference/param-model-test), and you can demand that they pass before a change goes live. Large companies trust it.
+
+**Where we're better.** Looker has two kinds of dashboards. The ones people make on screen [live in folders, outside git](https://docs.cloud.google.com/looker/docs/types-of-dashboards). So a metric can be reviewed while the report around it isn't. In Metrics Book every page is a file.
+
+**Choose it if** you have people whose whole job is the model.
+
+## 9. Power BI, if you already have it
+
+Power BI can save a report and its model as [text files](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview). An agent can read them, and you can put them in git today at no extra cost.
+
+**Why it's good.** You keep what you have. With Fabric, one vendor runs the whole chain, and you can keep reports, models and pipelines in git together.
+
+**Where we're better.** Power BI starts cheap and climbs in steps. The $14 Pro licence can't connect the online service to git. For that you need [Premium Per User licences or a capacity](https://learn.microsoft.com/en-us/fabric/cicd/faq), which is computing power you rent by the month.
+
+| Step | You need it for | A month, for 50 people |
+|---|---|---|
+| Pro | Sharing reports | $700 |
+| Premium Per User | Reports in git, and larger models | $1,200 |
+| The smallest capacity, F2, and Pro | Pipelines and a warehouse in Fabric, with git | $1,017 |
+| A larger one, F16, and Pro | More data and more questions | $3,234 |
+| F64 | People who only read need no licence | $10,138, and Pro for those who build |
+
+Each size [costs twice the one before](https://azure.microsoft.com/en-us/pricing/details/microsoft-fabric/). When your reports and agents use up a capacity, Microsoft first [holds new requests back for 20 seconds, then refuses them](https://learn.microsoft.com/en-us/fabric/enterprise/throttling) until the use has evened out. So you tune your reports, wait, or pay for the next size. Our server grows too, but from $22 to $70 to $207, and nobody needs a licence to read.
+
+These are prices for West Europe with the capacity on day and night. You pay less if you commit for a year or pause it at night. We haven't tested which size 1 TB and 3,000 questions a day would need. Microsoft's own calculator gives you an estimate.
+
+In the online service somebody can also change a report first and send it to git later. In Metrics Book the review always comes first. See [the full comparison with Power BI](/compare/power-bi/).
+
+**Choose it if** your company runs on Microsoft and your analysts are happy there.
+
+## 10. Apache Superset, for free BI you host yourself
+
+Superset is a full BI tool, free and open source. You can export dashboards as text files and import them again.
+
+**Why it's good.** You pay nothing for it, and it draws many kinds of charts.
+
+**Where we're better.** We tested the way back. We exported a dashboard, changed a metric and a chart title, and imported the old files with "overwrite" on. Superset 6.1.0 answered OK, and both changes were still there. Only the dashboard itself is overwritten. The metric and the chart stay as they were.
+
+There's a way around it: use Superset's assets export and import instead, which put both back in our test. In Metrics Book you don't need one, because there's no second copy to restore.
+
+**Choose it if** you want free BI built on screen, and will test your import first.
+
+## 11. Tableau, if drawing matters most
+
+Tableau makes beautiful charts by hand. If git matters to you, it's the last tool on this list we'd choose.
+
+**Why it's good.** The files are becoming easier to work with. In February 2026 Tableau published [an official description of its workbook format](https://github.com/tableau/tableau-document-schemas), so an agent can check a workbook it wrote.
+
+**Where we're better.** Tableau keeps [older versions of each workbook](https://help.tableau.com/current/pro/desktop/en-us/qs_revision_history.htm), but we found no way in its docs to connect to git. You see that a workbook changed, one workbook at a time. In Metrics Book you see the metric, the table and the reports change together. See [the full comparison with Tableau](/compare/tableau/).
+
+**Choose it if** your analysts' charts are the product.
+
+## Start with one report
+
+You don't have to move everything to find out if this suits you. Take a week and one report.
+
+1. **Pick a report people argue about.** You'll see at once whether a written definition helps.
+2. **Write down its metrics in words first.** What's counted, what's left out, and who decides.
+3. **Build it in the new tool, from the same source.** Keep the old one open beside it.
+4. **Make a mistake on purpose.** Rename a metric and see what the tool tells you. This one test says more than a demo.
+5. **Change something on screen, if you can.** Then see whether git knows.
+6. **Compare the numbers.** Switch when they match, and not before.
+
+You can try ours without signing in. [Open the live demo](https://demo.metricsbook.io/), or [set up the sample shop](/docs/quickstart/) on your own computer and rename a metric yourself.

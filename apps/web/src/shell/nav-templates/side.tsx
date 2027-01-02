@@ -96,13 +96,11 @@ function Row({ entry, mb, compact }: Drawn & { entry: NavEntry }) {
       <mb.Link
         to={entry}
         title={
-          !compact
-            ? undefined
-            : entry.note === undefined
-              ? entry.label
-              : `${entry.label}, ${entry.note}`
+          !compact || entry.note === undefined
+            ? entry.label
+            : `${entry.label}, ${entry.note}`
         }
-        className={`${NAV_ROW} flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"} ${entry.empty ? "text-ink-muted" : ""}`}
+        className={`${NAV_ROW} min-w-0 flex-1 aria-[current=true]:font-medium aria-[current=true]:text-ink ${compact ? "justify-center aria-[current=true]:bg-sunken" : "nav-item"} ${entry.empty ? "text-ink-muted" : ""}`}
       >
         <Icon
           size={16}

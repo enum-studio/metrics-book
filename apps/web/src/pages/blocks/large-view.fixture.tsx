@@ -28,7 +28,8 @@ import { STANDARD_LAYOUT } from "../test-layouts";
  * drawn by the app's own router from answers already in the cache. Only
  * large-view-browser.test.ts serves it.
  */
-const TODAY = new Date().toISOString().slice(0, 10);
+// A day inside a month, so the answers seeded here are those the page asks for.
+const TODAY = "2026-11-20";
 const DAYS = { today: TODAY, through: lastCompleteDay({ today: TODAY }) };
 const VIEWER = "person:viewer";
 const SHELL: Shell = {

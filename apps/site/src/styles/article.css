@@ -24,6 +24,9 @@
 .prose > * + h2 {
   margin-top: clamp(3rem, 6vw, 4.5rem);
 }
+.prose > * + figure.shot {
+  margin-top: var(--space-6);
+}
 .prose > h2 + * {
   margin-top: var(--space-4);
 }
@@ -133,40 +136,59 @@
 }
 
 @media (max-width: 639px) {
-  .cells,
-  .cells tbody,
-  .cells tr,
-  .cells td {
+  table.cells:not(.narrow),
+  table.cells:not(.narrow) tbody,
+  table.cells:not(.narrow) tr,
+  table.cells:not(.narrow) td {
     display: block;
   }
-  .cells thead {
+  table.cells:not(.narrow) thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .cells tr {
+  table.cells:not(.narrow) tr {
     padding: var(--space-4);
     border-radius: var(--radius-card);
     background: var(--raised);
   }
-  .cells tr + tr {
+  table.cells:not(.narrow) tr + tr {
     margin-top: var(--space-3);
   }
-  .cells td {
+  table.cells:not(.narrow) td {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: var(--space-3);
     padding: 6px 0;
     border: 0;
   }
-  .cells td::before {
+  table.cells:not(.narrow) td::before {
     content: attr(data-label);
     font-weight: 400;
     color: var(--ink-3);
   }
-  .cells td:first-child {
+  table.cells:not(.narrow) td:first-child {
     font-weight: 600;
+  }
+  .cells.narrow :is(th, td) {
+    padding-right: var(--space-2);
+  }
+  .cells.narrow :is(th, td):last-child {
+    padding-right: 0;
+  }
+}
+@media (pointer: coarse) {
+  table.cells td[data-link] {
+    align-items: center;
+    padding-block: 0;
+    vertical-align: middle;
+  }
+  .cells td[data-link] a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
   }
 }

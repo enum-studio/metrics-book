@@ -1,21 +1,90 @@
 ---
 title: "How an empty Parquet file made DuckDB 1.5 three times faster"
-description: "Name an empty Parquet file beside your one file and DuckDB 1.5 uses every thread again, even when you pass a schema. DuckDB 2.0 has fixed this."
+description: "DuckDB reads your Parquet file on one thread? Find out which of five causes you have, and fix it. With a schema on DuckDB 1.5, an empty second file does it."
 headline: "How an empty Parquet file made DuckDB 1.5 three times faster"
 lede: "Get all your threads back when DuckDB reads one Parquet file with a schema."
 topic: DuckDB and dbt
 featured: true
 published: 2026-12-28
+updated: 2027-01-01
 related: [blog/duckdb-tables-or-parquet-views, glossary/semantic-layer, compare/data-stack]
 ---
 
+import Bars from "../../components/article/drawings/Bars.astro";
 import Lanes from "../../components/article/drawings/Lanes.astro";
 
-You copy one Parquet file into a DuckDB table, with your columns given to `read_parquet` as a `schema`, and only one thread works. Name a second file with no rows in it, and your other threads come back.
+DuckDB reads your Parquet file, and one core works while the others sit idle. If you pass your columns to `read_parquet` as a `schema`, and you read a single file with DuckDB 1.5, name a second file with no rows in it. Your other threads come back.
 
-In our test, 30 million rows with 4 threads took 10.3 seconds, then 3.1 seconds. (We made the rows up with DuckDB's own `range()`, on a Mac, on 28 December 2026.)
+In our test, copying 30 million rows with 4 threads took 10.3 seconds, and then 3.1. DuckDB 2.0 has fixed it, so there you can leave the trick out.
 
-One line in DuckDB 1.5 explains it, and you can see it on your own machine in a minute. DuckDB 2.0 has fixed it, so check your version first.
+If you don't pass a `schema`, something else holds your threads back. The table below helps you find it.
+
+<Bars
+  caption="Copying 30 million made-up rows from one file into a table, 4 threads, DuckDB 1.5.6 on a Mac, 28 December 2026."
+  unit="s"
+  bars={[
+    { name: "One file, with a schema", value: 10.3, loud: true },
+    { name: "The same file and an empty one", value: 3.1 },
+  ]}
+/>
+
+## Find out why one thread does the work
+
+Ask two things first. `select current_setting('threads')` tells you how many threads DuckDB may use. And this tells you how many pieces your file has:
+
+```sql
+select num_row_groups from parquet_file_metadata('fact.parquet');
+```
+
+| What you find | Why | What to do |
+|---|---|---|
+| `threads` is 1 | DuckDB follows the processor limit of your container | Raise that limit, or `set threads` |
+| The file has one row group | A row group is the smallest piece a thread can take | Write the file again, see below |
+| You call `fetchall()` on many rows | Python builds the rows one at a time | Let DuckDB do the sums first, or write to a table or a file |
+| The file is small, under about 120,000 rows | It fits in one piece | Nothing, it's fast already |
+| You pass `schema`, on DuckDB 1.5 | DuckDB doesn't know how many pieces there are | The empty file |
+
+A Parquet file is cut into row groups, blocks of rows that can be read on their own. DuckDB writes 122,880 rows to each, so a file of 4 million rows has 33. Other tools write larger ones. A file with a single row group is read by one thread in any version. An empty file doesn't help here. With a schema it's still one thread, and without one DuckDB refuses two files with different columns. We tried both. Write it again instead:
+
+```sql
+copy (from 'onegroup.parquet') to 'fixed.parquet' (format parquet);
+```
+
+Our test file went from 1 row group to 33, and from 1.0 to 3.8 busy cores. If you read it with a `schema`, write the field ids again, or every column comes back empty without an error: `(format parquet, field_ids {id: 1, code: 2, amount: 3})`.
+
+If you read through DuckLake or Iceberg, you don't need the trick. We put 4 million rows in one file with each, on 1.5.6, and both kept almost four cores busy. Their readers find out the number of pieces in another way.
+
+## Know why you'd pass a schema
+
+You may never need to. Without it, DuckDB opens your file, reads the column names and types at its end, and gets on with it.
+
+The `schema` option matters when your files live longer than your column names do. Parquet can give each column a number, its field id. With [a map from number to name](https://duckdb.org/docs/1.5/data/parquet/overview), a file written last spring still reads correctly after somebody renames a column, widens a type or adds a field with a default. Lake formats such as Iceberg and DuckLake keep old files readable with the same idea.
+
+We write our data with DuckLake and read its files through plain views, each with such a map. Nearly all our tables are a single file, so a single thread read them.
+
+## See what DuckDB asks before it reads
+
+Before a scan starts, DuckDB decides how many threads to put on it. It asks the Parquet reader, and this is the reader's answer [in version 1.5.6](https://github.com/duckdb/duckdb/blob/v1.5.6/extension/parquet/parquet_multi_file_info.cpp#L534-L543):
+
+```cpp
+if (expand_result == FileExpandResult::MULTIPLE_FILES) {
+    // always launch max threads if we are reading multiple files
+    return optional_idx();
+}
+return MaxValue(bind_data.initial_file_row_groups, static_cast<idx_t>(1));
+```
+
+Take it in two steps.
+
+**More than one file: take every thread.** DuckDB doesn't know what's in the other files yet, and opening them all just to count would be slow. So it sends everybody.
+
+**One file: one thread for each row group.** With 3 row groups, a fourth thread would have nothing to do. That's sensible, as long as the count is right.
+
+The count comes from the file's footer, a table of contents at its end. DuckDB normally reads the footer while it plans your query, because it needs your column names. When you hand it the names yourself, it has no reason to open the file so early, and [it doesn't](https://github.com/duckdb/duckdb/blob/v1.5.6/extension/parquet/parquet_multi_file_info.cpp#L545-L551).
+
+So the count is still 0. The last line turns 0 into 1, and your scan gets one thread. Our test file has 33 row groups, and nobody has looked.
+
+Name a second file, and the first `if` answers before anybody counts. DuckDB never asks how many rows that file has.
 
 <Lanes
   caption="The same scan on four threads. Each block is a piece of the file."
@@ -25,9 +94,67 @@ One line in DuckDB 1.5 explains it, and you can see it on your own machine in a 
   ]}
 />
 
+## Add the empty file to your view
+
+You need one empty file, and it can serve all your tables. Its columns don't have to match theirs. Write it once, and name it in each view that reads a single file:
+
+```sql
+copy (select 1 as nothing limit 0) to '/data/empty.parquet' (format parquet);
+
+create view fact as select * from read_parquet(
+  ['/data/fact.parquet', '/data/empty.parquet'],
+  schema = map {
+    1: {name: 'id', type: 'BIGINT', default_value: NULL},
+    2: {name: 'code', type: 'VARCHAR', default_value: NULL},
+    3: {name: 'amount', type: 'DOUBLE', default_value: NULL}},
+  explicit_cardinality = 4000000);
+```
+
+It's plain SQL, so it works the same from Python, Node, Java or the command line. Use full paths. A view remembers the path as you wrote it, and a relative one only works from the folder you started in.
+
+The last line is the number of rows in your file, and it's there for your joins.
+
+### Give DuckDB the row count too
+
+DuckDB plans a join from how many rows it expects on each side. That number comes from the same footer. We joined 4 million rows to a small table on 1.5.6 and looked at the plan with `explain`:
+
+| Query | Rows DuckDB expects from the file |
+|---|---|
+| The file | about 4,000,000 |
+| The file, with a schema | 0 |
+| Both files, with a schema | about 2,000 |
+| Both files, with a schema and the count | about 4,000,000 |
+
+With 0 or 2,000 expected rows, it swapped the two sides of the join. It took our 4 million rows for the small side, the one it loads into memory first. You still get the right answer. It costs far more memory, and DuckDB can no longer use the small table to skip parts of the big file.
+
+`explicit_cardinality` gives you the first plan back. On its own it leaves you on one thread, so on 1.5 you need both. A count that is somewhat old does little harm, since DuckDB only plans with it.
+
+Keep the count on 2.0 too. Without it, version 2.0.1 expected about 15 million rows from our 4 million, which it works out from the size of the file.
+
+## Know what the trick costs
+
+- **One more file to look after.** If somebody tidies it away, every view that names it stops with `No files found that match the pattern`. Write it in the same step that writes your data, and say why in a comment, or the next person on your team will delete it.
+- **More memory.** When you copy into a table, each thread holds a row group of every column while it writes. Four threads hold four, and a wide table feels that first.
+- **A query that looks odd.** You're working around one line in one version. Put the version in the comment, so you know when it can go.
+
+## Weigh the other things you can try
+
+We tried the usual advice for a slow scan on 1.5.6, with the schema in place. Each of these stayed at one core:
+
+- `set threads = 8`.
+- `set preserve_insertion_order = false`.
+- `set parquet_metadata_cache = true`, which keeps footers in memory, but doesn't make DuckDB count them here.
+- Smaller row groups.
+- A list with only your one file in it, or a pattern such as `fac*.parquet` that matches one file. DuckDB looks at how many files there are, however you wrote them.
+
+Two others do work:
+
+- **Leave the schema out and cast the columns.** If your columns never change their names, do this and skip the trick.
+- **Split your big file in two.** But then you write the whole table again to get around one line.
+
 ## Run the test on your machine
 
-You need Python and `pip install duckdb==1.5.6`.
+This script makes the files, counts busy cores for each way to read them, and fails if your fix doesn't work. Busy cores tell you more than seconds do on a laptop with a browser open. You need Python on a Mac or Linux, and `pip install duckdb==1.5.6`.
 
 ```python
 import duckdb, resource, time
@@ -39,8 +166,7 @@ db.execute(f"""copy (
     select range as id, md5(range::varchar) as code, (range % 1000) / 10.0 as amount
     from range(4000000)
   ) to 'fact.parquet' (format parquet, {ids})""")
-db.execute(f"""copy (select * from 'fact.parquet' limit 0)
-  to 'empty.parquet' (format parquet, {ids})""")
+db.execute("copy (select 1 as nothing limit 0) to 'empty.parquet' (format parquet)")
 
 schema = """schema = map {
   1: {name: 'id', type: 'BIGINT', default_value: NULL},
@@ -56,12 +182,14 @@ def cores(source):
     cpu = now.ru_utime + now.ru_stime - used.ru_utime - used.ru_stime
     return round(cpu / wall, 1)
 
-print(cores("read_parquet('fact.parquet')"))
-print(cores(f"read_parquet('fact.parquet', {schema})"))
-print(cores(f"read_parquet(['fact.parquet', 'empty.parquet'], {schema})"))
+plain = cores("read_parquet('fact.parquet')")
+alone = cores(f"read_parquet('fact.parquet', {schema})")
+fixed = cores(f"read_parquet(['fact.parquet', 'empty.parquet'], {schema})")
+print(plain, alone, fixed)
+assert fixed > plain * 0.7, "still on one thread"
 ```
 
-It prints how many cores were busy, which tells you more than seconds on a laptop with a browser open. We got:
+We got:
 
 | Query | Cores busy, DuckDB 1.5.6 | DuckDB 2.0.1 |
 |---|---|---|
@@ -69,80 +197,12 @@ It prints how many cores were busy, which tells you more than seconds on a lapto
 | The file, with a schema | 1.0 | 4.0 |
 | The file and the empty one, with a schema | 3.8 | 4.0 |
 
-## Know why you'd pass a schema
+To keep it as a test, put your own view in place of the last query, and compare it with a plain `read_parquet` of the same file. Put `alone` in the last line on 1.5, and you'll see it fail. Run it where nothing else is busy, since a full machine lowers both numbers.
 
-You may never need to. Then DuckDB opens your file, reads its columns and gets on with it.
+## What it did for us
 
-The `schema` option matters when your table lives longer than its columns do. Parquet can give each column a number, its field id.
+Each time we publish data in Metrics Book, the open-source BI platform we make, we write one empty Parquet file beside the tables. A view over a single file names it as well, with the row count. It's [a few lines](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/src/metrics_book_runner/warehouses/lake.py#L703-L746) and a comment.
 
-With a map from number to name, a file written last spring still reads correctly after somebody renames a column, widens a type or adds a field with a default. That is how lake formats such as Iceberg and DuckLake keep old files readable.
-
-We write our data with DuckLake, and read the files through views that have such a map. Nearly all our tables are a single file each, so a single thread read them.
-
-## Find the line that does it
-
-Before a scan, DuckDB asks the Parquet reader how many threads it can use. This is the answer, [from version 1.5.6](https://github.com/duckdb/duckdb/blob/v1.5.6/extension/parquet/parquet_multi_file_info.cpp#L534-L543):
-
-```cpp
-if (expand_result == FileExpandResult::MULTIPLE_FILES) {
-    // always launch max threads if we are reading multiple files
-    return optional_idx();
-}
-return MaxValue(bind_data.initial_file_row_groups, static_cast<idx_t>(1));
-```
-
-With more than one file, DuckDB takes every thread. With one file, it takes one thread for each row group, the pieces a Parquet file is cut into. That is sensible, because a row group is the smallest piece a thread can work on.
-
-The number of row groups comes from the file's footer, which DuckDB normally reads to learn your columns. When you hand it the schema, it has no reason to open the file while planning, and [it doesn't](https://github.com/duckdb/duckdb/blob/v1.5.6/extension/parquet/parquet_multi_file_info.cpp#L545-L551).
-
-So the count is still 0, the line above turns that into 1, and your scan gets one thread. Our test file has 33 row groups.
-
-Name a second file, and the first `if` answers before anybody counts. The second file can be empty.
-
-## Keep your joins planned well too
-
-DuckDB plans your join from how many rows it expects. That number comes from the same footer, and without it DuckDB guesses.
-
-We joined 4 million rows to a small table on 1.5.6 and looked at the plan with `explain`:
-
-| Query | Rows DuckDB expects from the file |
-|---|---|
-| The file | about 4,000,000 |
-| Both files, with a schema | about 2,000 |
-
-With 2,000 expected rows it swapped the two sides of the join: it took our 4 million rows for the small side, the one it loads into memory first. You still get the right answer. It just costs far more memory, and DuckDB can no longer use the small table to skip parts of the big file.
-
-There is an option for this. If you know the count, pass it:
-
-```sql
-select * from read_parquet(
-  ['fact.parquet', 'empty.parquet'],
-  schema = map { ... },
-  explicit_cardinality = 4000000)
-```
-
-That gave us the first plan back. On its own it leaves you on one thread, so on 1.5 you need both.
-
-Keep the count on 2.0 too. Without it, version 2.0.1 expected about 15 million rows from our 4 million.
-
-## Compare the other ways to try
-
-- **A list with only your one file in it.** Still one thread. DuckDB looks at how many files there are, however you wrote them.
-- **A pattern such as `fac*.parquet`** that matches one file. The same.
-- **Leaving the schema out and casting the columns.** All your threads are back. If your columns never change their names or types, do this and skip the trick.
-- **Splitting your big file in two.** All threads are back. But then you write the whole table again to get around one line.
-
-## Add the empty file as you publish
-
-Each time we publish data, we write one empty Parquet file beside the tables, and a view over a single file names it as well. It's [a few lines](https://github.com/enum-studio/metrics-book/blob/v0.7.0/stack/runner/src/metrics_book_runner/warehouses/lake.py#L703-L746) and a comment that says why, or the next person on your team would delete them.
-
-Copying 81 made-up tables, 5.8 GB of Parquet, into one DuckDB file went from 367 to 170 seconds on a shared server with 12 cores. That includes other changes, such as writing up to four tables at a time, so not all of it is the empty file's doing.
-
-## Know when you can skip this
-
-- You're on DuckDB 2.0. We tried 2.0.1, and one file with a schema used all four threads. Only the row count is still worth giving.
-- You read a folder with many files. DuckDB already uses every thread.
-- You don't pass `schema`. Then DuckDB reads the footer and counts properly.
-- Your file has one row group. Then one thread is the limit, whatever you do. `select count(distinct row_group_id) from parquet_metadata('fact.parquet')` tells you.
+Copying 81 made-up tables, 5.8 GB of Parquet, into one DuckDB file went from 367 to 170 seconds on a shared server with 12 cores in December 2026. That includes other changes, such as writing up to four tables at a time, so not all of it is the empty file's doing.
 
 We've moved to 2.0.1 ourselves since. Our empty file does no harm there, so we can delete it.

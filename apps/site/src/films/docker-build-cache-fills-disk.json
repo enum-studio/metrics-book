@@ -2,7 +2,7 @@
   "title": "Get disk space back from Docker's build cache",
   "page": "/blog/docker-build-cache-fills-disk/",
   "made": "2026-12-30",
-  "about": "Docker 29 may fill 80% of a disk with build cache, and image layers count as cache no prune can free. Remove old images first, then cap the cache.",
+  "about": "Docker 29 may fill three quarters of a disk with build cache, and image layers count as cache no prune can free. Remove old images first, then cap the cache.",
   "steps": [
     "With no limit set, Docker 29 lets build cache grow to 375 GB on a 503 GB disk.",
     "On one test server, 46 of 72 GB of cache belonged to images. A cache prune can't free those.",
@@ -28,7 +28,7 @@
       "most": 503,
       "beats": [
         {
-          "cap": "Your build cache may take / 80% of your disk",
+          "cap": "Your build cache may take / 75% of your disk",
           "bars": [
             ["Disk", 503, "503 GB", "soft"],
             ["Cache", 375, "375 GB", "low"]

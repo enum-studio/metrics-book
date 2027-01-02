@@ -1,54 +1,130 @@
 ---
 title: "How to stop Docker's build cache from filling your disk"
-description: "Remove old images before you prune, and set your own cache limit to get disk space back. By default Docker 29 lets build cache grow to 80% of the disk."
+description: "Remove old images before you prune, and set your own cache limit to get disk space back. By default Docker 29 lets build cache grow to about 75% of the disk."
 headline: "How to stop Docker's build cache from filling your disk"
 lede: "Set a limit on Docker's build cache and clean up in the right order."
 topic: Tests and tools
 published: 2026-12-29
+updated: 2027-01-01
 related: [blog/playwright-err-network-changed, blog/drizzle-migration-skipped, blog/duckdb-memory-limit-oom-killed]
 ---
 
+import Bars from "../../components/article/drawings/Bars.astro";
 import Flow from "../../components/article/drawings/Flow.astro";
 
-Your disk is full, `docker system df` blames the build cache, and `docker builder prune` frees far less than the number it shows. To get the space back, remove old images before you prune, and set a limit of your own.
+A build stops with `no space left on device`. `docker system df` says the build cache is huge, so you run `docker builder prune`, and it frees far less than the number it showed. To get the space back, remove old images first and prune the cache after that. Then set a limit, or it comes back.
 
-Two things are usually behind it. The default limit on the cache is very high, and part of what's counted as cache is your images.
+Two things are behind it. Docker's own limit is very high, about three quarters of the disk. And much of what it counts as cache is the same data as your images, which a cache prune leaves in place.
 
-Here's what that looked like on our test servers, where one Docker 29 daemon builds images for test runs all day.
+## Find what fills your disk
 
-| Date, 2026 | What we measured |
-|---|---|
-| Up to 1 December | Build cache had reached 159 GB on a 503 GB disk, most of it from one day of test builds |
-| 1 December | 46 of 72 GB of cache belonged to the 175 images the daemon held |
-| 2 December | What test runs had left filled 87% of the disk. The data of the demo app on it was 0.4 GB |
-| 22 December | On one server, images held 68 of 81 GB of cache, and 120 of its 157 images were old test builds |
+None of these commands delete anything. Start with the first, then follow the row that is large.
 
-A cold build of every image our tests use needs about 15 to 20 GB of cache. The rest was old.
-
-## Find out what the default allows
-
-By default, the daemon works its limits out [from the size of your disk](https://github.com/moby/moby/blob/docker-v29.10.2/daemon/internal/builder-next/worker/gc.go). It may use up to 80% for cache and starts collecting when less than 20% is free. When it collects, what hasn't been used for 60 days goes first. This script does the same sum for your machine:
-
-```python
-import shutil, sys
-
-total = shutil.disk_usage(sys.argv[1] if len(sys.argv) > 1 else "/").total
-
-def share(percent):  # Docker's rounding
-    return (total * percent // 100 // 2**30 + 1)
-
-print(f"disk: {total / 1e9:.0f} GB")
-print(f"cache may grow to {share(80)} GB")
-print(f"collected early when less than {share(20)} GB is free")
+```bash
+docker system df          # images, containers, volumes, build cache
+docker buildx du | tail -n 4
+docker buildx ls          # the builders you have
 ```
 
-Run it with the folder that holds Docker's data, `python3 cap.py /var/lib/docker`. On a 503 GB disk it says 375 and 94.
+| What you see | What it means | What to do |
+|---|---|---|
+| Build Cache is large, and `Shared` in the second command is too | Most of it belongs to images you still have | Remove old images, then prune |
+| Build Cache is large, and `Private` is too | Real cache that no image uses | Prune it, then set a limit |
+| Images is large | Old tags and old builds | Prune images by age |
+| Local Volumes is large, with names like `buildx_buildkit_..._state` | The cache of another builder | See "Clean a builder of your own" |
+| Local Volumes is large, with names you know | Your databases and uploads | Leave them, or back them up first |
+| All rows are small, and the disk is still full | Container logs, or something outside Docker | `sudo du -sh /var/lib/docker/containers` |
+| A GitHub-hosted runner is full | You get a new machine with [14 GB](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for each job | Build smaller, or use a larger runner |
 
-With the containerd image store, the default for [new installs of Docker 29](https://docs.docker.com/engine/storage/containerd/), much of your data is under `/var/lib/containerd` instead. If that's another disk, these limits don't watch it.
+The log row surprises people. Docker's default log driver [keeps every line for ever](https://docs.docker.com/engine/logging/configure/) until you set `max-size`.
+
+## Understand why a prune frees so little
+
+Every step in a Dockerfile makes a layer, and BuildKit, the part of Docker that builds, keeps each one. Next time the step is unchanged, it takes the layer instead of running the step. That's why your second build is fast.
+
+The finished image is made of the same layers. They're stored once and used twice: by the cache and by the image. `docker buildx du` calls them shared, and puts a star beside their size.
+
+A plain `docker builder prune` [skips every shared record](https://github.com/moby/buildkit/blob/v0.35.2/cache/manager.go#L1227-L1240). With `-a` it takes them too, but then [only the cache's note is deleted](https://docs.docker.com/reference/cli/docker/buildx/du/), since the image still needs the data. Either way you get no bytes back. Remove the image, and its layers become plain cache that a prune can free.
+
+This is one of our test servers on 1 December 2026. It runs Docker 29 and had 175 images on it:
+
+<Bars
+  caption="Build cache on a test server, 1 December 2026. A cache prune could free the last bar at most."
+  unit="GB"
+  bars={[
+    { name: "What Docker calls build cache", value: 72 },
+    { name: "Held by images", value: 46 },
+    { name: "Left for a cache prune", value: 26, loud: true },
+  ]}
+/>
+
+On 22 December it looked the same on one server: images held 68 of 81 GB, and 120 of its 157 images were old test builds.
+
+If `Shared` is large and you have few images, check your version. Up to BuildKit 0.34, some records that no image held [were marked shared by mistake](https://github.com/moby/buildkit/issues/7352) and stayed for ever. The fix is in 0.35.0, and Docker 29.10.2 ships 0.35.2.
+
+## See how large Docker lets it grow
+
+Docker does clean up by itself, after a build and when it starts. But it [works out its limits from the size of your disk](https://github.com/moby/moby/blob/docker-v29.10.2/daemon/internal/builder-next/worker/gc.go), and they're meant for a machine that does little else:
+
+| Your disk | Cache may grow to | Cleans early when less is free than |
+|---|---|---|
+| 100 GB | 75 GB | 19 GB |
+| 256 GB | 191 GB | 48 GB |
+| 503 GB | 375 GB | 94 GB |
+| 1,000 GB | 746 GB | 187 GB |
+
+There's sense in it. Cache makes builds fast, and an empty disk helps nobody. But your databases, logs and images live on the same disk. Ours had gathered 159 GB of cache by 1 December, most of it in one day of test builds. Building every image we use from nothing takes about 15 to 20 GB. The rest was old.
+
+The limit counts only cache that no image uses. So the sum in `docker system df` can stand well above it, and nothing is broken.
+
+On Docker Desktop the setting usually starts at [20 GB](https://docs.docker.com/build/cache/garbage-collection/), so there your images and volumes are the first suspects.
+
+## Clean up in the right order
+
+Containers hold images, and images hold cache. So go from the outside in, and look before each step.
+
+<Flow
+  caption="Your order for getting space back."
+  steps={[
+    { icon: "container", name: "Containers", note: "the stopped ones" },
+    { icon: "layers", name: "Images", note: "old ones next" },
+    { icon: "database", name: "Cache", note: "unused for a day" },
+    { icon: "search", name: "Check", note: "docker system df", look: "good" },
+  ]}
+/>
+
+**1. Stopped containers.** You lose their logs and every file they wrote outside a volume. Look first, and copy out what you need with `docker cp`:
+
+```bash
+docker ps -a --size --filter status=exited --filter status=created
+docker container prune
+```
+
+**2. Images older than three days that no container uses.** You lose images you pulled, which you can pull again, and images you built and never pushed, which you can only build again. Look for those in the list:
+
+```bash
+docker image ls -a --filter until=72h
+docker image prune -a --filter until=72h
+```
+
+The list also holds images that a container still uses. The prune keeps those. With the containerd image store, the age counts from the day the image came to this machine. With the older store it counts from the day the image was built, so one you pulled today can go.
+
+**3. Cache that hasn't been used for a day.** You lose time at the next build that needed it, and with it the package downloads kept by `RUN --mount=type=cache`:
+
+```bash
+docker buildx du --filter until=24h
+docker builder prune --filter until=24h
+```
+
+Without the filter, it takes the layers you'll want in an hour. Then run `docker system df` again.
+
+We checked the commands on this page that delete something against Docker 29.10.2's docs and source, and haven't run them as one list. Each prune asks before it deletes, unless you add `-f`.
+
+**Volumes stay out of this list.** That's where your databases live. `docker volume ls --filter dangling=true` shows the ones without a container, and a database you stopped and removed yesterday is among them. What you delete there is gone.
 
 ## Set a limit that fits your builds
 
-Merge this into `/etc/docker/daemon.json`, and keep what's already there. Then restart the daemon when nothing important is running, because a restart stops your containers. On Docker Desktop, you find the same file under Settings, Docker Engine.
+Merge this into `/etc/docker/daemon.json`, and keep what's already there. On Docker Desktop, it's under Settings, Docker Engine.
 
 ```json
 {
@@ -62,57 +138,79 @@ Merge this into `/etc/docker/daemon.json`, and keep what's already there. Then r
 }
 ```
 
-The first number is the most your cache may keep. The second is a floor: what the collector leaves you, so your next build starts warm.
+Then restart Docker at a quiet moment, because a restart stops your containers, and those without a restart policy stay down. It starts cleaning a second later.
 
-We use [50 GB for the first](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/test-daemon.json), about two or three times a cold build, so several branches keep their base layers warm. Pick yours the same way: build everything once from nothing, read the size, and leave room for a few variants.
+`defaultMaxUsedSpace` is the limit. After a build, Docker deletes the longest unused cache until the rest fits. To choose yours, build everything once from nothing, read `Private`, and take two or three times that. We use [50 GB](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/test-daemon.json) for a cold build of 15 to 20, so several branches can keep their base layers. Set it too low, and your builds throw out each other's layers and get slow. That's the price.
 
-There's a third setting, `defaultMinFreeSpace`, and it needs care. It makes Docker delete cache whenever your disk has less than that free, even when something else filled the disk, and without a floor it can take the whole cache.
+`defaultReservedSpace` is a floor for finished layers. Package caches from `RUN --mount=type=cache` can go after two unused days, even below it. The floor matters once you use the third setting, `defaultMinFreeSpace`, which deletes cache whenever the disk has less than that free. If your logs fill the disk, that rule throws away your cache for them, so keep a floor.
 
-If you want it, keep it well under what you normally have free. Docker fills in its own defaults only when you set none of the three. Older guides use `defaultKeepStorage`, which is now read as `defaultReservedSpace`.
+Docker uses its own numbers only when you set none of the three. Older guides have `defaultKeepStorage`. It still works, and Docker reads it as `defaultReservedSpace`. Alone, it acts as the limit.
 
-This covers the daemon's own builder. A builder you made with `docker buildx create` has its own cache and its own settings, so look at `docker buildx ls` first. The limit is applied in rounds, so your cache can run past it for a while.
+One trap with new installs: since Docker 29 they [keep image data in containerd's folder](https://docs.docker.com/engine/storage/containerd/), usually `/var/lib/containerd`, and no longer in Docker's. If the two are on different disks, the percentages above are taken from the wrong one. Setting your own number avoids that.
 
-## See what holds your disk space
+## Clean a builder of your own
+
+Everything so far covers Docker's built-in builder. A builder made with `docker buildx create`, or by `docker/setup-buildx-action` in GitHub Actions, runs in a container with its own cache in its own volume. Your `daemon.json` has no say there, and a plain prune may be looking at the other one.
 
 ```bash
-docker system df
-docker buildx du | tail -n 5
-docker buildx du --verbose
+docker buildx ls
+docker buildx du --builder mybuilder
+docker buildx prune --builder mybuilder --filter until=24h
 ```
 
-The first shows your images, containers, volumes and cache. The last lines of the second sum the cache into [Shared, Private and Reclaimable](https://docs.docker.com/reference/cli/docker/buildx/du/). The third lists every record.
+Its limit goes into [a `buildkitd.toml`](https://docs.docker.com/build/cache/garbage-collection/#buildkit-configuration-file) as `maxUsedSpace`, and is 60% of the disk or 100 GB until you set it, whichever is lower. If nobody uses the builder any more, `docker buildx rm mybuilder` removes it together with its cache.
 
-Look at Shared first. With the containerd image store, the layers of your images show up in the build cache as well. Pruning such a record can remove the entry, but the image keeps the layers, so your disk doesn't get them back. Remove the image to free those bytes.
+On your own GitHub runner, the action [removes its builder at the end of the job](https://github.com/docker/setup-buildx-action#inputs). A job that is killed can leave one behind, so look at `docker buildx ls` now and then. On GitLab, jobs that use the host's Docker leave their cache on the host. GitLab's `clear-docker-cache` script removes [unused containers and volumes that the runner created](https://docs.gitlab.com/runner/executors/docker/#clear-the-docker-cache), and leaves images and build cache alone, so you still need steps 2 and 3 and a limit. Before you run it, check that no unused volume on that host holds data.
 
-If Shared is large and you have few images, check your version. Up to BuildKit 0.34, some records that no image held [were marked shared by mistake](https://github.com/moby/buildkit/issues/7352) and never collected. The fix is in 0.35.0, and Docker 29.10.2 ships 0.35.2.
+## Know what the popular commands take
 
-## Clean up in the right order
+**`docker system prune -a`** works in the right order, and it takes everything that isn't running: stopped containers, unused networks, every image without a container, and the whole unused cache. Your next build starts from nothing. That's fine on a laptop on Friday, and painful on a build server your team shares.
 
-Start with images, because removing one hands its layers back to the cache. We checked these commands and the settings above against Docker's docs and source code, but didn't run this exact list for this post. So look at what each prune says it will remove before you confirm.
+**`docker system prune --volumes`** has taken only volumes without a name since Docker 23. One of those can still hold a database: if you started Postgres without `-v` and stopped it, this command deletes its data. **`docker volume prune -a`** takes the named ones too. That includes the database of a project whose containers are gone, and step 1 removes the stopped ones.
 
-<Flow
-  caption="Your order for getting space back."
-  steps={[
-    { icon: "container", name: "Containers", note: "the stopped ones" },
-    { icon: "layers", name: "Images", note: "old ones next" },
-    { icon: "database", name: "Cache", note: "unused for a day" },
-    { icon: "search", name: "Check", note: "docker system df", look: "good" },
-  ]}
-/>
+**Deleting files under `/var/lib/docker` by hand** leaves Docker with records of data that's gone. Use the commands.
 
-1. `docker container prune` removes stopped containers, which otherwise keep their images. Whatever they wrote outside a volume goes with them, logs included, so read `docker ps -a` first.
-2. `docker image prune` removes images with no tag. To go further, `docker image prune -a --filter until=72h` removes every image older than three days that no container uses, pulled or built here, also those you never pushed anywhere. With the containerd image store the age counts from when the image arrived on this machine, and not from the date in `docker image ls`.
-3. `docker builder prune --filter until=24h` removes cache that hasn't been used for a day. Without the filter it takes the layers you'll want in an hour. Add `-a` to take more than the dangling records.
-4. Run `docker system df` again.
+**Making the disk image smaller in Docker Desktop** looks like a clean-up. Docker's own docs say that the old disk image is deleted, and [all containers and images are lost](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/macfaqs/). Your volumes are on that disk as well. After a normal prune, give your Mac a few minutes, and the disk image shrinks by itself.
 
-Leave volumes alone unless you know what's in each. That's where your databases live.
+**Building with `--no-cache`** skips reading the cache. It still writes new layers, so your disk fills faster.
 
-A prune has a price beyond your slower next build. An [open report](https://github.com/moby/buildkit/issues/7193) says that with the containerd image store, a prune that removes anything can leave the next build uncached when its base image was pulled by the engine, even for records the prune didn't touch.
+A prune has one more price. An [open report](https://github.com/moby/buildkit/issues/7193) says that with the containerd image store, a prune can leave your next build without cache for a base image that Docker pulled itself. So clean once a day or once a week, and not after each build.
 
-## Put the cleaning on a timer
+## Check that the limit holds
 
-On a build machine your team shares, put the cleaning on a timer. Ours runs every hour: a command that [removes what finished test runs left](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/README.md) and then trims the cache, longest unused first, until it fits.
+Run this after a day of builds, or every night from cron. It reads `docker buildx du` and fails when the part you can prune is well above your limit. Save it as `cache_check.py`:
 
-You can do this without our code. Put a label on everything your builds and tests create, and delete by label and age. Then your cleaner knows whose each image is.
+```python
+import re, sys
 
-On your own laptop, you can skip all that. Set the limit once and look again when your disk fills up.
+limit = float(sys.argv[1])
+in_gb = {"B": 1e-9, "kB": 1e-6, "MB": 1e-3, "GB": 1, "TB": 1e3}
+found = re.findall(r"^(\w+):\s+([\d.]+)(B|kB|MB|GB|TB)\s*$", sys.stdin.read(), re.M)
+size = {name: float(number) * in_gb[unit] for name, number, unit in found}
+if "Total" not in size:
+    sys.exit("no totals to read, is Docker running?")
+free_to_prune = size.get("Private", size["Total"])
+print(f"{free_to_prune:.1f} GB of cache that no image uses, limit {limit:.0f} GB")
+sys.exit(free_to_prune > limit * 1.2)
+```
+
+```bash
+docker buildx du | python3 cache_check.py 50
+```
+
+With 159 GB it fails, and with the 26 GB from our chart it passes, though Docker calls that cache 72 GB. The extra fifth is there because cleaning happens after a build, so the cache runs over for a while. Docker also counts 50GB as 53.7.
+
+Two things get past this check: cache that's marked shared by mistake, as before BuildKit 0.35, and old images piling up. Look at `Shared` and at the image count for those.
+
+## Put it on a timer
+
+On a laptop, the limit is enough. On a build server your team shares, old images pile up too, and the limit leaves them alone. By 2 December 2026, what test runs left behind filled 87% of a 503 GB disk. The demo app on it had 0.4 GB of data.
+
+What helped us was a label. Every image, container and volume our tests make carries one, so [an hourly command](https://github.com/enum-studio/metrics-book/blob/v0.8.0/stack/dev/README.md) can delete old test leftovers and be sure they're ours. You can do the same with `docker build --label team=web` and a nightly job:
+
+```bash
+docker image ls --filter label=team=web --filter until=72h
+docker image prune -a -f --filter label=team=web --filter until=72h
+```
+
+Run the first line by hand before you let the second run alone, because `-f` stops asking.

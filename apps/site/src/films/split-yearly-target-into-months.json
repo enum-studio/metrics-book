@@ -6,8 +6,8 @@
   "steps": [
     "A made-up shop doubles its sales before Easter and has a target of 12,000,000 for 2027.",
     "Easter Sunday was 5 April in 2026 and is 28 March in 2027.",
-    "Copying dates gives March 1,075,000 and April 1,022,222. Moving Easter gives March 1,198,059 and April 898,544.",
-    "Rounding each day on its own gives 12,000,000.25. Handing out the leftover cents gives 12,000,000.00."
+    "Copying dates gives March 1,075,000 and April 1,022,222. Moving Easter gives March 1,200,417 and April 900,313.",
+    "Rounding each day on its own gives 11,999,999.67. Handing out the leftover cents gives 12,000,000.00."
   ],
   "note": "A made-up shop. The figures are printed by the script in the post.",
   "still": {
@@ -41,7 +41,7 @@
     {
       "kind": "bars",
       "title": "2027 plan, same dates",
-      "most": 1198059,
+      "most": 1200417,
       "beats": [
         {
           "cap": "Copy your dates, and April / gets Easter money",
@@ -55,13 +55,13 @@
     {
       "kind": "bars",
       "title": "2027 plan, Easter moved",
-      "most": 1198059,
+      "most": 1200417,
       "beats": [
         {
           "cap": "Move your event too, / and March gets it",
           "bars": [
-            ["March", 1198059, "1,198,059"],
-            ["April", 898544, "898,544", "soft"]
+            ["March", 1200417, "1,200,417"],
+            ["April", 900313, "900,313", "soft"]
           ],
           "hold": 0.4
         }
@@ -78,10 +78,10 @@
               "dim": "target          12,000,000.00"
             },
             {
-              "out": "rounded by day  12,000,000.25"
+              "out": "rounded by day  11,999,999.67"
             }
           ],
-          "bad": ["12,000,000.25"]
+          "bad": ["11,999,999.67"]
         },
         {
           "cap": "Hand out the last cents, / and your year adds up",

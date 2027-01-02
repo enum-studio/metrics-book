@@ -54,34 +54,48 @@ type Request = Parameters<CoreBackend["submitQuery"]>[0];
 export type Datasets = Parameters<
   ReturnType<typeof createHost>["mount"]
 >[0]["datasets"];
-/** Asks once more after a 429's Retry-After; a second 429 becomes the report's error. */
+/**
+ * Hears what a limit does to a mount's questions, so the page can say it: a
+ * question that waits for its next try, until the returned call, and one the
+ * limit refused on its last try.
+ */
+export type LimitWatch = {
+  waits: (ms: number) => () => void;
+  refused: (error: ApiError) => void;
+};
+
+/**
+ * Asks once more after a 429's Retry-After; a second 429 becomes the report's
+ * error. A mount that closes ends the wait, and the question is never sent again.
+ */
 export async function retryQuery<T>(
   query: () => Promise<T>,
   signal: AbortSignal,
+  watch?: LimitWatch,
 ): Promise<T> {
   try {
     return await query();
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 429) throw error;
+    const wait = (error.retryAfter ?? 60) * 1000;
+    signal.throwIfAborted();
+    const over = watch?.waits(wait);
     await new Promise<void>((resolve, reject) => {
-      signal.throwIfAborted();
       const abort = () => {
         clearTimeout(timer);
         reject(new Error("The report was closed.", { cause: signal.reason }));
       };
-      const timer = setTimeout(
-        () => {
-          signal.removeEventListener("abort", abort);
-          resolve();
-        },
-        (error.retryAfter ?? 60) * 1000,
-      );
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      }, wait);
       signal.addEventListener("abort", abort, { once: true });
-    });
+    }).finally(() => over?.());
     try {
       return await query();
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 429) throw error;
+      watch?.refused(error);
       const seconds = error.retryAfter ?? 60;
       throw new DataAppError({
         code: "rate_limited",
@@ -153,6 +167,7 @@ const run = (
   request: Pick<Request, "dataset" | "aql" | "input">,
   signal: AbortSignal,
   required?: QueryInput,
+  watch?: LimitWatch,
 ) => {
   const { pagination, ...input } = request.input as Request["input"] & {
     pagination?: { page?: number; pageSize?: number };
@@ -193,6 +208,7 @@ const run = (
         }),
       ),
     signal,
+    watch,
   );
 };
 /** The stored rows, only when the api read them for `person`. */
@@ -265,16 +281,19 @@ export function createBackend(
    * refused while they are unknown. A drawing with no screen gives none.
    */
   person?: () => string | undefined,
+  /** Hears the questions of the drawing itself, not a file the reader saves. */
+  watch?: LimitWatch,
 ): CoreBackend & Parameters<typeof exportPlugin>[0] {
   const scoped = (
     request: Pick<Request, "dataset" | "aql" | "input">,
     signal: AbortSignal,
+    hears?: LimitWatch,
   ) => {
-    return refusal(run(request, signal, scope?.(request.dataset)));
+    return refusal(run(request, signal, scope?.(request.dataset), hears));
   };
   return {
     async submitQuery(request, signal) {
-      let answer = await scoped(request, signal);
+      let answer = await scoped(request, signal, watch);
       // A column whose values came masked says so by name, so a drawing never
       // reads a hash or a rounded figure as the real one. The mask stays here.
       const masked = new Set(
@@ -378,6 +397,8 @@ export function mountReport(
     plugins: Plugin[];
     queryInput?: (dataset: string) => QueryInput;
     onSettled?: (state: "passed" | "failed" | "pending") => void;
+    /** Hears a question that a limit holds back or refuses. */
+    limits?: LimitWatch;
     /** The block's script threw, or never started. */
     onFailure?: () => void;
   },
@@ -393,7 +414,7 @@ export function mountReport(
   doc.body.style.cssText = "height:100%;margin:0";
   doc.documentElement.style.colorScheme = scheme;
   let tail = Promise.resolve();
-  const backend = createBackend(block?.queryInput, person);
+  const backend = createBackend(block?.queryInput, person, block?.limits);
   const selected: typeof backend = serialQueries
     ? {
         ...backend,

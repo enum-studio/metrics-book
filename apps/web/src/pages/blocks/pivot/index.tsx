@@ -18,7 +18,6 @@ import {
 } from "@metrics-book/charts/page-queries";
 import { Explained } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { RowsNumber } from "../../../rows/number";
 import {
@@ -53,6 +52,7 @@ import { usePageLabelOf } from "../../value-label";
 import { usePageNameOf, usePageValueNames } from "../../value-names";
 import { NO_VALUE_MARK } from "../no-value";
 import "./pivot.css";
+import { BlockSkeleton } from "../skeleton";
 
 /**
  * One metric by two dimensions: rows down, columns across, each cell coloured
@@ -165,7 +165,7 @@ export default function PivotBlock(props: BlockProps) {
       {error ? (
         <BlockFailure error={error} />
       ) : !ready ? (
-        <Loading what="the pivot" />
+        <BlockSkeleton what="the pivot" shape="pivot" />
       ) : cells.cells.length === 0 ? (
         <BlockEmpty
           filtered

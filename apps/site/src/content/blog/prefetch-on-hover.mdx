@@ -1,6 +1,6 @@
 ---
 title: "Why prefetch on hover can make your app slower"
-description: "Prefetch when the pointer rests 120 ms, one page per tab, and let a busy server answer 204. A simulated crowd shows what each rule does to the wait."
+description: "Prefetch when the pointer rests, one page per tab, and let a busy server say no. What your router does by default, and what each rule saves."
 headline: "Why prefetch on hover can make your app slower"
 lede: "Prefetch the page a person wants without slowing down everyone else."
 topic: Postgres and Node.js
@@ -10,17 +10,247 @@ related: [blog/duckdb-one-parquet-file-one-thread, blog/postgres-jit-slow-query,
 
 import Bars from "../../components/article/drawings/Bars.astro";
 
-You prefetch on hover so your pages open fast, and for a page that costs a database query, every hover takes a query slot. Three rules fix most of it: act only when the pointer rests (we use 120 ms), prefetch one page per tab at a time and stop when the pointer leaves, and let your server turn a guess down with `204 No Content` when it has no room.
+You turned on prefetch so your pages open at once, and on your machine they do. With more people in the app, everything gets slower, also for those on phones, who never hover. Each pointer that crosses a link may now run a database query, and a real click has to wait behind those guesses.
 
-A hover is a guess that a click will follow. While the guess uses the slot, a real click may have to wait. The people who pay include those on phones, who never hover at all. For static files, you can prefetch nearly for free.
+You can keep the fast clicks. Start only when the pointer rests on a link, for about 120 ms. Read one page ahead per tab. And let your server turn a guess down when it's busy. If your pages are static files, you can skip all of this, because a guess costs you next to nothing.
 
-## Simulate a crowd with and without the rules
+## Find out if this is your problem
 
-This Node.js program simulates a server and a crowd, with no real database or people. The server has four query slots, and a query takes 200 ms.
+Open your browser's network panel, move the pointer over a few links without clicking, and watch.
 
-Half of the people use a mouse and half a phone. A mouse crosses two links, rests on a third for 250 ms without clicking, then rests 300 ms on the one it clicks. Each person opens ten pages, with a few seconds of reading between them.
+| What you see | What it means | What to do |
+|---|---|---|
+| A request for each link you cross | The guess starts too early | Wait for the pointer to rest |
+| Requests before you move at all | Your router fetches every link on the screen | Limit it to hover, or to the page's code |
+| The same address twice, on hover and on click | The click can't use the guess, so you pay double | Send a cache header, or join the two in code |
+| Requests go on after the pointer has left | Nobody stops a guess | Cancel it, and refuse guesses when busy |
+| One request after a rest, none on the click | It works | Check the server's side below |
 
-Save it as `crowd.mjs` and run `node crowd.mjs`, then `node crowd.mjs 48`. It takes you about a minute each.
+Test a production build. Next.js, for one, [prefetches only in production](https://nextjs.org/docs/app/guides/prefetching).
+
+## Work out how many guesses you can afford
+
+A database runs a few queries at a time, and the rest stand in line. Say yours runs four at once, and a page takes 200 ms. Each of the four is free again five times a second, so you can serve 20 pages a second.
+
+Now take 48 people who open a page every four seconds or so. That's about 11 pages a second, and there's room to spare. Half of them use a mouse. On the way to the link they want, they cross two others and stop at a third to read it. That makes four queries for one click. Together with the phones, you're at 2.5 queries for each click.
+
+<Bars
+  caption="Queries asked for each second by 48 people, worked out from the example. The database can do 20."
+  unit="a second"
+  bars={[
+    { name: "Clicks only", value: 11 },
+    { name: "A guess on every hover", value: 28, loud: true },
+    { name: "A guess after a rest", value: 17 },
+  ]}
+/>
+
+At 28 a second, the line grows for as long as people keep clicking. The database can't know that most of it is guesswork, so a click waits its turn behind them. With 24 people the same habit asks for 14 a second, and few people notice. That's why it passes every test and fails on a busy Monday.
+
+Do the sum for your own app: queries at once, divided by the seconds one takes, compared with your clicks a second times the links people touch on the way.
+
+## See what each rule does to the wait
+
+We put those people into a small Node.js program, [printed further down](#run-the-crowd-yourself). It's a simulation with no real database or people. We ran it on Node.js 24.20.0 on 29 December 2026. Each cell has two waits after a click: the middle one, and the one that 95 of 100 clicks stay under.
+
+| 48 people | Mouse | Phone | Queries |
+|---|---|---|---|
+| No prefetch | 202 / 272 ms | 202 / 314 ms | 480 |
+| On every hover | 1,813 / 2,250 ms | 2,063 / 2,479 ms | 1,200 |
+| Rest 120 ms, one per tab | 78 / 332 ms | 242 / 477 ms | 706 |
+| The same, and a busy server says no | 202 / 229 ms | 202 / 297 ms | 521 |
+
+| 24 people | Mouse | Phone | Queries |
+|---|---|---|---|
+| No prefetch | 202 / 204 ms | 202 / 204 ms | 240 |
+| On every hover | 0 / 130 ms | 203 / 368 ms | 600 |
+| Rest 120 ms, one per tab | 21 / 24 ms | 202 / 204 ms | 360 |
+| The same, and a busy server says no | 23 / 203 ms | 202 / 204 ms | 305 |
+
+Read the small crowd first. Prefetching on every hover looks wonderful, with a middle wait of zero. Then the crowd doubles, and the same code makes everybody wait about two seconds.
+
+The rest rule alone saves most of it, but the phones still pay a little. Only the last row protects them. It has a price too: in the small crowd, the slowest mouse clicks lose their head start, because the server said no to them.
+
+## Set your router to wait
+
+Most routers can do the first rule with a setting. We read the code and docs of these versions on 1 January 2027, and ran only TanStack Router and the browser's own rules, in Chromium 161.
+
+| Tool | When it starts by itself | What to change |
+|---|---|---|
+| Next.js 16.5 | When a link comes on screen | Keep heavy queries below a `loading.js` |
+| TanStack Router 1.172 | Off. With `intent`, after 50 ms | `defaultPreloadDelay: 120` |
+| SvelteKit 3.7 | 20 ms after the pointer stops, in new projects | `tap` for heavy pages |
+| React Router 8.5, framework mode | Off. With `intent`, after 100 ms | Send a cache header |
+| Astro 7.5 | Off. With `hover`, after 80 ms | Send a cache header |
+| instant.page 5.2 | After 65 ms | `data-instant-intensity="120"` |
+
+**Next.js** [stops a dynamic page's prefetch](https://nextjs.org/docs/app/api-reference/components/link) at the nearest `loading.js`, and skips the page if it has none. So a query below that file waits for the click, which is what you want. `prefetch={true}` removes that limit for every link on the screen. Take it off links to heavy pages. The docs also show a link that prefetches on hover, and it starts the moment the pointer arrives. Put a timer of 120 ms in it if you copy it.
+
+**SvelteKit** keeps one guess at a time, which is the second rule for free. It doesn't mark its guesses, so your server can't tell them from clicks. For a heavy page, set `data-sveltekit-preload-data="tap"`, and it [loads the data on the press instead](https://svelte.dev/docs/kit/link-options). Add `data-sveltekit-preload-code="hover"`, and the code still comes early.
+
+**React Router and Astro** use the browser's `<link rel="prefetch">`. That puts the answer in the browser's cache and hopes that the click finds it there. In our test, Chromium asked the server again on the click, unless the answer had a header such as `Cache-Control: private, max-age=60`. Without one, you pay twice and save nothing.
+
+**TanStack Router** hands your loader a `preload` flag, so you can mark the guess yourself:
+
+```jsx
+loader: async ({ params, preload, location, abortController: { signal } }) => {
+  const get = (headers) => fetch(`/api/pages/${params.id}`, { headers, signal });
+  let answer = await get(preload ? { "x-prefetch": "1" } : {});
+  if (answer.status === 204) {
+    // A click may have joined this guess. Then the address has changed already.
+    if (window.location.pathname !== location.pathname) throw new Error("no room to read ahead");
+    answer = await get({});
+  }
+  return answer.json();
+},
+```
+
+The comment marks a trap. A click on a link that's being read ahead joins the same request. Our first version threw an error on every 204, and a quick click then opened an error page. A guess that has started also runs on when the pointer leaves, so this router needs the server's rule most.
+
+**Plain links between pages** need no library in Chrome and Edge. The browser reads ahead by itself when you add [speculation rules](https://developer.chrome.com/docs/web-platform/prerender-pages):
+
+```html
+<script type="speculationrules">
+  { "prefetch": [{ "where": { "href_matches": "/pages/*" }, "eagerness": "moderate" }] }
+</script>
+```
+
+`moderate` means a rest of 200 ms or the press, whichever comes first, and Chrome holds at most two such pages on a desktop. Other browsers ignore the block, and your links work as before.
+
+## Let a busy server say no
+
+The browser can't see how busy your server is. Only the server can protect the people who click, so it needs to know which requests are guesses. With `fetch` you choose a header, such as `x-prefetch`. The browser's own prefetching sends [`Sec-Purpose: prefetch`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Purpose).
+
+This is the rule for Express and a `pg` pool. A guess may run while nobody waits and half of the connections are free:
+
+```js
+app.use("/pages", (req, res, next) => {
+  const refusal = req.get("x-prefetch") ? 204 : req.get("sec-purpose")?.startsWith("prefetch") ? 503 : 0;
+  if (!refusal) return next(); // a click always goes on
+  const busy = pool.totalCount - pool.idleCount;
+  if (pool.waitingCount === 0 && busy < pool.options.max / 2) return next();
+  res.set("Cache-Control", "no-store").sendStatus(refusal);
+});
+```
+
+We tried it with a pool of four on Postgres 18.6. With one query running, a guess got its page. With two, our `fetch` got a 204 and the browser's own guess a 503, and every click got its page. The pool belongs to one Node process, so with four processes each of them counts for itself.
+
+Three things decide whether your refusal helps or hurts:
+
+- **204 for `fetch`, 503 for speculation rules.** A 204 says "fine, nothing to show", so nothing lands in your error log. But the browser takes it as the page's real answer when it did the prefetching. We clicked such a link in Chromium 161, and nothing happened, also on the third click and after a reload: the person stayed on the old page. After a 503, it asked again and the page opened. `<link rel="prefetch">` worked with either.
+- **Always send `Cache-Control: no-store` with it.** When we let the browser keep a refusal for a minute, the click found the refusal and went nowhere.
+- **The header may only take away.** Run the same sign-in and the same permission checks as for a click. Otherwise anyone can add the header and skip something.
+
+And let a prefetch read only. If opening a page marks a message as read or signs somebody out, a pointer can now do it too.
+
+## Read one page ahead without a router
+
+If your app fetches pages with its own code, this is all three rules on the browser's side. It covers links under `/pages/`:
+
+```js
+let timer;
+let ahead; // the one page this tab has read ahead
+
+const linkOf = (event) => event.target.closest?.('a[href^="/pages/"]');
+
+addEventListener("pointerover", (event) => {
+  const link = linkOf(event);
+  if (!link || event.pointerType === "touch") return;
+  if (link.contains(event.relatedTarget)) return; // still on the same link
+  timer = setTimeout(() => {
+    if (document.hidden || navigator.connection?.saveData) return;
+    ahead?.abort.abort(); // one at a time
+    const abort = new AbortController();
+    const answer = fetch(link.href, { headers: { "x-prefetch": "1" }, signal: abort.signal })
+      .then((r) => (r.status === 200 ? r.text() : null), () => null);
+    ahead = { href: link.href, abort, answer, until: Date.now() + 30_000 };
+  }, 120);
+});
+
+addEventListener("pointerout", (event) => {
+  const link = linkOf(event);
+  if (!link || link.contains(event.relatedTarget)) return;
+  clearTimeout(timer);
+  ahead?.abort.abort(); // does nothing to an answer that has arrived
+});
+
+// Call this on a click, where you called fetch before.
+export async function readPage(href) {
+  clearTimeout(timer);
+  const mine = ahead?.href === href && Date.now() < ahead.until ? ahead : null;
+  ahead = undefined; // it belongs to the click now, so nothing stops it
+  const early = await mine?.answer;
+  if (early != null) return early;
+  const answer = await fetch(href);
+  if (!answer.ok) throw new Error(`${answer.status} from ${href}`);
+  return answer.text();
+}
+```
+
+A click takes over the guess, so both share one request. That works only if the guess asks for exactly what the page will ask for, with the same filters. Otherwise you have two queries where you had one. After 30 seconds, an unused answer is thrown away, so nobody opens a page with old figures. Each new rest asks again, also on the same link.
+
+We drove it in Chromium 161. Crossing a link in 40 ms sent nothing. A rest and a click sent one request. Leaving early cancelled it, and a click after a refusal asked again. What happens when somebody clicks two links quickly is still up to your app.
+
+## Know how far the usual advice goes
+
+**"Add a debounce."** That's the rest rule, and the best single change. It stops guesses for links that people cross, and none for links they stop to read. The crowd still asked for half again as many queries.
+
+**"Cancel the request when the pointer leaves."** Do it, and expect less than it sounds. A cancelled `fetch` closes the connection, but a query that has started runs to its end. You gain only if the request was still waiting, and your server takes it out of the line.
+
+**"Prefetch everything on the screen."** That's right for a page's code and for static pages on a delivery network. For a list of 50 reports, it's 50 queries for one click.
+
+**"Answer guesses with 429."** Most `fetch` code treats that as an error to log, show or repeat. A retry makes the line longer.
+
+**"Use a cache."** A cache that many people share helps. A cache per person doesn't, because each guess is the first time.
+
+## Test both halves in your own app
+
+These two tests use Playwright and expect the `x-prefetch` header. Change the address of your links and run them against a build:
+
+```js
+import { test, expect } from "@playwright/test";
+
+const links = 'a[href^="/pages/"]';
+const isGuess = (request) => request.headers()["x-prefetch"] !== undefined;
+
+test("crossing the links asks for nothing", async ({ page }) => {
+  const asked = [];
+  page.on("request", (request) => isGuess(request) && asked.push(request.url()));
+  await page.goto("/", { waitUntil: "networkidle" });
+  const boxes = await Promise.all((await page.locator(links).all()).map((l) => l.boundingBox()));
+  for (const box of boxes) {
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await page.waitForTimeout(80);
+  }
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+});
+
+test("a click survives a refused guess", async ({ page }) => {
+  await page.route("**/pages/*", async (route) => {
+    if (!isGuess(route.request())) return route.fallback();
+    await new Promise((done) => setTimeout(done, 500));
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const link = page.locator(links).first();
+  await link.hover();
+  await page.waitForTimeout(300);
+  const real = page.waitForRequest((r) => r.url().includes("/pages/") && !isGuess(r), { timeout: 3000 });
+  await link.click();
+  await real;
+});
+```
+
+The first one fails when a guess starts too early, or for every link as the page loads. We ran it with a page that fetches at once, which failed, TanStack Router at its 50 ms, which failed, and at 120 ms, which passed. Keep the 80 below your own delay. The second failed on our loader that threw on a 204. Both pass with the loader and the code above. Neither test sees a page that is asked for twice. Look for that in the network panel.
+
+Browsers' own prefetching never sends your header, so test speculation rules by hand: let the server refuse every guess for a minute, and click.
+
+## Run the crowd yourself
+
+Save this as `crowd.mjs` and run `node crowd.mjs 24`, then `node crowd.mjs 48`. Each takes about a minute. Put your own slots and milliseconds at the top. Your results will differ from ours by a few milliseconds, and by some tens in the busy rows. The program stops a guess when the next one starts, and not already when the pointer leaves.
+
+<CodeFold file="crowd.mjs">
 
 ```js
 import http from "node:http";
@@ -138,126 +368,12 @@ for (const [i, name] of Object.keys(runs).entries()) {
 }
 ```
 
-On Node.js 24.20.0, with 24 people and then 48:
+</CodeFold>
 
-```text
-median / 95th wait after the click, ms
-no prefetch              mouse 202 / 204     phone 202 / 204     queries 240, refused 0
-on every hover           mouse 0 / 130       phone 203 / 368     queries 600, refused 0
-rest 120 ms, one a tab   mouse 21 / 24       phone 202 / 204     queries 360, refused 0
-  + server says 204      mouse 23 / 203      phone 202 / 204     queries 305, refused 104
+## Choose where not to prefetch
 
-median / 95th wait after the click, ms
-no prefetch              mouse 202 / 272     phone 202 / 314     queries 480, refused 0
-on every hover           mouse 1813 / 2250   phone 2063 / 2479   queries 1200, refused 0
-rest 120 ms, one a tab   mouse 78 / 332      phone 242 / 477     queries 706, refused 0
-  + server says 204      mouse 202 / 229     phone 202 / 297     queries 521, refused 391
-```
+Leave the data out of it when one page takes half of your slots, when the figures are old after a few seconds, or when people read long lists and seldom click. Prefetch the page's code and its empty layout there. The click then shows something at once, and the query runs for somebody who asked.
 
-Your milliseconds will differ by a few, or by some tens in the busy rows. The program stops a guess when the next one starts, not when the pointer leaves, so stopping sooner should do a little better than this.
+Metrics Book, the open-source BI platform we make, reads dashboard pages ahead this way: 120 ms, one page per tab. [We chose a softer server rule](https://github.com/enum-studio/metrics-book/blob/v0.10.0/docs/decisions/page_prefetch.md) than the one above. A guess waits until half of the slots are free, and a click lifts that limit. It gets a 204 only when one person has used half of their reads for the minute. So the crowd's numbers aren't ours.
 
-With 24 people, eager prefetching looks wonderful: a median wait of zero for the mouse, and only the slowest phone clicks suffer.
-
-With 48 the same habit, two and a half queries for each click, fills the queue, and everybody's median wait is about two seconds instead of 0.2. A quiet test server hides this, so test it with a crowd.
-
-<Bars
-  caption="Simulated median wait for mouse users with 48 people."
-  unit="ms"
-  bars={[
-    { name: "No prefetch", value: 202 },
-    { name: "On every hover", value: 1813, loud: true },
-    { name: "All three rules", value: 202 },
-  ]}
-/>
-
-## Start and stop guesses at the right time
-
-Here's the browser's side for your app, for links under `/pages/` that fill the page's `<main>`. It's a sketch without history or a router. It fetches any link under `/pages/` that the pointer rests on, so no link under `/pages/` may sign out, delete or mark anything.
-
-```js
-let timer, ahead; // ahead: the one page read before a click
-let turn = 0;
-
-addEventListener("pointerover", (event) => {
-  const link = event.target.closest('a[href^="/pages/"]');
-  if (!link || event.pointerType === "touch") return;
-  if (link.contains(event.relatedTarget)) return; // still on the same link
-  timer = setTimeout(() => {
-    if (document.visibilityState !== "visible") return;
-    if (navigator.connection?.saveData) return;
-    if (!ahead?.clicked) ahead?.abort.abort(); // one at a time, never a clicked one
-    const abort = new AbortController();
-    const answer = fetch(link.href, { headers: { "x-prefetch": "1" }, signal: abort.signal })
-      .then((r) => (r.status === 200 ? r.text() : null), () => null);
-    ahead = { href: link.href, abort, answer, until: Date.now() + 45_000 };
-  }, 120);
-});
-
-addEventListener("pointerout", (event) => {
-  const link = event.target.closest('a[href^="/pages/"]');
-  if (!link || link.contains(event.relatedTarget)) return;
-  clearTimeout(timer);
-  if (ahead?.href === link.href && !ahead.clicked) ahead.abort.abort();
-});
-
-async function openPage(link) {
-  clearTimeout(timer);
-  const mine = ++turn;
-  const read = ahead;
-  let page = null;
-  if (read?.href === link.href && Date.now() < read.until) {
-    read.clicked = true; // don't abort it now
-    page = await read.answer;
-  }
-  page ??= await fetch(link.href).then((r) => (r.ok ? r.text() : null), () => null);
-  if (mine !== turn) return; // a later click won
-  if (page === null) return location.assign(link.href); // let the browser show the error
-  if (ahead === read) ahead = undefined;
-  document.querySelector("main").textContent = page;
-}
-
-addEventListener("click", (event) => {
-  const link = event.target.closest('a[href^="/pages/"]');
-  if (!link || event.defaultPrevented || event.button !== 0) return;
-  if (link.target || link.hasAttribute("download")) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; // a new tab
-  event.preventDefault();
-  openPage(link);
-});
-```
-
-We ran it in Chromium 161. A pointer that crossed a link in 40 ms sent nothing. One that rested and left sent a request and aborted it. A rest and a click sent one request, and so did moving between the text and the padding of the same link.
-
-It puts the response in as text, so use your own rendering. Only mouse users get a head start, not keyboard or touch users.
-
-Let the click join the read that's already on its way. If your click starts a second request instead, you've added load and saved nothing. That also means the guess has to ask for exactly what your page will ask for, the same filters and the same ids.
-
-Aborting a `fetch` doesn't stop a query that has started. Your server can drop a request that's still waiting for a slot, as the crowd server does, and let the rest run.
-
-Phones lack hover, so you can leave them as they are. Skip the guess in a hidden tab and when the browser [asks to save data](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/saveData) (not every browser can say so). Throw an unclicked answer away after a while, or a click ten minutes later shows old figures.
-
-## Let your server tell guesses apart
-
-Name the guess in a header. With `fetch` you choose the name, and ours is `X-Page-Prefetch`. If you prefetch with `<link rel="prefetch">` instead, the browser sends [`Sec-Purpose: prefetch`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Purpose) itself.
-
-Let the header only ever lower what a request gets. Send it through the same sign-in and the same permission checks, with the same audit record. Otherwise anyone can add the header and skip something. Only prefetch reads: a guess that marks a message as read is a bug.
-
-Turn a guess down with `204`, not `429` or `503`. It was only a guess, so there's no error to log or show. The browser ignores it and reads the page properly if the click comes.
-
-You can see the price in the output above. With 24 people the rule already cost the slowest mouse clicks their head start.
-
-With 48 people the server refused 391 guesses, and the mouse users' median went back to 202 ms. When your server is full, prefetching stops helping, which is what you want from a guess.
-
-Our open-source data stack, Metrics Book, does this for dashboard pages, with [a different shape of the server rule](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/page_prefetch.md). We queue a prefetch behind real queries instead of refusing it.
-
-It starts only while half the slots and memory stay free, and a click lifts that limit. We send `204` only when one person has used half their reads for the minute. The crowd program shows the simpler refusal, so don't read its numbers as ours.
-
-## Count only the pages people see
-
-Decide this too, or your team's usage numbers will lie. Count the page a person saw, and leave out hovers and the data they read.
-
-We count a view when the app [shows the page](https://github.com/enum-studio/metrics-book/blob/v0.9.1/docs/decisions/page_prefetch.md), so a hover counts nothing.
-
-The data rows read ahead are marked, and usage leaves them out until the browser reports that the page took that read. If that message is lost, we don't count the figures as seen. We chose that over counting a hover.
-
-If your page's query is so heavy that two of them fill your database, don't prefetch its data at all. Prefetch the code and the page's layout, and leave the query for the click.
+Look at your usage report as well. If you count reads, every hover counts as somebody looking. We count a page when it's shown, and its figures once the browser says that the click took them. If your team looks at page views to decide what to keep, check what a hover does to them.

@@ -7,6 +7,7 @@ import {
 } from "@metrics-book/charts";
 import {
   pageFilters,
+  type DataDays,
   type QueryInput as PageInput,
 } from "@metrics-book/charts/page-filters";
 import {
@@ -103,8 +104,8 @@ export type AppReadsDeps = {
   /** Counts all an app's server sends, after each person's (appServerReadLimiter). */
   server: Pick<RateLimiter, "take">;
   limits: AppReadLimits;
-  /** The day a period ends on, as on every page. Without it, that of the clock in UTC. */
-  days?: Pick<DataDaysReader, "today">;
+  /** The days a period covers, as on every page. Without it, those of the clock in UTC. */
+  days?: DataDaysReader;
 };
 
 /** The limiter of an app's queries; `perMinute` is MB_APP_READS_PER_MINUTE. */
@@ -365,7 +366,7 @@ export function createAppReads(deps: AppReadsDeps) {
     read: Read,
     filters: ReturnType<typeof pageFilters>,
     input: PageInput,
-    today: string,
+    dataDays: DataDays,
     requestId: string,
   ): Promise<Numbers> {
     const catalog = deps.catalog.forPrincipal(principal);
@@ -478,7 +479,7 @@ export function createAppReads(deps: AppReadsDeps) {
       {
         sections,
         filters: { ...filters, input },
-        figures: (ref) => figureRanges(filters, true, { today }, ref),
+        figures: (ref) => figureRanges(filters, true, dataDays, ref),
         parameter: null,
         anonymous: false,
         recordTypes: [],
@@ -895,21 +896,25 @@ export function createAppReads(deps: AppReadsDeps) {
         const queried = filtersOf(read, input);
         allowed = true;
         await record("decided");
-        const today = days.today();
+        // The last complete day too: a period to date with none is the one
+        // before it, here as on the pages.
+        const dataDays = await days.read({
+          datasets: new Set(read.metrics.map(({ dataset }) => dataset)),
+        });
         const period = deps.pages.shell.filters.find(
           (each) => each.kind === "period",
         ) ?? { name: "period", kind: "period" as const };
         const filters = pageFilters(
           [period],
           input.period === undefined ? {} : { [period.name]: input.period },
-          { today, weekStarts: deps.queries.weekStarts },
+          { ...dataDays, weekStarts: deps.queries.weekStarts },
         );
         const numbers = await numbersOf(
           principal,
           read,
           filters,
           queried,
-          today,
+          dataDays,
           requestId,
         );
         const shown = await written(principal, read, numbers);
@@ -928,6 +933,9 @@ export function createAppReads(deps: AppReadsDeps) {
                 name: filters.period,
                 from: filters.range.start,
                 to: filters.range.end,
+                ...(filters.steppedBack !== undefined && {
+                  stepped_back: filters.steppedBack,
+                }),
               }
             : null,
           ...shown,

@@ -1,6 +1,6 @@
 ---
 title: "Hover a metric in Metrics Book to see what it means"
-description: "Point at a name in a report and read what it means in one sentence. How it works in Metrics Book, and how to write a first sentence that can stand alone."
+description: "Point at a name in a report and read what it means in one sentence. How it works in Metrics Book, how to write that sentence, and what other BI tools offer."
 headline: "Hover a metric in Metrics Book to see what it means"
 lede: "Show your team what each number means, right where they read it."
 topic: Metrics
@@ -9,8 +9,42 @@ related: [glossary/net-sales, blog/two-right-numbers-one-wrong-query, blog/short
 ---
 
 import Flow from "../../components/article/drawings/Flow.astro";
+import Talk from "../../components/article/drawings/Talk.astro";
 
-Somebody on your team looks at a number and asks "does this include VAT?" You can put the answer on the number: they point at the name, read one sentence and carry on.
+Somebody on your team looks at a number and asks "does this include VAT?" You can put the answer on the number. They point at the name, read one sentence and carry on.
+
+In Metrics Book, our open-source BI platform, every metric's name on a report does this. You write the sentence once, in the file that defines the metric, and it shows up wherever the number does. This page shows how it looks, how to write a sentence that does the job, and how close you can get in Power BI, Tableau and Looker.
+
+## See it on a report
+
+Open the [Management overview](https://demo.metricsbook.io/pages/management/overview?period=last_month) in our demo and rest your pointer on "Net sales" above the first figure. This is what you read:
+
+> **Total net sales excl VAT**
+> What customers paid for items, after sale prices, discounts and refunds.
+
+The bold line is the metric's full name, and it settles the VAT question by itself. The report shows the short name, "Net sales", because a tile has little room.
+
+The same box opens on the headings of a table, the lines of a profit and loss statement and the buttons above a chart. With a keyboard, move to the name and it opens too. On a phone, a tap on a tile's name takes you to the metric's own page, which starts with the same sentence.
+
+Click the name when one sentence isn't enough. The metric's page says how the number adds up, what's left out, and where to look if you wanted another number. This video shows an agent and a report giving your team the same number, and the definition behind both:
+
+<Film film="check-a-number" title="Check a number: from the report to its definition" />
+
+Words inside an explanation work the same way since version 0.8.0. The page for net sales says "Net sales before refunds less Refunds". Point at "Refunds" and you read: "Money paid back for bought items after they were ordered."
+
+## Know what your team gets from it
+
+**Fewer messages.** "What's in this number?" is a question the data team answers again for every new colleague. Now the report answers it.
+
+**Meetings that stay on the subject.** Two people with different ideas of "return rate" can argue for ten minutes before they notice. One of them points at the heading, and both read the same line.
+
+**New people who dare to use the reports.** Few people ask what CM2 means in front of twelve others. Pointing at it is private.
+
+It works because the answer is where the question comes up. Most companies have written their definitions down somewhere, in a wiki or a spreadsheet. To use it, you have to leave the report, remember where the document is, search it, and trust that somebody kept it up to date. So people ask a colleague, or they guess.
+
+## Write each sentence once
+
+If you type a tooltip into every report, you get a small version of the same wiki problem. After a year, ten reports explain "net sales" in six ways, and two of them describe how it was counted last spring.
 
 <Flow
   caption="One sentence, written once, shown where your team reads the number."
@@ -21,26 +55,33 @@ Somebody on your team looks at a number and asks "does this include VAT?" You ca
   ]}
 />
 
-In Metrics Book, our open-source BI platform, every metric's name on a report does this. Open the [Management overview](https://demo.metricsbook.io/pages/management/overview?period=last_month) in the demo and rest your pointer on "Net sales" above the first figure. On a phone, tap it: that opens the metric's page, which starts with the same sentence.
+In Metrics Book the text belongs to the metric, and the report only borrows it. The description stands beside the calculation, in one file. When a colleague changes what counts as a sale, the change your team reviews has both in it, and a reviewer can ask why the sentence stayed the same.
 
-> **Total net sales excl VAT**
-> What customers paid for items, after sale prices, discounts and refunds.
-
-Since version 0.8.0 the links inside a definition do the same. On the page for net sales, the formula reads "Net sales before refunds less Refunds". Point at "Refunds" and you read: "Money paid back for bought items after they were ordered." So you can look up a word inside the explanation of another word.
-
-Click to go further, to the metric's page. This video shows an agent and a report giving your team the same number, and the definition behind both:
-
-<Film film="check-a-number" title="Check a number: from the report to its definition" />
-
-## Write each sentence once
-
-The text on hover is the first sentence of the metric's own description. That description stands in the file that defines the calculation, so your team reviews the two together. The same sentence appears in the catalog and in search, and an AI agent reads it before it asks for figures.
-
-Copy this part, whatever tool you use. If you type a tooltip into each report, after a year your team reads different ones.
+AI agents read the same words before they fetch a figure. A sentence that helps your new colleague also helps [an agent choose the right metric](/blog/ask-company-numbers-from-claude-code/).
 
 ## Write a first sentence that stands alone
 
-Your one line has to do the work, so it matters what goes first. This was our description of net sales until version 0.7.0, shortened:
+The box shows one sentence, because it covers part of the report and closes when the pointer leaves. So the first sentence has to work without the ones after it. Here are some weak ones, and what we'd write:
+
+| Metric | Weak | Better |
+|---|---|---|
+| Net sales | The net sales amount excluding VAT | What customers paid for items, after sale prices, discounts and refunds |
+| Return rate | Returned quantity divided by sold quantity | The share of sold items that customers sent back and the shop accepted |
+| New customers | Count of distinct customer IDs where first order date is in the period | Customers who placed their first order in the period |
+| Stock value | Inventory KPI at cost, see the finance wiki | What the stock on hand cost to buy in, on the last day of the period |
+
+You can copy the right-hand column if it's true for your numbers. Four habits get you there:
+
+1. **Say what is counted, in the reader's words.** Start with the thing: customers, items, money, days. A table's column names belong to the people who load it.
+2. **Use the line for something new.** "Net sales is the net sales amount" tells your reader nothing they couldn't see.
+3. **Put in the part that changes the number most.** For net sales that's refunds. For return rate it's whether you count items or money. For stock it's which day.
+4. **Leave warnings for later.** They need more than a line, and your reader may only want the meaning.
+
+Finance will want the exact formula, and they should have it, one click away. Put it first and everyone else stops reading.
+
+## Give every other fact one place
+
+What doesn't fit in the sentence still has to go somewhere. This was our own description of net sales until version 0.7.0, shortened:
 
 ```text
 Definition:  What customers paid for items after sale prices, discounts and refunds.
@@ -61,17 +102,51 @@ Watch out:   Recent weeks read high. A refund counts on the day of the order,
              so it can still arrive.
 ```
 
-Four things help you with the first sentence:
+You can use this shape in any tool, even in a spreadsheet. "Left out" earns its place soonest, since most questions about a number are about what's missing from it.
 
-- **Say what is counted, in the reader's words.** "What customers paid for items", not "sum of net line amount".
-- **Open with something other than the name.** "Net sales is the net sales amount" uses up your line.
-- **Save warnings for later.** They need more than one line, and your reader may only want the meaning.
-- **Test it on somebody outside the data team.** Show them the sentence with the name hidden and ask which number it is.
+## Test the sentence on a colleague
 
-## Send readers to the whole page
+You can't test your own sentence, because you know the answer. Borrow somebody from outside the data team for five minutes:
 
-Some names need more than one sentence. "Return rate" can mean the share of items or the share of money, and your meeting needs to settle which. There the hover says which of the two this is, and the page has a list called "Looking for another number?" with the other one and its value.
+<Talk
+  caption="The test takes one colleague and no tools."
+  left="You"
+  right="Your colleague"
+  lines={[
+    { from: "left", text: "Which of our numbers is this? 'The share of sold items that customers sent back and the shop accepted.'" },
+    { from: "right", text: "Return rate." },
+    { from: "left", text: "I ordered two shirts and sent one back, and it's still in the post. What does it say?" },
+    { from: "right", text: "Zero, until the shop accepts it.", loud: true },
+  ]}
+/>
 
-You'd notice two limits. The names in a chart's legend don't react, because the chart is drawn as one picture. And nothing on the page tells you that a name can be pointed at until your pointer is on it. We chose not to put a dotted underline under the names, since a report with one under every heading is hard to read. The price is that your team has to find it once.
+Cover the name, strike its words from the sentence, and read the rest aloud. If the full name holds a fact, such as "excl VAT", read that too. If they can't name the number, the sentence is too vague. If they can, give them one small case and ask what the number would be. A wrong answer shows you which word to change.
 
-To use it in your own project, start the metric's description with its `Definition`, `Question` and `Formula` lines. `mb check` asks for all three, and the first sentence of the definition is what shows on hover. [How to describe a metric](/docs/concepts/metrics/) has the full template.
+Start with the five numbers on your most-read report. You'll be done in an afternoon, and you'll learn which ones your own team disagrees about.
+
+## Do the same in Power BI, Tableau or Looker
+
+We read the three tools' docs on 1 January 2027. This is what they offer to somebody who only reads a report:
+
+| Tool | What a reader can get | How to set it up |
+|---|---|---|
+| Looker | The field's description, when they point at a column's name in a table | Write [`description`](https://docs.cloud.google.com/looker/docs/reference/param-field-description) on the field in LookML |
+| Power BI | A help icon in the visual's header, with your text or a small report page | Select the visual, then **General**, **Header icons**, **Icons**, and turn on [**Help tooltip**](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-help-tooltips) |
+| Tableau | A description of the dashboard and of each chart, in the Data Guide pane | Edit the dashboard, open [**Data Guide**](https://help.tableau.com/current/online/en-us/data_guide.htm) and type it in |
+
+**Looker** comes closest. The text lives with the field and follows it into every table, so write it once and you're done.
+
+**Power BI** keeps a description with each measure, but it's meant for the people who build reports. [Microsoft says](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measure-copilot-descriptions) that they see it when they choose a measure. Your readers see the help icon, and you type that text for each visual. To keep it in one place, build a single report page with your definitions and choose it as **Report page help** everywhere. Turn on **Allow use as tooltip** for that page. Change that page, and every visual in the report follows.
+
+**Tableau** closes the Data Guide by default, and remembers when somebody opens it. Tell your team once where the button is. The text belongs to each dashboard, so keep the originals in one document and copy from there. With Tableau Catalog, part of the paid Data Management offering, readers can also open [**Data Details**](https://help.tableau.com/current/pro/desktop/en-us/data_explore_analyze_interact.htm) and read a field's description, which you can write once in the published data source.
+
+Whichever you use, keep the measure's own description filled in too. Agents and report builders both rely on it. [Copilot can write one for you](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measure-copilot-descriptions) in Power BI, from the formula, if your workspace has Fabric capacity. Read it as a first draft: a formula says how the number is made, and your colleague asked what it means.
+
+## Know the limits
+
+- **Nothing marks the names.** They change colour only when the pointer is on them, so your team has to find it once. We left out a dotted underline, because a report with one under every heading is hard to read. Show it in your next team meeting.
+- **Chart legends don't react.** A chart is drawn as one picture, and the names inside it can't be pointed at.
+- **Print and PDF have no pointer.** For a report that goes to a board, write the two definitions that matter under the chart.
+- **Somebody has to write the sentences.** A metric without a description opens nothing. `mb check` stops a change that leaves out the definition, the question or the formula. Whether they make sense is still up to the person who reviews it.
+
+To use it in your own project, start each metric's description with its `Definition`, `Question` and `Formula` lines. The first sentence of the definition is what shows on hover. [How to describe a metric](/docs/concepts/metrics/) has the full template.

@@ -87,7 +87,8 @@ it("at Open shows the counts and when each container reported, and no name", asy
     "5Set",
     "1Missing",
     "2Replace soon",
-    "2Not set or not reported",
+    "1Not reported",
+    "1Optional, not in use",
   ]);
   expect(document.querySelector("table")).toBeNull();
   expect(document.querySelector("input[type=search], select")).toBeNull();
@@ -317,6 +318,7 @@ it("gives a container without a value no line under Last four", async () => {
 
 it("words each state and date", async () => {
   await showSecrets();
+  toggleFold("Backups");
   expect(cells("SOURCES__ADS__DEVELOPER_TOKEN").Status).toBe("Missing");
   expect(cells("SOURCES__ADS__DEVELOPER_TOKEN")["Replace by"]).toBe("");
   expect(cells("BACKUP_DATABASE_URL").Status).toBe("Not set, optional");
@@ -588,6 +590,171 @@ it("tells a stale report from another version and from no report yet", async () 
     "worker has not reported. It reports when it starts.",
   ]);
   expect(text()).toContain("worker has not reported.");
+});
+
+/** An optional secret set nowhere, as the api answers it. */
+function unused(name: string, over: Partial<(typeof ROWS)[number]> = {}) {
+  const base = ROWS.find((each) => each.name === "BACKUP_DATABASE_URL");
+  if (!base) throw new Error("Missing fixture");
+  return { ...base, name, description: `About ${name}.`, ...over };
+}
+const foldButtons = () => [
+  ...document.querySelectorAll<HTMLButtonElement>(
+    "tbody button[aria-expanded]",
+  ),
+];
+const folds = () =>
+  foldButtons().map((button) => [
+    button.closest("th")?.textContent,
+    button.getAttribute("aria-expanded"),
+  ]);
+function toggleFold(area: string) {
+  const button = foldButtons().find((each) =>
+    each.getAttribute("aria-label")?.endsWith(` in ${area}`),
+  );
+  if (!button) throw new Error(`No fold in ${area}`);
+  act(() => {
+    button.click();
+  });
+}
+function search(value: string) {
+  const field = document.querySelector<HTMLInputElement>(
+    "input[aria-label='Find a secret']",
+  );
+  if (!field) throw new Error("Missing the search field");
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("folds optional secrets set nowhere at the end of their area, and opens them with their first sentence", async () => {
+  await showSecrets({
+    list: list({
+      secrets: [
+        ...ROWS,
+        unused("SOURCES__OLD__TOKEN", {
+          area: "pipelines",
+          description: "Token of the `old` shop. Only for a move.",
+        }),
+        unused("SOURCES__OLD__KEY", { area: "pipelines" }),
+      ],
+    }),
+  });
+  expect(folds()).toEqual([
+    ["2 optional, not in use", "false"],
+    ["1 optional, not in use", "false"],
+  ]);
+  expect(named()).not.toContain("SOURCES__OLD__TOKEN");
+  // An area of nothing else shows only its fold; the heading counts them all.
+  expect(groups()).toContain("Backups 1");
+  expect(named()).not.toContain("BACKUP_DATABASE_URL");
+  // Required and missing, and not reported, stay in view.
+  expect(named()).toContain("SOURCES__ADS__DEVELOPER_TOKEN");
+  expect(named()).toContain("ALERT_SLACK_WEBHOOK_URL");
+  toggleFold("Pipelines");
+  expect(named().slice(0, 4)).toEqual([
+    "SOURCES__ADS__DEVELOPER_TOKEN",
+    "SOURCES__SHOP__ACCESS_TOKEN",
+    "SOURCES__OLD__TOKEN",
+    "SOURCES__OLD__KEY",
+  ]);
+  expect(cells("SOURCES__OLD__TOKEN").Secret).toContain(
+    "Token of the old shop.",
+  );
+  expect(text()).not.toContain("Only for a move.");
+  expect(text()).not.toContain("About SOURCES__SHOP__ACCESS_TOKEN.");
+  toggleFold("Pipelines");
+  expect(named()).not.toContain("SOURCES__OLD__TOKEN");
+});
+
+it("keeps an optional secret that one container holds out of the fold and its count", async () => {
+  const half = unused("HALF_SET_KEY", {
+    containers: [
+      ...unused("x").containers,
+      ...unused("x").containers.map((held) => ({
+        ...held,
+        container: "api",
+        state: "set" as const,
+      })),
+    ],
+  });
+  const { summary } = list();
+  await showSecrets({
+    list: list({
+      secrets: [...ROWS, half],
+      summary: { ...summary, not_set: 2, not_reported: 0 },
+    }),
+  });
+  expect(named()).toContain("HALF_SET_KEY");
+  const tiles = [...document.querySelectorAll("dl[aria-label=Counts] > div")];
+  expect(tiles.map((each) => each.textContent)).toEqual([
+    "5Set",
+    "1Missing",
+    "2Replace soon",
+    "1Optional, not in use",
+  ]);
+  expect(tiles.at(-1)?.querySelector("dd")?.className).toContain(
+    "text-ink-muted",
+  );
+});
+
+it("keeps an optional secret in view while a container has not reported it", async () => {
+  const held = unused("x").containers;
+  const unknown = held.map((each) => ({
+    ...each,
+    container: "alertmanager",
+    state: "not_reported" as const,
+  }));
+  const { summary } = list();
+  await showSecrets({
+    list: list({
+      secrets: [
+        ...ROWS,
+        unused("HALF_KNOWN_KEY", { containers: [...held, ...unknown] }),
+        unused("MISSING_TWICE_KEY", {
+          containers: [
+            ...held,
+            ...held.map((each) => ({ ...each, container: "api" })),
+          ],
+        }),
+      ],
+      summary: { ...summary, not_set: 3 },
+    }),
+  });
+  expect(named()).toContain("HALF_KNOWN_KEY");
+  expect(cells("HALF_KNOWN_KEY").Status).toBe("Not set, optional in jobs");
+  // Missing in every container that uses it, so it waits in the fold.
+  expect(named()).not.toContain("MISSING_TWICE_KEY");
+  expect(folds()).toEqual([["2 optional, not in use", "false"]]);
+  const tiles = [...document.querySelectorAll("dl[aria-label=Counts] > div")];
+  expect(tiles.at(-1)?.textContent).toBe("2Optional, not in use");
+});
+
+it("opens the fold that holds a match, and lets it be closed", async () => {
+  await showSecrets();
+  search("BACKUP_DATABASE");
+  expect(folds()).toEqual([["1 optional, not in use", "true"]]);
+  expect(named()).toEqual(["BACKUP_DATABASE_URL"]);
+  toggleFold("Backups");
+  expect(named()).toEqual([]);
+  search("");
+  expect(folds()).toEqual([["1 optional, not in use", "false"]]);
+});
+
+it("closes the panel of a folded secret back to its row", async () => {
+  await showSecrets();
+  toggleFold("Backups");
+  const closer = openSecret("BACKUP_DATABASE_URL").querySelector<HTMLElement>(
+    "[aria-label=Close]",
+  );
+  act(() => {
+    closer?.click();
+  });
+  expect(document.activeElement?.id).toBe("secret-BACKUP_DATABASE_URL");
 });
 
 it("searches names, descriptions and what uses them, and keeps the text out of the address", async () => {

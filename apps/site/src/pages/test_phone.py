@@ -114,6 +114,8 @@ PAGES = [
     "/blog/total-row-doesnt-add-up/",
     "/blog/two-right-numbers-one-wrong-query/",
     "/glossary/",
+    "/news/",
+    "/news/december-2026/",
     "/glossary/gmroi/",
     "/glossary/mcp-server/",
     "/glossary/net-sales/",
@@ -298,6 +300,40 @@ def test_the_phone_menu_opens_without_javascript(browser: Browser, site: str) ->
     page.click("[data-phone-menu] > summary")
     assert page.locator('[data-phone-menu] .sheet a.row[href="/docs/"]').is_visible()
     context.close()
+
+
+# Each article table: how it is drawn, and whether it fits its own column.
+TABLES = """
+() => [...document.querySelectorAll("table.cells")].map((table) => ({
+  narrow: table.classList.contains("narrow"),
+  display: getComputedStyle(table).display,
+  over: table.getBoundingClientRect().right
+    - table.parentElement.getBoundingClientRect().right,
+}))
+"""
+
+
+@pytest.mark.parametrize("width", [320, 375])
+def test_a_small_table_stays_a_table_and_fits(
+    browser: Browser, site: str, width: int
+) -> None:
+    """A wide table is a card per row. One with short cells stays a table, also
+    on the narrowest phone, so a column of figures reads as a column."""
+    seen = set()
+    with browser.new_context(
+        **{**PHONE, "viewport": {"width": width, "height": 700}}
+    ) as context:
+        page = context.new_page()
+        for path in PAGES:
+            if not path.startswith(("/blog/", "/glossary/", "/compare/")):
+                continue
+            page.goto(site + path)
+            for table in page.evaluate(TABLES):
+                seen.add(table["narrow"])
+                want = "table" if table["narrow"] else "block"
+                assert table["display"] == want, (path, table)
+                assert table["over"] < 1, (path, table)
+    assert seen == {True, False}
 
 
 # Every word of a code sample that wraps over two lines, measured as drawn.

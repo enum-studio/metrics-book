@@ -12521,6 +12521,7 @@ export interface operations {
             period: {
               from: string;
               name: string;
+              stepped_back?: string;
               to: string;
             } | null;
             read: string;

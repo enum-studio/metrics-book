@@ -15,7 +15,6 @@ import { use, useId, useMemo, type ReactNode } from "react";
 import { calendarDate } from "../../../shell/dates";
 import { Explained, type Meaning } from "../../../shell/explained";
 import { brandQuery } from "../../../shell/brand";
-import { Loading } from "../../../shell/states";
 import { readable } from "../../../shell/text";
 import { KindLink, targetOf, useUi } from "../../../shell/ui";
 import { changeUntil } from "../../ends-apart";
@@ -35,6 +34,7 @@ import { BlockEmpty, BlockFailure } from "../state";
 import type { BlockProps } from "../types";
 import { statementQuery, type LineView, type StatementData } from "./data";
 import "./profit-and-loss.css";
+import { BlockSkeleton } from "../skeleton";
 
 /**
  * A profit and loss statement: governed metrics as lines, added and taken
@@ -79,7 +79,10 @@ export default function ProfitAndLoss(props: BlockProps) {
   const { data: numbers } = brand;
   const statement = (whole: boolean) => {
     if (error) return <BlockFailure error={error} />;
-    if (!data || !numbers) return <Loading what="the statement" />;
+    if (!data || !numbers)
+      return (
+        <BlockSkeleton what="the statement" shape="statement" inputs={inputs} />
+      );
     if (
       data.withheld.length === 0 &&
       data.current.every((value) => value === null)

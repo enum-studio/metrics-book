@@ -43,15 +43,25 @@ export default function Drawn(props: Props) {
 function ReadAs({
   answer,
   period,
+  steppedBack,
 }: {
   answer: AskAnswer;
   period: string | undefined;
+  /** Why the numbers drawn are not of the period's name. */
+  steppedBack: string | undefined;
 }) {
   const nameOf = useNameOf();
   return (
-    <p className="mt-1 text-meta break-words text-ink-secondary" data-read-as>
-      Read as: {readAs(answer, period, nameOf)}
-    </p>
+    <>
+      <p className="mt-1 text-meta break-words text-ink-secondary" data-read-as>
+        Read as: {readAs(answer, period, nameOf)}
+      </p>
+      {steppedBack !== undefined && answer.read_as?.dated !== "none" && (
+        <p data-stepped-back className="m-0 text-meta text-ink-muted">
+          {steppedBack}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -134,7 +144,7 @@ function Found({ answer, onClose }: Props) {
     [answer, path, place, key, shell?.filters],
   );
   const one = useOneBlock(path, place, link.search);
-  const { page, own, open, values } = one;
+  const { page, own, open, values, steppedBack } = one;
   const title = page.data?.title;
   const dated = page.data?.filter_definitions?.some(
     ({ kind }) => kind === "period",
@@ -152,7 +162,11 @@ function Found({ answer, onClose }: Props) {
           <span className="text-ink-secondary"> · {title}</span>
         )}
       </AnswerHead>
-      <ReadAs answer={answer} period={dated ? values?.period : undefined} />
+      <ReadAs
+        answer={answer}
+        period={dated ? values?.period : undefined}
+        steppedBack={steppedBack}
+      />
       <Part banner={answer.banner} />
       <div className="mt-3" data-mb-page="">
         {open === undefined ? (
@@ -244,7 +258,14 @@ function Made({ answer, onClose }: Props) {
     select: limitedFor,
     enabled: viewer !== undefined,
   });
-  const readAsLine = <ReadAs answer={answer} period={values?.period} />;
+  const readAsLine = (
+    <ReadAs
+      answer={answer}
+      period={values?.period}
+      // A limited figure shows no number to explain.
+      steppedBack={limited ? undefined : values?.steppedBack}
+    />
+  );
   if (limited)
     return (
       <>

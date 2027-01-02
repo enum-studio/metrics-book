@@ -543,6 +543,41 @@ it("draws a block from its page, saying which filters it keeps", async () => {
   expect(block?.querySelector("[data-block=kpi_tiles]")).not.toBeNull();
 });
 
+it("says under a kept block why its Month to date is the month before", async () => {
+  mockReads(NONE, withBlock(null));
+  await openAt("/saved?folder=f3", (client) => {
+    seedSaved(client, withBlock(null));
+    client.setQueryData(pageQuery("sales/overview").queryKey, {
+      ...BLOCK_PAGE,
+      days: { today: "2027-01-01", through: "2026-12-31" },
+    });
+  });
+  expect(
+    document.querySelector(".space-block [data-stepped-back]")?.textContent,
+  ).toBe("January has no complete day yet, so this is December.");
+});
+
+it("says nothing of the month before under a kept block that leaves the period out", async () => {
+  mockReads(NONE, withBlock(null));
+  await openAt("/saved?folder=f3", (client) => {
+    seedSaved(client, withBlock(null));
+    client.setQueryData(pageQuery("sales/overview").queryKey, {
+      ...BLOCK_PAGE,
+      sections: [
+        {
+          title: "Trend",
+          blocks: [{ kpi_tiles: { metrics: ["shop.sales"], period: false } }],
+        },
+      ],
+      days: { today: "2027-01-01", through: "2026-12-31" },
+    });
+  });
+  expect(
+    document.querySelector(".space-block [data-block=kpi_tiles]"),
+  ).not.toBeNull();
+  expect(document.querySelector("[data-stepped-back]")).toBeNull();
+});
+
 it("draws nothing of a block whose page the person can no longer open", async () => {
   mockReads(NONE, withBlock(null));
   await openAt("/saved?folder=f3", (client) => {
