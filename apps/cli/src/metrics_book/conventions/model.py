@@ -225,7 +225,12 @@ PROJECT_PATH_PATTERN = re.compile(
 MAX_PROJECT_PATH_LENGTH = 200
 
 type ExceptionTarget = Literal[
-    "<model>", "<model>.<column>", "<model>.<dimension>", "<dataset>.<metric>", "path"
+    "<model>",
+    "<model>.<column>",
+    "<model>.<dimension>",
+    "<model>.<measure>",
+    "<dataset>.<metric>",
+    "path",
 ]
 
 
@@ -506,7 +511,11 @@ RULES = (
         True,
         "off_only",
         can_be_off=False,
-        exception_targets=("<model>.<dimension>", "<dataset>.<metric>"),
+        exception_targets=(
+            "<model>.<dimension>",
+            "<model>.<measure>",
+            "<dataset>.<metric>",
+        ),
         overrides=(("modeling.md", "Which layer logic goes in"),),
     ),
     Rule(

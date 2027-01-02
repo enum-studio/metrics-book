@@ -5,8 +5,10 @@ and their sum is no rate at all. The right number divides the total of the top b
 the total of the bottom, at the level it is read.
 
 Each AQL definition of a metric, measure or dimension is read into a tree, and a
-name in it is followed to what it names: another metric or measure, or the alias
-of a `select`. What cannot be read says nothing.
+name in it is followed to what it names: another field, or the alias of a
+`select`. Of a dimension in SQL one form is read: a division of two columns.
+What cannot be read says nothing, so a rate that a model or any other SQL has
+worked out goes unseen.
 """
 
 import re
@@ -29,12 +31,16 @@ FIX = (
     "Divide the total of the top by the total of the bottom, "
     "safe_divide(sum(<top>), sum(<bottom>)), at the level the number is read"
 )
-AVERAGES = {"avg", "average", "avg_if", "average_if"}
-AGGREGATES = AVERAGES | {"sum", "sum_if"}
+SUMS = {"sum", "window_sum"}
+# Over the rows of a window the value comes first, and the rest says which rows.
+WINDOWS = {"window_avg", "window_sum"}
+AVERAGES = {"avg", "average", "window_avg"}
+DIVISIONS = {"div", "safe_divide"}
 NOT_ADDITIVE = {"ratio", "average", "median"}
 # Each gives its first argument back, over other rows or in another rounding.
 SAME_VALUE = {
     "abs",
+    "cast",
     "ceil",
     "dimensionalize",
     "exact_grains",
@@ -47,16 +53,24 @@ SAME_VALUE = {
     "relative_period",
     "round",
     "trailing_period",
+    "trunc",
     "where",
     "with_relationships",
 }
+# What may stand around one row's number without making it another number.
+WRAPPERS = {"cast", "coalesce", "nullif", "round", "trunc"}
+COMPARISONS = ("=", "<", ">", "!", "is", "in", "not", "like", "ilike")
 # The units `interval(-1 year)` writes after its number.
 DATE_PARTS = {"day", "week", "month", "quarter", "year", "hour", "minute", "second"}
 # A piece of a date literal such as @2026-09-01 10:00.
 DATE_TOKEN = re.compile(r"[\w.]+|[-:]")
-# A rate that converts money from one currency to another, by its column or model.
-EXCHANGE_RATE = re.compile(r"(exchange|fx|currency|conversion)_rates?\b|\bfx\b")
-MAX_DEPTH = 20
+# A rate one row is valued at, by its column or model: what converts money from one
+# currency to another, and a VAT or tax rate. A bare conversion rate is the share
+# of visitors who buy.
+EXCHANGE_RATE = re.compile(
+    r"(exchange|fx|currency)_rates?(?![a-z])|\bfx\b|currenc.*conversion_rate"
+)
+TAX_RATE = re.compile(r"(?<![a-z])(vat|tax)_(rate|percent|pct)")
 
 
 @dataclass(frozen=True)
@@ -100,16 +114,6 @@ class _Reader:
         return node
 
     def expression(self) -> Node:
-        node = self.either()
-        # A pipe gives everything before it to the function after it.
-        while self.skip("|"):
-            call = self.primary()
-            if call.kind != "call":
-                raise _UnreadError(call.value)
-            node = Node("call", call.value, (("", node), *call.args))
-        return node
-
-    def either(self) -> Node:
         node = self.comparison()
         while word := self.skip("and", "or"):
             node = Node(word, args=(("", node), ("", self.comparison())))
@@ -118,22 +122,34 @@ class _Reader:
     def comparison(self) -> Node:
         if self.skip("not"):
             return Node("not", args=(("", self.comparison()),))
-        node = self.sum()
+        node = self.piped()
         words = ""
-        while self.peek() in ("=", "<", ">", "!", "is", "in", "not", "like", "ilike"):
+        while self.peek() in (*COMPARISONS, "match", "matches"):
             words += self.take()
         if words:
-            node = Node("compare", words, (("", node), ("", self.sum())))
+            node = Node("compare", words, (("", node), ("", self.piped())))
         return node
 
-    def sum(self) -> Node:
-        node = self.product()
+    def piped(self) -> Node:
+        """A pipe gives the sum before it to the function after it. anfra joins it
+        before a comparison and after arithmetic, so it reads `a | f(x) - b` as
+        `a | (f(x) - b)`; the value is the same as of `(a | f(x)) - b`, read here."""
+        node = self.sum(self.product(self.primary()))
+        while self.skip("|"):
+            call = self.primary()
+            if call.kind != "call":
+                raise _UnreadError(call.value)
+            call = Node("call", call.value, (("", node), *call.args))
+            node = self.sum(self.product(call))
+        return node
+
+    def sum(self, node: Node) -> Node:
         while word := self.skip("+", "-"):
-            node = Node(word, args=(("", node), ("", self.product())))
+            right = self.product(self.primary())
+            node = Node(word, args=(("", node), ("", right)))
         return node
 
-    def product(self) -> Node:
-        node = self.primary()
+    def product(self, node: Node) -> Node:
         while word := self.skip("*", "/", "%"):
             node = Node(word, args=(("", node), ("", self.primary())))
         return node
@@ -149,17 +165,27 @@ class _Reader:
         if word == "[":
             return Node("list", args=self.arguments("]"))
         if word == "@":
-            # A date literal: the numbers and their marks written against the @.
+            # A date literal: words in brackets, or the numbers and their marks
+            # written against the @, with a time after them.
+            if self.skip("("):
+                while self.take() != ")":
+                    pass
+                return Node("text")
             end = self.tokens[self.position - 1].end()
             while DATE_TOKEN.fullmatch(self.peek()) and (
                 self.tokens[self.position].start() == end
             ):
                 end = self.tokens[self.position].end()
                 self.position += 1
+            if self.peek(1) == ":" and self.peek()[:1].isdigit():
+                self.take()
+                while self.skip(":"):
+                    self.take()
             return Node("text")
         if word[:1] in "'\"":
             return Node("text", word)
-        if word[:1].isdigit():
+        # A window's rows, such as ..0, start with a dot.
+        if word[:1].isdigit() or word[:2] == "..":
             self.skip(*DATE_PARTS, *(f"{part}s" for part in DATE_PARTS))
             return Node("number", word)
         if not (word[:1].isalpha() or word[:1] == "_"):
@@ -183,12 +209,54 @@ class _Reader:
         return tuple(found)
 
 
+class _SqlReader(_Reader):
+    """The little SQL a division of two columns is written in."""
+
+    def expression(self) -> Node:
+        node = super().expression()
+        if self.skip("as", "AS"):
+            self.type_name()
+        return node
+
+    def primary(self) -> Node:
+        if self.skip("{"):
+            for mark in ("{", "#"):
+                self.take(mark)
+            node = Node("name", self.take())
+            for mark in ("}", "}"):
+                self.take(mark)
+        else:
+            node = super().primary()
+        while self.peek() == ":":
+            self.take()
+            self.take(":")
+            self.type_name()
+        return node
+
+    def type_name(self) -> None:
+        self.take()
+        if self.skip("("):
+            self.arguments(")")
+
+
 def parse(definition: str) -> Node | None:
     """The tree of an AQL definition, or None for one this reader cannot read."""
     try:
         return _Reader(definition).read()
     except (_UnreadError, RecursionError):
         return None
+
+
+def parse_sql(definition: str) -> Node | None:
+    """The tree of a definition in SQL that is one division of two columns."""
+    try:
+        node = _bare(_SqlReader(definition).read())
+    except (_UnreadError, RecursionError):
+        return None
+    columns = node.kind == "/" and all(
+        _bare(arg).kind == "name" for _, arg in node.args
+    )
+    return node if columns else None
 
 
 # What a `select` before this point named, each with what was named before it.
@@ -205,12 +273,49 @@ def _aliases(node: Node, outer: Aliases) -> Aliases:
     return {**before, **{name: (arg, before) for name, arg in node.args if name}}
 
 
+def _value(node: Node, aliases: Aliases) -> tuple[Node, Aliases] | None:
+    """What an aggregate is taken over, with the names it may use."""
+    values = [arg for name, arg in node.args if not name]
+    if not values:
+        return None
+    if node.value in WINDOWS:
+        return values[0], aliases
+    if len(values) > 1:
+        return values[-1], _aliases(values[0], aliases)
+    # Of a table alone it takes the last column of its select.
+    table = values[0]
+    while table.kind == "call" and table.value in ("filter", "where") and table.args:
+        table = table.args[0][1]
+    if table.kind == "call" and table.value == "select" and len(table.args) > 1:
+        return table.args[-1][1], _aliases(table.args[0][1], aliases)
+    return values[0], aliases
+
+
+def _bare(node: Node) -> Node:
+    while node.kind == "call" and node.value in WRAPPERS and node.args:
+        node = node.args[0][1]
+    return node
+
+
 def _constant(node: Node) -> bool:
+    node = _bare(node)
     if node.kind == "number":
         return True
     if node.kind in ("+", "-", "*", "/", "negate"):
         return all(_constant(arg) for _, arg in node.args)
     return False
+
+
+def _factors(node: Node) -> int:
+    """How many values that are no constant a product multiplies."""
+    node = _bare(node)
+    if _constant(node):
+        return 0
+    if node.kind == "*":
+        return sum(_factors(arg) for _, arg in node.args)
+    if node.kind in ("/", "negate"):
+        return _factors(node.args[0][1])
+    return 1
 
 
 class _Fields:
@@ -223,6 +328,18 @@ class _Fields:
                 self.named.setdefault(key, []).append(field)
                 if field.kind == "metric":
                     self.metrics.setdefault(field.name, field)
+        self.trees: dict[AmlField, Node | None] = {}
+        # What makes a field a quotient, under a sum and under an average.
+        self.verdicts: dict[tuple[AmlField, bool], str | None] = {}
+        # The fields being followed now: one that reads itself says nothing.
+        self.reading: set[AmlField] = set()
+
+    def tree(self, field: AmlField) -> Node | None:
+        if field not in self.trees:
+            read = parse if field.aql else parse_sql
+            known = field.definition and (field.aql or field.kind == "dimension")
+            self.trees[field] = read(field.definition or "") if known else None
+        return self.trees[field]
 
     def find(self, name: str, reader: AmlField) -> AmlField | None:
         key = name if "." in name else f"{reader.model or reader.owner}.{name}"
@@ -233,40 +350,51 @@ class _Fields:
             return found[0]
         return self.metrics.get(name)
 
+    def field_quotient(self, field: AmlField, summed: bool) -> str | None:
+        """`quotient` of a field, worked out once."""
+        for tag in field.tags:
+            key, _, value = tag.partition(":")
+            if key == "rollup" and value in NOT_ADDITIVE:
+                return f"{field.kind} {field.name}, which is tagged {tag}"
+        if field in self.reading:
+            return None
+        if (field, summed) not in self.verdicts:
+            self.reading.add(field)
+            try:
+                tree = self.tree(field)
+                why = self.quotient(tree, {}, field, summed) if tree else None
+            finally:
+                self.reading.discard(field)
+            self.verdicts[field, summed] = (
+                f"{field.kind} {field.name}, which is {why}" if why else None
+            )
+        return self.verdicts[field, summed]
+
     def quotient(
-        self,
-        node: Node,
-        aliases: Aliases,
-        reader: AmlField,
-        seen: frozenset[AmlField],
+        self, node: Node, aliases: Aliases, reader: AmlField, summed: bool
     ) -> str | None:
-        """What makes a value a ratio, an average or a median; None for any other."""
+        """What makes a value a ratio, an average or a median; None for any other.
+
+        Under a sum, money shared out per row is no ratio: a product of two values
+        over a third, such as an order's discount times a line's part of it."""
 
         def of(child: Node) -> str | None:
-            return self.quotient(child, aliases, reader, seen)
+            return self.quotient(child, aliases, reader, summed)
 
         values = [arg for _, arg in node.args]
         if node.kind == "name":
             if node.value in aliases:
                 named, before = aliases[node.value]
-                return self.quotient(named, before, reader, seen)
+                return self.quotient(named, before, reader, summed)
             field = self.find(node.value, reader)
-            if field is None or field in seen or len(seen) >= MAX_DEPTH:
-                return None
-            for tag in field.tags:
-                key, _, value = tag.partition(":")
-                if key == "rollup" and value in NOT_ADDITIVE:
-                    return f"{field.kind} {field.name}, which is tagged {tag}"
-            tree = parse(field.definition) if field.aql and field.definition else None
-            if tree is None:
-                return None
-            why = self.quotient(tree, {}, field, seen | {field})
-            return f"{field.kind} {field.name}, which is {why}" if why else None
-        if node.kind == "/":
-            top, bottom = values
-            if _constant(bottom) or self._exchange_rate(bottom, reader):
+            return self.field_quotient(field, summed) if field else None
+        if node.kind == "/" or (node.value in DIVISIONS and len(values) > 1):
+            top, bottom = values[:2]
+            if self._one_row_rate(bottom, reader):
                 return of(top)
-            return "a division"
+            if summed and _factors(top) > 1:
+                return None
+            return "a division" if node.kind == "/" else f"a {node.value}"
         if node.kind == "*":
             left, right = values
             if _constant(left):
@@ -284,11 +412,6 @@ class _Fields:
             return of(values[0])
         if node.kind != "call" or not values:
             return None
-        if node.value == "safe_divide" and len(values) > 1:
-            top, bottom = values[:2]
-            if _constant(bottom) or self._exchange_rate(bottom, reader):
-                return of(top)
-            return "a safe_divide"
         if node.value in AVERAGES:
             return "an average"
         if node.value == "median":
@@ -305,18 +428,34 @@ class _Fields:
             return None
         return next((why for arg in given if (why := of(arg))), None)
 
-    def _exchange_rate(self, node: Node, reader: AmlField) -> bool:
-        """Whether a divisor is a currency's exchange rate, one row's conversion."""
-        if node.kind != "name" or not EXCHANGE_RATE.search(node.value.lower()):
+    def _one_row_rate(self, node: Node, reader: AmlField) -> bool:
+        """Whether a divisor only values one row: a constant, a currency's exchange
+        rate, one plus or minus a VAT or tax rate, or a product of these."""
+        node = _bare(node)
+        if _constant(node):
+            return True
+        values = [arg for _, arg in node.args]
+        if node.kind in ("*", "/"):
+            return all(self._one_row_rate(value, reader) for value in values)
+        if node.kind in ("+", "-"):
+            left, right = values
+            rate = right if _constant(left) else left
+            other = left if rate is right else right
+            return _constant(other) and self._rate(rate, TAX_RATE, reader)
+        return self._rate(node, EXCHANGE_RATE, reader)
+
+    def _rate(self, node: Node, named: re.Pattern[str], reader: AmlField) -> bool:
+        node = _bare(node)
+        # A rate kept as a percentage, 25 for 25%, is divided by 100 first.
+        if node.kind in ("*", "/") and _constant(node.args[1][1]):
+            node = _bare(node.args[0][1])
+        if node.kind != "name" or not named.search(node.value.lower()):
             return False
         field = self.find(node.value, reader)
         return field is None or field.kind == "dimension"
 
     def again(
-        self,
-        node: Node,
-        aliases: Aliases,
-        reader: AmlField,
+        self, node: Node, aliases: Aliases, reader: AmlField
     ) -> Iterator[tuple[str, str]]:
         """Each average or sum in a tree whose value is a quotient, with why."""
         inner = aliases
@@ -324,11 +463,25 @@ class _Fields:
             yield from self.again(arg, inner, reader)
             if node.kind == "call" and index == 0:
                 inner = _aliases(arg, aliases)
-        values = [arg for name, arg in node.args if not name]
-        if node.kind == "call" and node.value in AGGREGATES and values:
-            table = _aliases(values[0], aliases) if len(values) > 1 else aliases
-            if why := self.quotient(values[-1], table, reader, frozenset({reader})):
-                yield node.value, why
+        if node.kind != "call" or node.value not in AVERAGES | SUMS:
+            return
+        if (over := _value(node, aliases)) and (
+            why := self.quotient(*over, reader, node.value in SUMS)
+        ):
+            yield node.value, why
+
+    def found(self, field: AmlField) -> tuple[str, str] | None:
+        """The first average or sum of a quotient in a field's own definition."""
+        tree = self.tree(field)
+        if tree is None:
+            return None
+        self.reading.add(field)
+        try:
+            return next(self.again(tree, {}, field), None)
+        except RecursionError:
+            return None
+        finally:
+            self.reading.discard(field)
 
 
 def check_average_of_averages(
@@ -348,10 +501,7 @@ def check_average_of_averages(
         for field in block.fields:
             if not (field.aql and field.definition):
                 continue
-            tree = parse(field.definition)
-            if tree is None:
-                continue
-            found = next(fields.again(tree, {}, field), None)
+            found = fields.found(field)
             if found is None:
                 continue
             name = f"{field.owner}.{field.name}"

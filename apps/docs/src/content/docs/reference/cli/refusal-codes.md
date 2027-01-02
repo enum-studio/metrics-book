@@ -1545,7 +1545,9 @@ owner and decides access; a label never does (`docs/decisions/access.md`).
 
 - 2027-01-02: `semantic.average_of_averages` added. A metric, measure or
   dimension averages or sums a ratio, an average or a median. Divide the total of
-  the top by the total of the bottom instead.
+  the top by the total of the bottom instead. It cannot see a rate that a model or
+  an `@sql` field has already worked out, except an `@sql` dimension that is one
+  division of two columns.
 - 2026-12-28: `semantic.metric_link_spelling` added, with project format 7: a link to a
   metric in the description of a metric, field, model or dataset, or in a term, is spelled
   another way than `[words](/catalog/metrics/<dataset>/<metric>)`. The `[[metric_key]]` of
