@@ -168,17 +168,22 @@ and every navigation draws that:
   every page in it, folded or not. An entry in a folder names it in `folder`, and the
   group's `folders` say each one's `id`, `label`, `icon` and whether it is `open`, with
   `current: parent` when it holds the open page and a `dot` when it is folded over a
-  count. So a drawing made before there were folders, or one that wants none, still
-  shows every page. `GET /api/v1/shell` is built the same way: each entry carries its
-  folder's name and icon, so a folder a person may open nothing in is nowhere in the
-  answer.
+  count, which a narrow column has none of. So a drawing made before there were folders,
+  or one that wants none, still shows every page. `GET /api/v1/shell` is built the same
+  way: each entry carries its folder's name and icon, so a folder a person may open
+  nothing in is nowhere in the answer. Everyone may open Goals, so Goals alone never
+  names a folder, except to an admin.
 - **A folder is open while the open page is in it.** Going to a page in another closes
-  the one the person only passed through. What they open or close by hand stays, in this
-  browser, except that going to a page in a folder always opens it.
-- **The pages a person opened last are a section of their own,** `core:recent`, drawn like
-  one of their space: the newest five that their space does not list. They come from the
-  visits the home's Recent reads, so nobody gets one they may no longer open, and a
-  visitor or an administrator viewing as someone gets none.
+  it. What the person opens or closes by hand holds until they open another address, a
+  sub page or another entity included, and only in that tab: nothing of it is stored. An
+  entity page's folder is known from the address and the shell's own `[param]` paths, so
+  it stays open while the page loads.
+- **The pages a person opened last are a section of their own,** `core:recent`, drawn
+  like one of their space: the last ordinary pages before the open one, at most five,
+  without those the person's space draws above it. So no page is marked twice because of
+  it. An entity page is never in it. They come from the visits the home's Recent reads,
+  so nobody gets one they may no longer open, and a visitor or an administrator viewing
+  as someone gets none.
 - **An empty list keeps its place.** `grouped` says the project lists pages or apps in
   groups, and `own_space` that the person's own space is shown, also when the person
   sees nothing in them.
@@ -433,7 +438,7 @@ finding, with the size, the mode, what was measured and what would pass:
 | Rule | What it tests |
 |---|---|
 | `nav.falls_back` | Whether ours stands in the drawing's place, because the script threw, drew nothing or stopped later in the shot, also while the keys are pressed. The finding holds the script's console errors, redacted |
-| `nav.every_entry_reachable` | Tab from the start of the navigation stops at every entry and tool of the object, and never goes back up a column or a line. Enter on each opens an address. In the menu a drawing may leave out search, alerts and help: the host's bar beside the menu button has them, and one the drawing does hold is tested as any other. What Tab misses, its order and Enter are a finding each. Enter is pressed in one mode, at the first size beside the screen and the first in the menu |
+| `nav.every_entry_reachable` | Tab from the start of the navigation stops at every entry and tool of the object, and never goes back up a column or a line. Enter on each opens an address. In the menu a drawing may leave out search, alerts and help: the host's bar beside the menu button has them, and one the drawing does hold is tested as any other. A closed folder passes with a control that has its name, or with every entry in it drawn; that control is not pressed, and one of the same name for something else, such as a group's heading, passes for it. What Tab misses, its order and Enter are a finding each. Enter is pressed in one mode, at the first size beside the screen and the first in the menu |
 | `nav.current_marked` | The entry the object says is open carries `aria-current` |
 | `nav.everything_fits` | 40 entries with long names and a count of 12,000 are all drawn, and no text is cut off without an ellipsis or a scroll to it. With no entries the script still draws |
 | `nav.readable` | Text has a contrast of 4.5:1, or 3:1 when large, and a target is at least 24 px on its short side, 44 at 375. What is behind text in the see-through frame is the column's or the menu's own ground. The browser draws the sizes below 1024 as a touch screen, and a shot where the drawing's frame did not match `(pointer: coarse)` never passes |

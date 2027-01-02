@@ -210,13 +210,20 @@ It carries what the sidebar draws beyond the spec's example:
   them (`folders` and `folder`, `nav-contract/folders.ts`). A folder as an entry that
   holds others was turned down: a project's script draws the kinds it knows, so its
   people would have lost every page in a closed folder. The api answers the same way,
-  each entry with its folder's name, so nothing has to take out an empty folder. What a
-  person closes by hand is kept with the entry that was open there and dropped once they
-  move on, so no page opens out of sight. Our narrow column draws a folder as its icon,
-  the one thing that folds there.
+  each entry with its folder's name, so nothing has to take out an empty folder. What
+  a person folds by hand is state of the tab, kept by the open address
+  (`folder-folds.tsx`) and never stored. Folds kept in the browser were turned down: a
+  folder stayed open for good, two tabs undid each other, and page paths stayed behind
+  after signing out. Our narrow column draws a folder as its icon, the one thing that
+  folds there.
 - Recent (2 January 2027) reads the home's recents, which the api keeps for a person and
   checks at each read, rather than a list in the browser. A visit moves the page up in
-  the home's read that the browser holds, so the home is not read again for it.
+  the home's read that the browser holds, so the home is not read again for it. It lists
+  the ordinary pages before the open one, at most five, and leaves out a saved page only
+  where the person's space draws it. Visits to entity pages are still recorded, as
+  `usage_rollup` counts a page's reads from them, and they take room among the 30 visits
+  the api keeps. Stop: when people who open many entities miss pages in Recent; then keep
+  more rows, or keep them per kind.
 
 This stops being right when a navigation needs something the object lacks: add
 it here and to the schema, never to one template.

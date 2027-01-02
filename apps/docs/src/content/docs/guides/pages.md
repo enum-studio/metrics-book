@@ -612,10 +612,10 @@ groups:
 
 A folder takes every entry a group takes, but no folder: one level inside a group. Without an `icon` it shows a folder.
 
-- The folder that holds the open page stands open. Going to a page in another folder closes the one the reader only passed through. A folder they open or close by hand stays so in their browser, but going to a page always opens the folder it is in.
-- A folder shows only the pages the reader may open. One with none of them is not in the menu, by name or in any other way.
+- The folder that holds the open page stands open. Going to a page in another folder closes it. A folder the reader opens or closes by hand stays so until they open another page, a sub page or another product included, and only in that tab.
+- A folder shows only the pages the reader may open. One with none of them is not in the menu, by name or in any other way. Goals is open to everyone, so where Goals is all a reader may open in a folder, it stands outside the folder for everyone but an administrator.
 - A closed folder with a badge inside that is not zero shows a dot, and one the reader closed over the open page stays marked.
-- In the narrow column the folder is its icon, and a press shows its pages under it.
+- In the narrow column the folder is its icon, and a press shows its pages under it. The narrow column shows no numbers, so it shows no dots.
 - Folders change the menu alone. The page's address, the home, search and the page list stay as they are.
 
 `mb check` refuses a folder with no pages (`pages.folder_empty`), a folder in a folder (`pages.folder_nested`), two folders of one name in a group (`pages.folder_repeated`), a folder in the book's group (`pages.folder_in_book`) and a page listed twice in a group with folders (`pages.listed_twice`, a warning in a group without).
@@ -739,7 +739,7 @@ parts:
   goals: { screen: { app: planning, screen: targets } }
 ```
 
-`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `space` is a person's own saved things, and `recent` the five pages they opened last that are not among them. `none` shows the logo and the account button with no list. The navigation cannot be off.
+`hide` takes a button or list out of the navigation, and its screen still opens by address and from links. `space` is a person's own saved things, and `recent` the last ordinary pages they opened before the open one, at most five: a page shown among the saved things is left out, and so is an entity page, which opens for one key. `none` shows the logo and the account button with no list. The navigation cannot be off.
 
 ### Draw the navigation yourself
 
@@ -764,7 +764,7 @@ With the local stack running (`mb dev up`), `mb shell preview` shows you the res
 mb shell preview --json
 ```
 
-It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It reads as a service account, so check apps, alerts and your own space by signing in.
+It draws the front page at 1920, 1280, 768 and 375 px, in light and dark, with the menu open on the narrow ones, and once more with 40 long entries and with none. The pictures go to `.metrics_book/state/kit-preview/nav/`. It then uses the navigation as a person would and refuses when your script did not start (`nav.falls_back`, with its first error), Tab or Enter misses an entry, or a closed [folder](#put-pages-in-folders) has neither a control with its name nor its pages drawn (`nav.every_entry_reachable`), the open entry is not marked for a screen reader (`nav.current_marked`), something is cut off (`nav.everything_fits`), or text is faint or a target small (`nav.readable`). It does not press a closed folder to see that it opens, and a control with the folder's name for something else counts, such as a group's heading. It reads as a service account, so check apps, alerts and your own space by signing in.
 
 `home`, `catalog`, `goals`, `questions` and `reports` take `screen`: a page under `pages/` or a screen of an [app](/docs/guides/apps-with-a-backend/). It replaces the section's front screen alone, so a metric still opens on our metric screen, and a team's home stays ours. A person who may not open the replacement gets our screen, and so does everyone while the section, or the `pages` or `apps` section the replacement needs, is off. A screen of an app is shown only in a person's own browser session.
 

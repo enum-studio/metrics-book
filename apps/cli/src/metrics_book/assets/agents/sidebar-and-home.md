@@ -11,8 +11,10 @@ guessed from its path. `mb check` refuses another name with `pages.unknown_icon`
 and the nearest allowed names.
 Put a long group's pages in folders: an entry of `pages:` may be
 `{folder: Orders, icon: package, pages: [...]}`, whose `pages` take every entry
-a group takes but no folder. Only the folder of the open page stands open, and
-one whose pages a reader may not open is not in their menu. A page keeps its
+a group takes but no folder. Only the folder of the open page stands open; one a
+reader opens or closes by hand stays so until they open another address, in that
+tab. One whose pages a reader may not open is not in their menu, and Goals alone
+in a folder stands outside it for everyone but an admin. A page keeps its
 address, and its group decides its access policy and its layout as before.
 `mb check` refuses an empty folder (`pages.folder_empty`), a folder in a folder
 (`pages.folder_nested`), two of one name in a group (`pages.folder_repeated`),
@@ -50,12 +52,14 @@ the kind's template or nowhere. A refusal (`shell.link_placeholder`,
 sections and link kinds.
 `parts:` in `shell.yml` chooses each part of the screen; a part left out is
 ours. `nav: {template: side|none, settings: {hide: [...], order: [...]}}`
-is the navigation. `hide: [recent]` takes out the pages a person opened last. A navigation of the project's own is `template:
-shell/<name>.js`: read `mb help parts nav` first, start with
-`mb shell template new <name>`, name an owner for `/shell/` in
-`CODEOWNERS`, and on the running dev stack run `mb shell preview --json`: it
-shoots the navigation and tests keys, fit, contrast and targets, and says why a
-script did not start (`nav.falls_back`). `home`, `catalog`, `goals`, `questions` and `reports` take
+is the navigation. `hide: [recent]` takes out the last ordinary pages a person
+opened. A navigation of the project's own is `template: shell/<name>.js`: read
+`mb help parts nav` first, start with `mb shell template new <name>`, name an
+owner for `/shell/` in `CODEOWNERS`, and on the running dev stack run `mb shell
+preview --json`: it shoots the navigation and tests keys, fit, contrast and
+targets, that a closed folder has a control with its name or its pages drawn,
+and says why a script did not start (`nav.falls_back`). `home`, `catalog`,
+`goals`, `questions` and `reports` take
 `{screen: {page: <page path>}}` or `{screen: {app: <name>, screen: <screen>}}`
 as the section's front screen; who may not open it gets ours. `mb shell parts`
 lists what is chosen and what else can be, `mb help parts nav` the settings

@@ -8,10 +8,10 @@ section: start
 
 ## The left column holds everything you can open
 
-From the top: Search, the Team switcher, Home, [Your space](/docs/use/saved/), Recent, the pages in groups, then Resources. Recent holds the five pages you opened last that are not in Your space. Resources holds [Metrics](app:/catalog/metrics), Terms, [Guides](app:/guides) like this one, Datasets, the rest of what the numbers are built from and the Catalog, which shows it all. The [Metrics Book](/docs/use/metrics-book/), your team's own guides to how the business works, is a section of Guides.
+From the top: Search, the Team switcher, Home, [Your space](/docs/use/saved/), Recent, the pages in groups, then Resources. Recent holds the last ordinary pages you opened before this one, at most five. Pages that Your space shows above it are left out, and so are pages that open for one product or customer. Resources holds [Metrics](app:/catalog/metrics), Terms, [Guides](app:/guides) like this one, Datasets, the rest of what the numbers are built from and the Catalog, which shows it all. The [Metrics Book](/docs/use/metrics-book/), your team's own guides to how the business works, is a section of Guides.
 
 - Fold a group or Resources by its heading. Your browser remembers it.
-- A group may hold its pages in folders. The folder of the page you read is open, and the one you leave closes again. Open or close a folder yourself and it stays so. A dot on a closed folder says that something in it has a number.
+- A group may hold its pages in folders. The folder of the page you read is open, and the one you leave closes again. Open or close a folder yourself and it stays so until you open another page. A dot on a closed folder says that something in it has a number. The narrow column of icons shows no dots.
 - A page with sub pages shows them under it while you read it or one of them. Its arrow shows them without opening the page, for as long as the tab stays open.
 - Drag the column's edge to make it wider. Double-click the edge to reset it.
 - Press `[` to fold the whole column away and again to bring it back.
