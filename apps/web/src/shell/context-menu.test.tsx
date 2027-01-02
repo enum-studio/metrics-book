@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   LONG_PRESS_MS,
+  SETTLE_MS,
   useContextMenu,
   type MenuContent,
 } from "./context-menu";
@@ -442,6 +443,112 @@ it("puts late items after the others, and no item twice", () => {
   // Nothing moved: not the menu, and not the reader in it.
   expect(placed()).toEqual(top);
   expect(focused()).toBe("Preview rows");
+});
+
+/** The browser's frames and clock, so a test says when a menu is seen and when a press was made. */
+function clock() {
+  let frames: (FrameRequestCallback | undefined)[] = [];
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) =>
+    frames.push(run),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames[id - 1] = undefined;
+  });
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const send = (on: Element | undefined, event: Event, made: number) => {
+    Object.defineProperty(event, "timeStamp", { value: made });
+    let kept = true;
+    act(() => {
+      kept = on?.dispatchEvent(event) === true;
+    });
+    return kept;
+  };
+  const init = { bubbles: true, cancelable: true };
+  return {
+    /** The menu is on the screen at this time. */
+    seen: (at: number) => {
+      now.mockReturnValue(at);
+      for (let frame = 0; frame < 2; frame += 1) {
+        const due = frames;
+        frames = [];
+        for (const run of due) run?.(at);
+      }
+    },
+    /** A press made at one time that the page gets to at another. */
+    press: (item: Element | undefined, made: number, heard = made) => {
+      now.mockReturnValue(heard);
+      send(item, new Event("pointerdown", init), made);
+      send(item, new MouseEvent("click", init), made);
+    },
+    /** A key as the browser takes it: nobody stopped it, so it presses the item. */
+    enter: (item: Element | undefined, made: number) => {
+      now.mockReturnValue(made);
+      if (
+        send(
+          item,
+          new KeyboardEvent("keydown", { ...init, key: "Enter" }),
+          made,
+        )
+      )
+        send(item, new MouseEvent("click", init), made);
+    },
+  };
+}
+
+it("takes no press made before the reader had seen a drawing's menu for its time, whenever the page hears of it", () => {
+  const { seen, press } = clock();
+  framed({ x: 10, y: 10 });
+  const [first] = items();
+  // The page was held up and has painted nothing yet.
+  press(first, 900, 5000);
+  seen(5000);
+  // Held up again: made as the menu had just come, heard long after.
+  press(first, 5000 + 100, 9000);
+  press(first, 5000 + SETTLE_MS - 1, 9000);
+  expect(ran).toEqual([]);
+  expect(menu()).not.toBeNull();
+  press(first, 5000 + SETTLE_MS);
+  expect(ran).toEqual(["trace"]);
+});
+
+it("takes a key and a screen reader's press after a click that came too soon", () => {
+  for (const later of ["enter", "click"] as const) {
+    ran.length = 0;
+    const { seen, press, enter } = clock();
+    framed({ x: 10, y: 10 });
+    seen(0);
+    const [first] = items();
+    press(first, 100);
+    expect(ran).toEqual([]);
+    vi.spyOn(performance, "now").mockReturnValue(3000);
+    if (later === "enter") enter(first, 3000);
+    else {
+      // No pointer and no key comes before it.
+      const event = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(event, "timeStamp", { value: 3000 });
+      act(() => {
+        first?.dispatchEvent(event);
+      });
+    }
+    expect(ran).toEqual(["trace"]);
+    act(() => root?.unmount());
+    vi.restoreAllMocks();
+  }
+});
+
+it("gives an item that came late to a drawing's menu its own time", () => {
+  const { seen, press, enter } = clock();
+  const { add } = framed({ x: 10, y: 10 });
+  seen(0);
+  add([{ key: "late", label: "Split by brand", run: () => ran.push("late") }]);
+  const late = items().at(-1);
+  press(late, 2000);
+  seen(2000);
+  press(late, 2100);
+  enter(late, 2200);
+  expect(ran).toEqual([]);
+  press(late, 2000 + SETTLE_MS);
+  expect(ran).toEqual(["late"]);
 });
 
 it("closes at once when the reader goes to another window", () => {

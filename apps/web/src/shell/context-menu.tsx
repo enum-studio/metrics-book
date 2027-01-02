@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type SyntheticEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -41,9 +42,9 @@ export const LONG_PRESS_MS = 500;
 /** A touch that moves further than this is a pan, not a press. */
 const PRESS_SLOP = 8;
 /**
- * A menu a drawing asked for takes no press this long: where and when it opens
- * is the script's to choose, so it may land under a press meant for something
- * else, as the second of a double click.
+ * An item of a menu a drawing asked for takes no press until it has been on the
+ * screen this long: where and when the menu opens is the script's to choose, so it
+ * may land under a press meant for something else, as the second of a double click.
  */
 export const SETTLE_MS = 500;
 
@@ -61,6 +62,12 @@ type Opened = MenuContent & {
   back: Element | null;
   drawing?: FromDrawing | undefined;
 };
+
+/** The key of the item an event is on. */
+const itemAt = ({ target }: SyntheticEvent) =>
+  (target instanceof Element ? target : null)
+    ?.closest("[data-menu-item]")
+    ?.getAttribute("data-menu-item") ?? undefined;
 
 /** Focus the object a menu was opened from, or the first control inside it. */
 function focusBack({ back, drawing }: Opened) {
@@ -269,17 +276,39 @@ export function ContextMenu({
   y: number;
   /** The object the menu opened on, when there is one. */
   back?: Element | null;
-  /** A drawing asked for it, so it takes no press at first (SETTLE_MS). */
+  /** A drawing asked for it, so no item takes a press at first (SETTLE_MS). */
   settles?: boolean;
   onClose: (restore: boolean) => void;
 }): ReactNode {
   const menu = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   const opening = useRef({ x, y, back });
-  // Until when it takes no press, and whether the last one began before that.
-  const settled = useRef(0);
+  // From when each item takes a press, and whether the last one began before that.
+  const from = useRef(new Map<string, number>());
   const early = useRef(false);
-  const settling = () => performance.now() < settled.current;
+  /**
+   * Whether a press was made before its item took any, by the time of the press
+   * itself: a page that was held up hears of it late.
+   */
+  const tooSoon = ({ nativeEvent }: SyntheticEvent, key: string | undefined) =>
+    settles &&
+    key !== undefined &&
+    nativeEvent.timeStamp < (from.current.get(key) ?? Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    if (!settles) return;
+    // The next frame draws the items and the one after it comes once they are
+    // seen. Until then there is no press of theirs. One that came late has its own.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const at = performance.now() + SETTLE_MS;
+        for (const { key } of items)
+          if (!from.current.has(key)) from.current.set(key, at);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [items, settles]);
   useEffect(() => {
     opening.current = { x, y, back };
   }, [x, y, back]);
@@ -305,11 +334,10 @@ export function ContextMenu({
     );
     element.style.setProperty("--menu-left", `${String(left)}px`);
     element.style.setProperty("--menu-top", `${String(top)}px`);
-    if (settles) settled.current = performance.now() + SETTLE_MS;
     element
       .querySelector<HTMLElement>("[role=menuitem]")
       ?.focus({ preventScroll: true });
-  }, [x, y, settles]);
+  }, [x, y]);
 
   useEffect(() => {
     const outside = (event: globalThis.PointerEvent) => {
@@ -376,7 +404,8 @@ export function ContextMenu({
       // A key held since before the menu stood chooses nothing in it.
       case "Enter":
       case " ":
-        if (event.repeat || settling()) event.preventDefault();
+        early.current = event.repeat || tooSoon(event, itemAt(event));
+        if (early.current) event.preventDefault();
         return;
       case "Escape":
       case "Tab":
@@ -418,8 +447,8 @@ export function ContextMenu({
       aria-label={`Actions for ${name ?? title}`}
       className="context-menu"
       data-material-layer="panel"
-      onPointerDown={() => {
-        early.current = settling();
+      onPointerDown={(event) => {
+        early.current = tooSoon(event, itemAt(event));
       }}
       onKeyDown={keys}
       onContextMenu={(event) => {
@@ -436,8 +465,11 @@ export function ContextMenu({
           role="menuitem"
           tabIndex={-1}
           data-menu-item={key}
-          onClick={() => {
-            if (early.current || settling()) return;
+          onClick={(event) => {
+            // Of this press alone: the next may be a key, or a screen reader's.
+            const began = early.current;
+            early.current = false;
+            if (began || tooSoon(event, key)) return;
             onClose(true);
             run();
           }}

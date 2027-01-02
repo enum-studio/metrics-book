@@ -10,7 +10,7 @@
   max-inline-size: min(20rem, calc(100vw - 16px));
   /* 8px from either edge; one that grows while it is open grows into the room
      under it, and scrolls. */
-  max-block-size: calc(100vh - 8px - var(--menu-top, 8px));
+  max-block-size: calc(100dvh - 8px - var(--menu-top, 8px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);

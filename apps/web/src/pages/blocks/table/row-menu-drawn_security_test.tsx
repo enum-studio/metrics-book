@@ -109,17 +109,26 @@ const items = () =>
     (each) => each.textContent,
   );
 
+/** An event the browser counts as made at this time. */
+const made = (event: Event, at: number) =>
+  Object.defineProperty(event, "timeStamp", { value: at });
+/** The menu is on the screen: two frames on. */
+const painted = () => act(() => new Promise((done) => setTimeout(done, 60)));
+
 /** The reader's press on the last item, once the menu takes one (SETTLE_MS). */
 const pressLast = async () => {
-  const at = performance.now();
-  vi.spyOn(performance, "now").mockReturnValue(at + 600);
+  await painted();
   await act(async () => {
     [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]
       .at(-1)
-      ?.click();
+      ?.dispatchEvent(
+        made(
+          new MouseEvent("click", { bubbles: true }),
+          performance.now() + 600,
+        ),
+      );
     await Promise.resolve();
   });
-  vi.restoreAllMocks();
 };
 
 it("opens the page's own items for a row it gave the drawing, and sets the page's filter", async () => {
@@ -149,32 +158,38 @@ it.each(["NO", "dk", "DK ", "__proto__", "partners.country", ""])(
 
 it("takes no click and no key in a menu that has just opened, nor a key held since before", async () => {
   const { router } = await show();
+  const at = performance.now();
+  vi.spyOn(performance, "now").mockReturnValue(at);
   expect(ask("SE")).toBe(true);
+  await painted();
   const item = [
     ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
   ].at(-1);
-  const clock = vi.spyOn(performance, "now");
-  const at = performance.now();
-  /** A press of the pointer that begins and ends so long after the menu opened. */
+  /** A press of the pointer that begins and ends so long after the menu was seen. */
   const press = (from: number, to: number) => {
-    clock.mockReturnValue(at + from);
     act(() => {
-      item?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      item?.dispatchEvent(
+        made(new Event("pointerdown", { bubbles: true }), at + from),
+      );
     });
-    clock.mockReturnValue(at + to);
-    act(() => item?.click());
+    act(() => {
+      item?.dispatchEvent(
+        made(new MouseEvent("click", { bubbles: true }), at + to),
+      );
+    });
   };
-  const key = (name: string, after: number, repeat = false) => {
-    clock.mockReturnValue(at + after);
-    return item?.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: name,
-        repeat,
-        bubbles: true,
-        cancelable: true,
-      }),
+  const key = (name: string, after: number, repeat = false) =>
+    item?.dispatchEvent(
+      made(
+        new KeyboardEvent("keydown", {
+          key: name,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+        at + after,
+      ),
     );
-  };
   press(0, 60);
   // One that began before the menu took any, and was held.
   press(400, 700);
