@@ -7,6 +7,12 @@ Each release gets an entry here, newest first, with what it adds, what it change
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.11.0 (2027-01-02)
+
+Project format 7. To upgrade: `mb upgrade 0.11.0`.
+
 This is a breaking change.
 
 - **`mb check` refuses an average of averages.** The average of several rates weighs a small group as much as a large one, so it looks right and is wrong. A metric, measure or dimension in AQL that averages or sums a ratio, an average or a median is now refused (`semantic.average_of_averages`). An average of totals, such as the average day, is still fine, and so are the highest, the lowest and the median of several ratios, and money per row such as an amount without VAT or in another currency. It cannot see a rate that a model or an `@sql` field has already worked out, except an `@sql` dimension that is one division of two columns.
