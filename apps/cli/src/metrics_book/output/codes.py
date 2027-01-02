@@ -1134,6 +1134,13 @@ PAGES_SUBPAGE_ENTITY: Final = "pages.subpage_entity"
 PAGES_SUBPAGE_ORPHAN: Final = "pages.subpage_orphan"
 PAGES_SUBPAGE_IN_SHELL: Final = "pages.subpage_in_shell"
 PAGES_UNKNOWN_ICON: Final = "pages.unknown_icon"
+# Folders in a menu group of shell.yml.
+PAGES_FOLDER_EMPTY: Final = "pages.folder_empty"
+PAGES_FOLDER_NESTED: Final = "pages.folder_nested"
+PAGES_FOLDER_REPEATED: Final = "pages.folder_repeated"
+PAGES_FOLDER_IN_BOOK: Final = "pages.folder_in_book"
+# Refused in a group with a folder, a note in one without.
+PAGES_LISTED_TWICE: Final = "pages.listed_twice"
 PAGES_BOOK_TOO_LONG: Final = "pages.book_too_long"
 PAGES_FILL_LAYOUT: Final = "pages.fill_layout"
 # A note, never a failure: the layout gives a block too little room for a part.

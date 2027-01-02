@@ -32,7 +32,7 @@ from metrics_book.project.app_files import (
     load_app_files,
 )
 from metrics_book.project.codeowners import CODEOWNERS_PATHS, codeowners_files
-from metrics_book.project.pages import load_shell
+from metrics_book.project.pages import load_shell, menu_entries
 from metrics_book.project.ui import default_ui
 
 app = typer.Typer(
@@ -104,15 +104,20 @@ def _apps(root: Path) -> tuple[AppFile, ...]:
 
 
 def _places(root: Path, name: str) -> list[dict[str, object]]:
-    """Where shell.yml lists the app: the group, and the screen, None for its first."""
+    """Where shell.yml lists the app: the group, the folder of it where it is in
+    one, and the screen, None for its first."""
     try:
         groups = load_shell(root).get("groups", [])
     except ProjectError as error:
         raise project_unusable(error, field="shell.yml") from error
     return [
-        {"group": group["name"], "screen": entry.get("screen")}
+        {
+            "group": group["name"],
+            **({"folder": folder["folder"]} if folder else {}),
+            "screen": entry.get("screen"),
+        }
         for group in groups
-        for entry in group["pages"]
+        for _, entry, folder in menu_entries(group)
         if isinstance(entry, dict) and entry.get("app") == name != GOALS
     ]
 
@@ -173,7 +178,9 @@ def _contract_lines(key: str, entries: Any) -> list[str]:
 
 def _text(shown: dict[str, Any], places: list[dict[str, object]], opens: bool) -> str:
     listed = ", ".join(
-        f"{place['group']} ({place['screen'] or 'its first screen'})"
+        str(place["group"])
+        + (f", folder {place['folder']}" if "folder" in place else "")
+        + f" ({place['screen'] or 'its first screen'})"
         for place in places
     )
     lines = [

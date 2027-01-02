@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from metrics_book.project import (
     ProjectError,
@@ -82,6 +82,55 @@ def load_shell(root: Path) -> dict[str, Any]:
         "shell.yml", [f["name"] for f in document.get("filters", [])], prefix="filters"
     )
     return document
+
+
+class MenuEntry(NamedTuple):
+    """One page, app or Goals a menu group lists."""
+
+    where: tuple[str | int, ...]
+    """Its way under the group: pages, 2, or in a folder pages, 2, pages, 0."""
+    entry: str | dict[str, Any]
+    folder: dict[str, Any] | None
+    """The folder it is in, as written."""
+
+    @property
+    def page(self) -> str | None:
+        """The page it opens, None for an app or Goals."""
+        return self.entry if isinstance(self.entry, str) else self.entry.get("page")
+
+
+def menu_entries(group: Mapping[str, Any]) -> list[MenuEntry]:
+    """What a group of shell.yml lists, in the order of the menu, with the
+    entries of its folders in their places. Read a group's pages through this:
+    `pages` itself also holds the folders."""
+    found = []
+    for i, entry in enumerate(group["pages"]):
+        if isinstance(entry, dict) and "folder" in entry:
+            found += [
+                MenuEntry(("pages", i, "pages", j), inside, entry)
+                for j, inside in enumerate(entry["pages"])
+            ]
+        else:
+            found.append(MenuEntry(("pages", i), entry, None))
+    return found
+
+
+def compiled_entries(group: Mapping[str, Any]) -> list[str | dict[str, Any]]:
+    """A group's entries as the catalog holds them: one flat list, where an
+    entry of a folder carries the folder's name and icon. So every reader of a
+    group sees every page, and a folder none of whose entries a person may open
+    is in no answer to them."""
+    compiled: list[str | dict[str, Any]] = []
+    for _, entry, folder in menu_entries(group):
+        if folder is None:
+            compiled.append(entry)
+            continue
+        named = {"name": folder["folder"]} | (
+            {"icon": folder["icon"]} if "icon" in folder else {}
+        )
+        given = {"page": entry} if isinstance(entry, str) else entry
+        compiled.append({**given, "folder": named})
+    return compiled
 
 
 def page_filters(

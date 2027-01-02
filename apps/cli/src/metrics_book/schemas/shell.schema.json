@@ -37,45 +37,33 @@
           },
           "pages": {
             "type": "array",
+            "description": "The entries of the group in the order of the menu: pages, goals, apps, and folders of them.",
             "items": {
               "oneOf": [
-                { "type": "string", "minLength": 1 },
+                { "$ref": "#/$defs/menu_entry" },
                 {
                   "type": "object",
                   "additionalProperties": false,
-                  "properties": { "app": { "const": "goals" } },
-                  "required": ["app"]
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "description": "An app declared in apps/<name>.yml: the first of its screens the reader may open, or the one it names.",
+                  "description": "A folder of the group: its entries under one name that opens and closes. A folder holds at least one entry and no folder.",
                   "properties": {
-                    "app": {
-                      "type": "string",
-                      "pattern": "^(?!goals$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
-                    },
-                    "screen": {
-                      "type": "string",
-                      "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
-                    }
-                  },
-                  "required": ["app"]
-                },
-                {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "page": {
+                    "folder": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "Page path. An entity page is listed by its own path, quoted; it opens on the reader's last entity or a list to choose from.",
-                      "examples": ["sales/overview", "products/[product]"]
+                      "description": "The folder's name in the menu, once in a group.",
+                      "examples": ["Orders", "Suppliers"]
                     },
-                    "badge": { "type": "string", "minLength": 1 },
-                    "icon": { "type": "string", "minLength": 1 }
+                    "icon": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A lucide.dev icon name. Left out, the menu draws a folder."
+                    },
+                    "pages": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": { "$ref": "#/$defs/menu_entry" }
+                    }
                   },
-                  "required": ["page"]
+                  "required": ["folder", "pages"]
                 }
               ]
             }
@@ -311,6 +299,51 @@
           "default": 300
         }
       }
+    }
+  },
+  "$defs": {
+    "menu_entry": {
+      "description": "One entry of a menu group or of a folder in it.",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "app": { "const": "goals" } },
+          "required": ["app"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "An app declared in apps/<name>.yml: the first of its screens the reader may open, or the one it names.",
+          "properties": {
+            "app": {
+              "type": "string",
+              "pattern": "^(?!goals$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+            },
+            "screen": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$"
+            }
+          },
+          "required": ["app"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "page": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Page path. An entity page is listed by its own path, quoted; it opens on the reader's last entity or a list to choose from.",
+              "examples": ["sales/overview", "products/[product]"]
+            },
+            "badge": { "type": "string", "minLength": 1 },
+            "icon": { "type": "string", "minLength": 1 }
+          },
+          "required": ["page"]
+        }
+      ]
     }
   }
 }

@@ -10,7 +10,7 @@ from metrics_book.output import codes
 from metrics_book.output.result import Result, emit, refusing
 from metrics_book.page_plan import waterfall_terms
 from metrics_book.project import ProjectError, find_root, parse_yaml
-from metrics_book.project.pages import load_pages, load_shell
+from metrics_book.project.pages import load_pages, load_shell, menu_entries
 from metrics_book.semantic_rules.aml import AmlField, read_repo
 from metrics_book.semantic_rules.rules import IMPORTANCE, metric_links, tags_of
 
@@ -169,9 +169,9 @@ def coverage(json_output: JsonOption = False) -> None:
         raise project_unusable(error) from error
     group = next((g for g in shell.get("groups", []) if g.get("book")), None)
     guides = [
-        entry if isinstance(entry, str) else entry["page"]
-        for entry in (group["pages"] if group else [])
-        if isinstance(entry, str) or "page" in entry
+        listed.page
+        for listed in (menu_entries(group) if group else [])
+        if listed.page is not None
     ]
     guides = [name for name in guides if name in pages]
     named: set[str] = set()

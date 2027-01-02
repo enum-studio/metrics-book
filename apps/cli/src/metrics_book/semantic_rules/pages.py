@@ -70,6 +70,7 @@ from metrics_book.project.pages import (
     entity_label,
     entity_parameter,
     load_shell,
+    menu_entries,
     page_filters,
     page_parameter,
     pages_of,
@@ -115,6 +116,10 @@ from metrics_book.semantic_rules.live_columns import (
     row_action_problem,
     view_problems,
     written_elsewhere,
+)
+from metrics_book.semantic_rules.menu_folders import (
+    folder_shape_problems,
+    menu_problems,
 )
 from metrics_book.semantic_rules.row_fill import Columns, fill_problems, names_of
 from metrics_book.semantic_rules.rules import (
@@ -3066,7 +3071,11 @@ def check_pages(
                     "Move the page to another folder, such as "
                     + free_path(page_path.rsplit("/", 1)[-1], pages),
                 )
-        elsewhere = [] if path == shell_path else written_elsewhere(document.value)
+        elsewhere = (
+            folder_shape_problems(document.value)
+            if path == shell_path
+            else written_elsewhere(document.value)
+        )
         live, opening = [], []
         if path != shell_path:
             parameter = page_parameter(page_path, pages)
@@ -3077,7 +3086,8 @@ def check_pages(
             opening = open_problems(document.value, home, rows_named)
         for wrong in (*elsewhere, *live, *opening):
             refuse_at(document, *wrong)
-        # A from in the wrong place is said once, not as a schema error too.
+        # A from or a folder in the wrong place is said once, not as a schema
+        # error too.
         problems = (
             []
             if elsewhere
@@ -3213,11 +3223,38 @@ def check_pages(
         if "dimension" in entry
     }
     if shell:
+        for wrong_place, severity in menu_problems(shell.value):
+            refuse_at(shell, *wrong_place)
+            found[-1] = replace(found[-1], severity=severity)
+
+        def menu_icon(where: tuple[str | int, ...], icon: str, whose: str) -> None:
+            icons = shell_icons()
+            if icon in icons:
+                return
+            near = get_close_matches(icon, icons, n=3, cutoff=0.4)
+            refuse_at(
+                shell,
+                where,
+                codes.PAGES_UNKNOWN_ICON,
+                icon,
+                f"{whose} icon is one of the lucide icon names the "
+                "sidebar draws, in kebab-case as lucide.dev writes it",
+                "Use "
+                + (", ".join(near) if near else icons[0])
+                + " or another name from "
+                "metrics_book/assets/shell_icons.json",
+            )
+
         for i, group in enumerate(shell.value.get("groups", [])):
-            for j, entry in enumerate(group["pages"]):
+            for j, folder in enumerate(group["pages"]):
+                if isinstance(folder, dict) and "folder" in folder and "icon" in folder:
+                    menu_icon(
+                        ("groups", i, "pages", j, "icon"), folder["icon"], "A folder's"
+                    )
+            for place, entry, _ in menu_entries(group):
                 if isinstance(entry, dict) and "app" in entry:
                     continue
-                where = ("groups", i, "pages", j)
+                where = ("groups", i, *place)
                 name = entry if isinstance(entry, str) else entry["page"]
                 reference(
                     shell,
@@ -3239,22 +3276,7 @@ def check_pages(
                         "group instead",
                     )
                 if isinstance(entry, dict) and isinstance(entry.get("icon"), str):
-                    icon = entry["icon"]
-                    icons = shell_icons()
-                    if icon not in icons:
-                        near = get_close_matches(icon, icons, n=3, cutoff=0.4)
-                        refuse_at(
-                            shell,
-                            (*where, "icon"),
-                            codes.PAGES_UNKNOWN_ICON,
-                            icon,
-                            "A page's icon is one of the lucide icon names the "
-                            "sidebar draws, in kebab-case as lucide.dev writes it",
-                            "Use "
-                            + (", ".join(near) if near else icons[0])
-                            + " or another name from "
-                            "metrics_book/assets/shell_icons.json",
-                        )
+                    menu_icon((*where, "icon"), entry["icon"], "A page's")
                 if isinstance(entry, dict) and "badge" in entry:
                     reference(
                         shell,
@@ -4488,10 +4510,10 @@ def book_problems(
     if book:
         i, group = book[0]
         tenths: dict[str, int] = {}
-        for entry in group["pages"]:
-            if isinstance(entry, dict) and "app" in entry:
+        for listed in menu_entries(group):
+            name = listed.page
+            if name is None:
                 continue
-            name = entry if isinstance(entry, str) else entry["page"]
             document = by_page.get(name)
             if document is not None and document.value.get("kind") == "guide":
                 tenths[name] = reading_time.guide_tenths(
